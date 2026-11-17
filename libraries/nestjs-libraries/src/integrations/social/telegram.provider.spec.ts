@@ -30,11 +30,19 @@ const callTelegramApiMock = vi.hoisted(() => vi.fn());
 const callTelegramApiMultipartMock = vi.hoisted(() => vi.fn());
 vi.mock(
   '@gitroom/nestjs-libraries/integrations/social/telegram.rich.api',
-  () => ({
+  async () => ({
     callTelegramApi: callTelegramApiMock,
     callTelegramApiMultipart: callTelegramApiMultipartMock,
+    TelegramApiError: (
+      await vi.importActual<typeof import('./telegram.rich.api')>(
+        './telegram.rich.api'
+      )
+    ).TelegramApiError,
   })
 );
+vi.mock('@gitroom/helpers/utils/timer', () => ({
+  timer: vi.fn(() => Promise.resolve()),
+}));
 const readOrFetchMock = vi.hoisted(() => vi.fn());
 vi.mock('@gitroom/helpers/utils/read.or.fetch', () => ({
   readOrFetch: readOrFetchMock,
@@ -53,6 +61,14 @@ import {
 } from './telegram.provider';
 import { MemoryKeyValueStore } from './telegram.kv.store';
 import { TelegramUpdatesHub } from './telegram.updates.hub';
+import { TelegramApiError } from './telegram.rich.api';
+
+const richRejection = () =>
+  new TelegramApiError(
+    'RICH_MESSAGE_PHOTO_NO_MEDIA_FOUND',
+    'sendRichMessage',
+    400
+  );
 
 const media = [{ id: 'media', path: 'https://cdn.test/photo.jpg' }];
 const albumMedia = [
@@ -218,7 +234,7 @@ describe('TelegramProvider media captions', () => {
     });
 
     it('falls back to the legacy transport when the rich call fails', async () => {
-      callTelegramApiMock.mockRejectedValue(new Error('rich rejected'));
+      callTelegramApiMock.mockRejectedValue(richRejection());
       const { bot } = makeBot();
       const provider = new TelegramProvider(bot as any);
 
@@ -235,6 +251,44 @@ describe('TelegramProvider media captions', () => {
         { parse_mode: 'HTML' }
       );
       expect(result[0].postId).toBe('42');
+    });
+
+    it('retries a network failure as a rich message instead of falling back', async () => {
+      callTelegramApiMock
+        .mockRejectedValueOnce(
+          new Error('connect ETIMEDOUT 149.154.166.110:443')
+        )
+        .mockRejectedValueOnce(
+          new TelegramApiError('Too Many Requests', 'sendRichMessage', 429)
+        )
+        .mockResolvedValueOnce({ message_id: 77 });
+      const { bot } = makeBot();
+      const provider = new TelegramProvider(bot as any);
+
+      const result = await provider.post(
+        'channel',
+        '-1001',
+        details('<p>Body</p>', [])
+      );
+
+      expect(callTelegramApiMock).toHaveBeenCalledTimes(3);
+      expect(bot.sendMessage).not.toHaveBeenCalled();
+      expect(result[0].postId).toBe('77');
+    });
+
+    it('throws after three failed rich attempts without using the legacy transport', async () => {
+      callTelegramApiMock.mockRejectedValue(
+        new Error('connect ETIMEDOUT 149.154.166.110:443')
+      );
+      const { bot } = makeBot();
+      const provider = new TelegramProvider(bot as any);
+
+      await expect(
+        provider.post('channel', '-1001', details('<p>Body</p>', []))
+      ).rejects.toThrow('ETIMEDOUT');
+
+      expect(callTelegramApiMock).toHaveBeenCalledTimes(3);
+      expect(bot.sendMessage).not.toHaveBeenCalled();
     });
 
     it('falls back to the legacy transport when no bot token is configured', async () => {
@@ -305,7 +359,7 @@ describe('TelegramProvider media captions', () => {
   });
 
   it('safely normalizes text again before Telegram HTML parse mode', async () => {
-    callTelegramApiMock.mockRejectedValue(new Error('rich rejected'));
+    callTelegramApiMock.mockRejectedValue(richRejection());
     const { bot } = makeBot();
     const provider = new TelegramProvider(bot as any);
 
@@ -818,7 +872,10 @@ describe('Telegram connection discovery', () => {
     await provider.getBotId({ word: 'nonce_123' });
 
     await expect(
-      provider.authenticate({ code: '@someone_else', codeVerifier: 'nonce_123' })
+      provider.authenticate({
+        code: '@someone_else',
+        codeVerifier: 'nonce_123',
+      })
     ).resolves.toBe('Telegram connection expired. Start again.');
     await expect(
       provider.authenticate({ code: '-1001', codeVerifier: 'nonce_123' })
@@ -845,7 +902,10 @@ describe('Telegram connection discovery', () => {
     const provider = providerFor(bot);
 
     await expect(
-      provider.authenticate({ code: '@victim_channel', codeVerifier: 'nonce_123' })
+      provider.authenticate({
+        code: '@victim_channel',
+        codeVerifier: 'nonce_123',
+      })
     ).resolves.toBe('Telegram connection expired. Start again.');
     expect(bot.getChat).not.toHaveBeenCalled();
   });

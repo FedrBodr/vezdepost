@@ -28,8 +28,10 @@ import {
 import {
   callTelegramApi,
   callTelegramApiMultipart,
+  TelegramApiError,
   TelegramUploadFile,
 } from '@gitroom/nestjs-libraries/integrations/social/telegram.rich.api';
+import { timer } from '@gitroom/helpers/utils/timer';
 import { resolveAppOwnedLocalUploadFilePath } from '@gitroom/helpers/utils/local.upload.path';
 import { readOrFetch } from '@gitroom/helpers/utils/read.or.fetch';
 import { TelegramUpdatesHub } from '@gitroom/nestjs-libraries/integrations/social/telegram.updates.hub';
@@ -144,6 +146,15 @@ export const evaluateTelegramPermissions = (
   }
   return 'ready';
 };
+
+// Three rich attempts in total before the post fails and is retried.
+const RICH_MESSAGE_RETRY_DELAYS_MS = [2_000, 5_000];
+
+/** Telegram answered and refused the rich payload (not 429 or a 5xx). */
+const isRichMessageRejection = (error: unknown) =>
+  error instanceof TelegramApiError &&
+  error.errorCode !== 429 &&
+  !(error.errorCode !== undefined && error.errorCode >= 500);
 
 export class TelegramProvider extends SocialAbstract implements SocialProvider {
   constructor(
@@ -523,16 +534,37 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
     accessToken: string,
     message: PostDetails
   ): Promise<number | null> {
-    try {
-      const richMessageId = await this.trySendRichMessage(accessToken, message);
-      if (richMessageId !== null) {
-        return richMessageId;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const richMessageId = await this.trySendRichMessage(
+          accessToken,
+          message
+        );
+        if (richMessageId !== null) {
+          return richMessageId;
+        }
+        break;
+      } catch (error: any) {
+        // Only a refusal from Telegram justifies the legacy transport, which
+        // loses the rich formatting. Network failures are retried as rich
+        // messages and then thrown, so the post is retried instead of going
+        // out unformatted.
+        if (isRichMessageRejection(error)) {
+          console.warn(
+            '[telegram] rich message rejected, falling back to legacy transport:',
+            error?.message || error
+          );
+          break;
+        }
+        if (attempt >= RICH_MESSAGE_RETRY_DELAYS_MS.length) {
+          throw error;
+        }
+        console.warn(
+          `[telegram] rich message attempt ${attempt + 1} failed, retrying:`,
+          error?.message || error
+        );
+        await timer(RICH_MESSAGE_RETRY_DELAYS_MS[attempt]);
       }
-    } catch (error: any) {
-      console.warn(
-        '[telegram] rich message failed, falling back to legacy transport:',
-        error?.message || error
-      );
     }
     return this.sendMessage(accessToken, message);
   }
