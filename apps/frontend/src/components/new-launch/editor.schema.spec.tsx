@@ -632,7 +632,7 @@ describe('canonical editor schema and creation policy', () => {
       expect(pastePlainText(editor, '*soft* ~~gone~~\n3. Item')).toBe(true);
     });
 
-    expect(editor.getHTML()).toBe('<p>*soft* ~~gone~~</p><p>3. Item</p>');
+    expect(editor.getHTML()).toBe('<p>*soft* ~~gone~~<br>3. Item</p>');
   });
 
   it('applies enabled paste rules in a rich destination', async () => {

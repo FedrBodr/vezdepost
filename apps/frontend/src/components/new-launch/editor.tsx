@@ -39,6 +39,7 @@ import { useEditor, EditorContent, mergeAttributes } from '@tiptap/react';
 import Document from '@tiptap/extension-document';
 import Text from '@tiptap/extension-text';
 import Paragraph from '@tiptap/extension-paragraph';
+import HardBreak from '@tiptap/extension-hard-break';
 import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
 import { History } from '@tiptap/extension-history';
 import { Bullets } from '@gitroom/frontend/components/new-launch/bullets.component';
@@ -1002,6 +1003,7 @@ export const OnlyEditor = forwardRef<
       Document,
       Paragraph,
       Text,
+      HardBreak,
       PlainTextPasteExtension.configure({
         applyPasteRules:
           editorCreationPolicy.bold ||

@@ -682,6 +682,79 @@ describe('normalizePlatformFields', () => {
     });
   });
 
+  describe('line breaks inside a paragraph', () => {
+    const canonicalHtml = '<p>One<br>Two</p><p>Three</p>';
+    const message = (
+      identifier: string,
+      editor: 'normal' | 'markdown' | 'html'
+    ) => {
+      const fields = normalizePlatformFields({
+        canonicalHtml,
+        settings: {},
+        capability: resolvePlatformCapabilityV2({
+          identifier,
+          settings: {},
+          media: [],
+          adapter: { editor, maximum: 5_000, stripRawUrls: false },
+        }),
+      });
+      return (fields.body ?? fields.caption ?? fields.description).value;
+    };
+
+    it.each(['vk', 'vk-group', 'tumblr', 'bluesky', 'nostr', 'mastodon'])(
+      'keeps the break as one newline and the paragraph as a blank line on %s',
+      (identifier) => {
+        expect(message(identifier, 'normal')).toBe('One\nTwo\n\nThree');
+      }
+    );
+
+    it('keeps the break tight next to the protected LinkedIn blank line', () => {
+      expect(message('linkedin', 'normal')).toBe('One\nTwo\n⠀\nThree');
+    });
+
+    it('keeps unicode bold on both sides of a break', () => {
+      const bold = (html: string) =>
+        normalizePlatformFields({
+          canonicalHtml: html,
+          settings: {},
+          capability: capability('linkedin'),
+        }).body.value;
+
+      expect(bold('<p><strong>One<br>Two</strong></p>')).toBe(
+        `${bold('<p><strong>One</strong></p>')}\n${bold(
+          '<p><strong>Two</strong></p>'
+        )}`
+      );
+      expect(bold('<p><strong>One</strong></p>')).not.toBe('One');
+    });
+
+    it('keeps the break as an explicit tag in a Telegram rich message', () => {
+      expect(message('telegram', 'html')).toBe(
+        '<p>One<br/>Two</p>\n\n<p>Three</p>'
+      );
+    });
+
+    it('keeps the break as one newline on Max', () => {
+      expect(message('max', 'html')).toBe('One\nTwo\n\nThree');
+    });
+
+    it.each(['wordpress', 'listmonk', 'telegram-stories'])(
+      'keeps the break tag in the html of %s instead of gluing the lines',
+      (identifier) => {
+        expect(message(identifier, 'html')).toBe(
+          '<p>One<br>Two</p><p>Three</p>'
+        );
+      }
+    );
+
+    it.each(['devto', 'hashnode', 'lemmy', 'discord'])(
+      'keeps the break as a newline in the markdown of %s',
+      (identifier) => {
+        expect(message(identifier, 'markdown')).toBe('One\nTwo\nThree');
+      }
+    );
+  });
+
   describe('telegram rich html', () => {
     const richCapability = capability('telegram');
 

@@ -2,6 +2,7 @@
 
 import { Editor } from '@tiptap/core';
 import Document from '@tiptap/extension-document';
+import HardBreak from '@tiptap/extension-hard-break';
 import Italic from '@tiptap/extension-italic';
 import Paragraph from '@tiptap/extension-paragraph';
 import Strike from '@tiptap/extension-strike';
@@ -53,9 +54,16 @@ const dispatchPaste = (editor: Editor, text: string) => {
   return !editor.view.dom.dispatchEvent(event);
 };
 
-const paragraph = (text?: string) => ({
+const paragraph = (...lines: string[]) => ({
   type: 'paragraph',
-  ...(text ? { content: [{ type: 'text', text }] } : {}),
+  ...(lines.length
+    ? {
+        content: lines.flatMap((line, index) => [
+          ...(index ? [{ type: 'hardBreak' }] : []),
+          { type: 'text', text: line },
+        ]),
+      }
+    : {}),
 });
 
 const paste = (
@@ -87,22 +95,48 @@ const paste = (
 };
 
 describe('plainTextToParagraphs', () => {
-  it('preserves every LF line, including leading, consecutive, and trailing empty lines', () => {
-    expect(plainTextToParagraphs('\nfirst\n\n• second 🚀\n')).toEqual([
+  it('keeps a single line break inside the paragraph', () => {
+    expect(plainTextToParagraphs('first\nsecond\nthird')).toEqual([
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: 'first' },
+          { type: 'hardBreak' },
+          { type: 'text', text: 'second' },
+          { type: 'hardBreak' },
+          { type: 'text', text: 'third' },
+        ],
+      },
+    ]);
+  });
+
+  it('starts a new paragraph at a blank line', () => {
+    expect(plainTextToParagraphs('first\nsecond\n\nthird\nfourth')).toEqual([
+      paragraph('first', 'second'),
+      paragraph('third', 'fourth'),
+    ]);
+  });
+
+  it('keeps every extra blank line as an empty paragraph', () => {
+    expect(plainTextToParagraphs('\nfirst\n\n\n• second 🚀\n')).toEqual([
       paragraph(),
       paragraph('first'),
       paragraph(),
       paragraph('• second 🚀'),
-      paragraph(),
+    ]);
+  });
+
+  it('treats a whitespace-only line as a blank line', () => {
+    expect(plainTextToParagraphs('first\n \t\nsecond')).toEqual([
+      paragraph('first'),
+      paragraph('second'),
     ]);
   });
 
   it('normalizes CRLF and CR line endings', () => {
-    expect(plainTextToParagraphs('first\r\n\rthird\r')).toEqual([
-      paragraph('first'),
-      paragraph(),
+    expect(plainTextToParagraphs('first\r\nsecond\r\rthird\r')).toEqual([
+      paragraph('first', 'second'),
       paragraph('third'),
-      paragraph(),
     ]);
   });
 
@@ -114,16 +148,16 @@ describe('plainTextToParagraphs', () => {
 describe('PlainTextPasteExtension', () => {
   const createEditor = () =>
     new Editor({
-      extensions: [Document, Paragraph, Text, PlainTextPasteExtension],
+      extensions: [Document, Paragraph, Text, HardBreak, PlainTextPasteExtension],
       content: '<p>replace me</p>',
     });
 
-  it('replaces the selection and retains an empty paragraph', () => {
+  it('replaces the selection, keeping line breaks and paragraphs apart', () => {
     const editor = createEditor();
     editor.commands.selectAll();
 
-    expect(paste(editor, 'first\n\nsecond')).toBe(true);
-    expect(editor.getHTML()).toBe('<p>first</p><p></p><p>second</p>');
+    expect(paste(editor, 'first\nsecond\n\nthird')).toBe(true);
+    expect(editor.getHTML()).toBe('<p>first<br>second</p><p>third</p>');
 
     editor.destroy();
   });
@@ -152,6 +186,7 @@ describe('PlainTextPasteExtension', () => {
         Document,
         Paragraph,
         Text,
+        HardBreak,
         Italic,
         Strike,
         PlainTextPasteExtension.configure({ applyPasteRules: true }),
@@ -160,10 +195,10 @@ describe('PlainTextPasteExtension', () => {
     });
     editor.commands.selectAll();
 
-    expect(paste(editor, '*soft* ~~gone~~\n\nnext')).toBe(false);
-    expect(dispatchPaste(editor, '*soft* ~~gone~~\n\nnext')).toBe(true);
+    expect(paste(editor, '*soft* ~~gone~~\nline\n\nnext')).toBe(false);
+    expect(dispatchPaste(editor, '*soft* ~~gone~~\nline\n\nnext')).toBe(true);
     expect(editor.getHTML()).toBe(
-      '<p><em>soft</em> <s>gone</s></p><p></p><p>next</p>'
+      '<p><em>soft</em> <s>gone</s><br>line</p><p>next</p>'
     );
 
     editor.destroy();
@@ -174,6 +209,35 @@ describe('PlainTextPasteExtension', () => {
 
     expect(paste(editor, '')).toBe(false);
     expect(editor.getHTML()).toBe('<p>replace me</p>');
+
+    editor.destroy();
+  });
+
+  it('keeps the line breaks of a rich clipboard payload instead of gluing the lines', () => {
+    const editor = createEditor();
+    editor.commands.selectAll();
+
+    editor.view.pasteHTML('first<br>second<br><br>third');
+    expect(editor.getHTML()).toBe('<p>first<br>second<br><br>third</p>');
+
+    editor.destroy();
+  });
+
+  it('breaks the line inside the paragraph on Shift+Enter', () => {
+    const editor = createEditor();
+    editor.commands.setContent('<p>first</p>');
+    editor.commands.focus('end');
+
+    editor.view.dom.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+    editor.commands.insertContent('second');
+    expect(editor.getHTML()).toBe('<p>first<br>second</p>');
 
     editor.destroy();
   });

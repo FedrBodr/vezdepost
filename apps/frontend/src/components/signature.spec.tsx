@@ -130,7 +130,7 @@ describe('SignatureBox', () => {
     expect(editor.commands.focus).toHaveBeenCalledOnce();
   });
 
-  it('preserves multiline signatures as readable paragraphs', () => {
+  it('preserves the line breaks of a multiline signature', () => {
     const editor = insertSignature('Kind regards,\r\nAda\nEngineering');
 
     expect(editor.commands.insertContent).toHaveBeenCalledWith([
@@ -138,12 +138,13 @@ describe('SignatureBox', () => {
       { type: 'paragraph' },
       {
         type: 'paragraph',
-        content: [{ type: 'text', text: 'Kind regards,' }],
-      },
-      { type: 'paragraph', content: [{ type: 'text', text: 'Ada' }] },
-      {
-        type: 'paragraph',
-        content: [{ type: 'text', text: 'Engineering' }],
+        content: [
+          { type: 'text', text: 'Kind regards,' },
+          { type: 'hardBreak' },
+          { type: 'text', text: 'Ada' },
+          { type: 'hardBreak' },
+          { type: 'text', text: 'Engineering' },
+        ],
       },
     ]);
   });
