@@ -788,6 +788,122 @@ describe('canonical editor schema and creation policy', () => {
     expect(editor.getHTML()).toBe('<p><u>Text</u></p>');
   });
 
+  it.each([
+    [
+      'toggleBulletList',
+      undefined,
+      '<ul><li><p>One</p></li><li><p>Two</p></li><li><p>Three</p></li></ul>',
+    ],
+    [
+      'toggleOrderedList',
+      undefined,
+      '<ol><li><p>One</p></li><li><p>Two</p></li><li><p>Three</p></li></ol>',
+    ],
+    ['toggleHeading', { level: 2 }, '<h2>One</h2><h2>Two</h2><h2>Three</h2>'],
+    ['setHeading', { level: 2 }, '<h2>One</h2><h2>Two</h2><h2>Three</h2>'],
+  ] as const)(
+    'turns every selected line of a pasted block into its own item with %s',
+    async (command, attributes, expected) => {
+      const capabilities = resolvedField('rich-profile', 'html');
+      const { editor } = await renderEditor(
+        capabilities,
+        '<p>One<br>Two<br>Three</p>'
+      );
+      let result: boolean | undefined;
+
+      act(() => {
+        editor.commands.selectAll();
+        editor.commands.splitSelectedLines();
+        result = attributes
+          ? editor.commands[command](attributes)
+          : editor.commands[command]();
+      });
+
+      expect(result).toBe(true);
+      expect(editor.getHTML()).toBe(expected);
+    }
+  );
+
+  it('splits only the selected lines of a block before making a list', async () => {
+    const capabilities = resolvedField('rich-profile', 'html');
+    const { editor } = await renderEditor(
+      capabilities,
+      '<p>One<br>Two<br><strong>Three</strong><br>Four<br>Five</p><p>Next</p>'
+    );
+
+    act(() => {
+      // from the middle of "Three" to the middle of "Four"
+      editor.commands.setTextSelection({ from: 11, to: 17 });
+      editor.commands.splitSelectedLines();
+      editor.commands.toggleBulletList();
+    });
+
+    expect(editor.getHTML()).toBe(
+      '<p>One<br>Two</p><ul><li><p><strong>Three</strong></p></li><li><p>Four</p></li></ul><p>Five</p><p>Next</p>'
+    );
+  });
+
+  it('makes a heading of the line under the cursor only', async () => {
+    const capabilities = resolvedField('rich-profile', 'html');
+    const { editor } = await renderEditor(
+      capabilities,
+      '<p>One<br>Two<br>Three</p>'
+    );
+
+    act(() => {
+      editor.commands.setTextSelection(6);
+      editor.commands.splitSelectedLines();
+      editor.commands.toggleHeading({ level: 1 });
+    });
+
+    expect(editor.getHTML()).toBe('<p>One</p><h1>Two</h1><p>Three</p>');
+  });
+
+  it('keeps the lines of a list item together when the list is switched off', async () => {
+    const capabilities = resolvedField('rich-profile', 'html');
+    const { editor } = await renderEditor(
+      capabilities,
+      '<ul><li><p>One<br>Two</p></li></ul>'
+    );
+
+    act(() => {
+      editor.commands.setTextSelection({ from: 4, to: 9 });
+      editor.commands.splitSelectedLines();
+      editor.commands.toggleBulletList();
+    });
+
+    expect(editor.getHTML()).toBe('<p>One<br>Two</p>');
+  });
+
+  it('makes a list of a heading and a pasted block selected together', async () => {
+    const capabilities = resolvedField('rich-profile', 'html');
+    const { editor } = await renderEditor(
+      capabilities,
+      '<h2>Title</h2><p>One<br>Two</p>'
+    );
+
+    act(() => {
+      editor.commands.selectAll();
+      editor.commands.splitSelectedLines();
+      editor.commands.toggleBulletList();
+    });
+
+    expect(editor.getHTML()).toBe(
+      '<ul><li><p>Title</p></li><li><p>One</p></li><li><p>Two</p></li></ul>'
+    );
+  });
+
+  it('does not touch the text when asked whether lines can be split', async () => {
+    const capabilities = resolvedField('rich-profile', 'html');
+    const { editor } = await renderEditor(
+      capabilities,
+      '<p>One<br>Two</p>'
+    );
+
+    expect(editor.can().splitSelectedLines()).toBe(true);
+    expect(editor.getHTML()).toBe('<p>One<br>Two</p>');
+  });
+
   it('keeps native structural and link creation enabled for rich profiles', async () => {
     const capabilities = resolvedField('rich-profile', 'html');
     const headingEditor = (await renderEditor(capabilities)).editor;

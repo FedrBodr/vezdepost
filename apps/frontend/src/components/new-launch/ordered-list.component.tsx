@@ -4,6 +4,7 @@ import React, { FC } from 'react';
 
 export const OrderedList: FC<{ editor: any }> = ({ editor }) => {
   const toggle = () => {
+    editor?.commands?.splitSelectedLines();
     editor?.commands?.toggleOrderedList();
     editor?.commands?.focus();
   };

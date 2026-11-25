@@ -664,7 +664,15 @@ html[dir='rtl'] [dir='ltr'] {
   font-weight: bold;
 }
 
-// paragraphs stay tight, in most channels every line is a paragraph
+// a paragraph is published with a blank line after it, a break inside it is not
+.ProseMirror p + p {
+  margin-top: 1em;
+}
+
+.ProseMirror li p + p {
+  margin-top: 0;
+}
+
 .ProseMirror h1,
 .ProseMirror h2,
 .ProseMirror h3 {

@@ -1,4 +1,10 @@
-import { Extension, type Extensions } from '@tiptap/core';
+import {
+  Extension,
+  type CommandProps,
+  type Editor,
+  type Extensions,
+} from '@tiptap/core';
+import { Fragment, Slice } from '@tiptap/pm/model';
 import Bold from '@tiptap/extension-bold';
 import Heading from '@tiptap/extension-heading';
 import Italic from '@tiptap/extension-italic';
@@ -110,6 +116,81 @@ const shouldAutoLink = (url: string) => {
 };
 
 const rejectEditorCommand = () => () => false;
+
+// Pasted lines live in one paragraph, separated by breaks. A list or a heading
+// is made per line, so the selected lines become paragraphs of their own first.
+// Lines of the same paragraph outside the selection stay together.
+const splitSelectedLines = ({ tr, dispatch }: CommandProps) => {
+  const { from, to } = tr.selection;
+  const splits: number[] = [];
+  tr.doc.forEach((node, offset) => {
+    if (
+      node.type.name !== 'paragraph' ||
+      offset > to ||
+      offset + node.nodeSize < from
+    ) {
+      return;
+    }
+
+    const breaks: number[] = [];
+    node.forEach((child, childOffset) => {
+      if (child.type.name === 'hardBreak') {
+        breaks.push(offset + 1 + childOffset);
+      }
+    });
+    const first = Math.max(...breaks.filter((pos) => pos < from));
+    const last = Math.min(...breaks.filter((pos) => pos >= to));
+    splits.push(...breaks.filter((pos) => pos >= first && pos <= last));
+  });
+
+  if (!dispatch) {
+    return true;
+  }
+
+  for (const pos of splits.reverse()) {
+    const paragraph = tr.doc.resolve(pos).parent.copy();
+    tr.replace(
+      pos,
+      pos + 1,
+      new Slice(Fragment.from([paragraph, paragraph]), 1, 1)
+    );
+  }
+
+  return true;
+};
+
+// Its own transaction, like the unset commands the toolbar runs before a
+// heading: the list commands of tiptap expect to start from an untouched one.
+const SplitSelectedLines = Extension.create({
+  name: 'splitSelectedLines',
+
+  addCommands() {
+    return {
+      splitSelectedLines: () => splitSelectedLines,
+    };
+  },
+});
+
+type EditorShortcuts = Record<string, (props: { editor: Editor }) => boolean>;
+
+const splitLinesFirst = (shortcuts: EditorShortcuts): EditorShortcuts =>
+  Object.fromEntries(
+    Object.entries(shortcuts).map(([key, run]) => [
+      key,
+      (props) => {
+        props.editor.commands.splitSelectedLines();
+        return run(props);
+      },
+    ])
+  );
+
+declare module '@tiptap/core' {
+  interface Commands<ReturnType> {
+    splitSelectedLines: {
+      splitSelectedLines: () => ReturnType;
+    };
+  }
+}
 
 export const createCanonicalEditorExtensions = (
   capabilities: SemanticEditorCapability
@@ -241,7 +322,7 @@ export const createCanonicalEditorExtensions = (
           };
     },
     addKeyboardShortcuts() {
-      return policy.heading ? this.parent?.() || {} : {};
+      return policy.heading ? splitLinesFirst(this.parent?.() || {}) : {};
     },
     addInputRules() {
       return policy.heading ? this.parent?.() || [] : [];
@@ -258,7 +339,7 @@ export const createCanonicalEditorExtensions = (
           };
     },
     addKeyboardShortcuts() {
-      return policy.list ? this.parent?.() || {} : {};
+      return policy.list ? splitLinesFirst(this.parent?.() || {}) : {};
     },
     addInputRules() {
       return policy.list ? this.parent?.() || [] : [];
@@ -276,7 +357,7 @@ export const createCanonicalEditorExtensions = (
     },
     addKeyboardShortcuts() {
       return policy.orderedList
-        ? this.parent?.() || {}
+        ? splitLinesFirst(this.parent?.() || {})
         : { 'Mod-Shift-7': () => true };
     },
     addInputRules() {
@@ -297,6 +378,7 @@ export const createCanonicalEditorExtensions = (
     ...(policy.bold ? [InterceptBoldShortcut] : []),
     ...(policy.underline ? [InterceptUnderlineShortcut] : []),
     CapabilityAwareLink,
+    SplitSelectedLines,
     CapabilityAwareHeading,
     CapabilityAwareBulletList,
     CapabilityAwareOrderedList,

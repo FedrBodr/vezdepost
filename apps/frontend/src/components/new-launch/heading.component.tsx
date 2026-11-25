@@ -9,6 +9,7 @@ export const HeadingComponent: FC<{
   const setHeading = (level: number) => () => {
     editor?.commands?.unsetUnderline();
     editor?.commands?.unsetBold();
+    editor?.commands?.splitSelectedLines();
     editor?.commands?.toggleHeading({ level });
   };
 
