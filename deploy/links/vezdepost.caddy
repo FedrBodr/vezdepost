@@ -28,3 +28,11 @@ redir /go/geo-tg https://vezdepost.ru/?utm_source=telegram&utm_medium=social&utm
 redir /go/geo-max https://vezdepost.ru/?utm_source=max&utm_medium=social&utm_campaign=geo-secrets-1119 302
 redir /go/geo-vk https://vezdepost.ru/?utm_source=vk&utm_medium=social&utm_campaign=geo-secrets-1119 302
 redir /go/geo-li https://vezdepost.ru/?utm_source=linkedin&utm_medium=social&utm_campaign=geo-secrets-1119 302
+
+# results-vezdepost-1126: пост «Итоги, часть 2»
+redir /go/res-vp-tg https://vezdepost.ru/?utm_source=telegram&utm_medium=social&utm_campaign=results-vezdepost-1126 302
+redir /go/res-vp-max https://vezdepost.ru/?utm_source=max&utm_medium=social&utm_campaign=results-vezdepost-1126 302
+redir /go/res-vp-vk https://vezdepost.ru/?utm_source=vk&utm_medium=social&utm_campaign=results-vezdepost-1126 302
+redir /go/res-vp-vkg https://vezdepost.ru/?utm_source=vk&utm_medium=social&utm_campaign=results-vezdepost-1126&utm_content=group 302
+redir /go/res-vp-li https://vezdepost.ru/?utm_source=linkedin&utm_medium=social&utm_campaign=results-vezdepost-1126 302
+redir /go/res-vp-story-tg https://vezdepost.ru/?utm_source=telegram&utm_medium=social&utm_campaign=results-vezdepost-1126&utm_content=story 302
