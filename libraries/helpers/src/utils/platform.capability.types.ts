@@ -41,6 +41,12 @@ export interface TextFieldCapability {
     | 'headings',
     FormattingSupport
   >;
+  /**
+   * How a plain-text field shows a link with its own text: 'url' (default)
+   * keeps only the address, 'text-and-url' writes "text — address" (the
+   * address once when the text already is it).
+   */
+  plainLinks?: 'url' | 'text-and-url';
 }
 
 export interface StructuredFieldCapability {

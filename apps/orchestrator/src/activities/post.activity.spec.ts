@@ -231,6 +231,25 @@ describe('PostActivity VK Group OAuth publishing', () => {
     expect(wallBody.get('attachments')).toBe('photo-123_456');
   });
 
+  it('publishes a link with its text as "text — address" on the community wall', async () => {
+    const { activity, fetchMock } = createHarness({ storedMedia: {} });
+
+    await activity.postSocial(integration, [
+      {
+        ...storedPost('post-link', []),
+        content:
+          '<p>Read <a href="https://example.com/guide">our guide</a> at ' +
+          '<a href="https://vezdepost.ru">vezdepost.ru</a></p>',
+      },
+    ]);
+
+    const wallBody = fetchMock.mock.calls.at(-1)?.[1]?.body as FormData;
+    expect(String(fetchMock.mock.calls.at(-1)?.[0])).toMatch(/wall\.post$/);
+    expect(wallBody.get('message')).toBe(
+      'Read our guide — https://example.com/guide at https://vezdepost.ru'
+    );
+  });
+
   it('runs each stored photograph through the exact serial VK sequence', async () => {
     const storedMedia = Object.fromEntries(
       [0, 1].map((index) => [

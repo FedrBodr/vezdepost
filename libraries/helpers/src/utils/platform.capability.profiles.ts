@@ -205,6 +205,15 @@ const simpleVariant = (
   delivery,
 });
 
+// VK wall posts are plain text: keep the link text next to its address
+const withLinkText = (variant: PostVariantCapability): PostVariantCapability => ({
+  ...variant,
+  fields: variant.fields.map((field) => ({
+    ...field,
+    plainLinks: 'text-and-url',
+  })),
+});
+
 const threadsBody = (): TextFieldCapability => ({
   ...body(500, 'plain', plainFormatting),
   limit: { max: 500, unit: 'utf16-code-units', source: 'platform' },
@@ -512,7 +521,9 @@ const profiles: Record<string, PlatformCapabilityProfileV2> = {
     evidenceDate,
     defaultVariant: 'post',
     variants: {
-      post: simpleVariant('post', 16_384, 'plain', plainFormatting),
+      post: withLinkText(
+        simpleVariant('post', 16_384, 'plain', plainFormatting)
+      ),
     },
   },
   'vk-group': {
@@ -522,10 +533,12 @@ const profiles: Record<string, PlatformCapabilityProfileV2> = {
     evidenceDate,
     defaultVariant: 'post',
     variants: {
-      post: simpleVariant('post', 16_384, 'plain', plainFormatting, {
-        type: 'optional',
-        images: { min: 1, max: 10 },
-      }),
+      post: withLinkText(
+        simpleVariant('post', 16_384, 'plain', plainFormatting, {
+          type: 'optional',
+          images: { min: 1, max: 10 },
+        })
+      ),
     },
   },
   slack: {

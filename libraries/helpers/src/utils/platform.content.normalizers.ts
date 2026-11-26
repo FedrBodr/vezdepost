@@ -303,15 +303,42 @@ const renderMarkupDialect = (
   return joinTokens(tokens);
 };
 
+const comparableAddress = (value: string) =>
+  value
+    .trim()
+    .replace(/&amp;/gi, '&')
+    .replace(/^(https?:\/\/|mailto:|tel:)/i, '')
+    .replace(/^www\./i, '')
+    .replace(/\/$/, '')
+    .toLowerCase();
+
+// "text — address" for plain-text fields with plainLinks: 'text-and-url';
+// the address alone when the link text already is it (or is empty)
+const writeLinkTextAndUrl = (html: string): string =>
+  html.replace(
+    /<a\b[^>]*?\shref="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi,
+    (_match, href: string, inner: string) => {
+      const text = inner.replace(/<[^>]*>/g, '');
+      return !text.trim() || comparableAddress(text) === comparableAddress(href)
+        ? href
+        : `${inner} — ${href}`;
+    }
+  );
+
 const normalizePlain = (
   canonicalHtml: string,
   convertMentionFunction?: NormalizePlatformFieldsInput['convertMentionFunction'],
-  unicodeFallback = true
+  unicodeFallback = true,
+  plainLinks: TextFieldCapability['plainLinks'] = 'url'
 ): string => {
   if (!/<\/?[a-z][\s\S]*>/i.test(canonicalHtml)) {
     return canonicalHtml;
   }
-  const structured = convertHtmlStructureToText(canonicalHtml);
+  const structured = convertHtmlStructureToText(
+    plainLinks === 'text-and-url'
+      ? writeLinkTextAndUrl(canonicalHtml)
+      : canonicalHtml
+  );
   if (!unicodeFallback) {
     return stripHtmlValidation(
       'none',
@@ -521,7 +548,8 @@ const normalizeCanonicalField = (
         canonicalHtml,
         convertMentionFunction,
         field.formatting.bold === 'unicode' ||
-          field.formatting.underline === 'unicode'
+          field.formatting.underline === 'unicode',
+        field.plainLinks
       );
       if (capability.profileIdentifier === 'linkedin') {
         value = protectBlankLinesForLinkedIn(value);

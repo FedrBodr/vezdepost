@@ -106,6 +106,36 @@ describe('normalizePlatformFields', () => {
     ).toBe(expected);
   });
 
+  it.each(['vk', 'vk-group'])(
+    '%s writes a link with its text as "text — address"',
+    (identifier) => {
+      expect(
+        normalizePlatformFields({
+          canonicalHtml:
+            '<p>Read <a href="https://example.com/a?x=1&amp;y=2">our guide</a> and ' +
+            '<a href="https://vezdepost.ru/">vezdepost.ru</a>, ' +
+            '<a href="https://t.me/x"><strong>bold</strong> link</a>, ' +
+            '<a href="mailto:hi@vezdepost.ru">hi@vezdepost.ru</a></p>',
+          settings: {},
+          capability: capability(identifier),
+        }).body.value
+      ).toBe(
+        'Read our guide — https://example.com/a?x=1&y=2 and ' +
+          'https://vezdepost.ru/, 𝗯𝗼𝗹𝗱 link — https://t.me/x, mailto:hi@vezdepost.ru'
+      );
+    }
+  );
+
+  it('keeps only the address of a link on other plain-text platforms', () => {
+    expect(
+      normalizePlatformFields({
+        canonicalHtml: '<p>Read <a href="https://example.com">our guide</a></p>',
+        settings: {},
+        capability: capability('x'),
+      }).body.value
+    ).toBe('Read https://example.com');
+  });
+
   it('keeps Max italic and strikethrough as the tags MAX formats', () => {
     expect(
       normalizePlatformFields({
