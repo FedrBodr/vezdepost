@@ -13,16 +13,15 @@
 # One-time setup by the owner:
 #   1. Repo Settings > Secrets and variables > Actions > Variables:
 #        NEXT_PUBLIC_GTM_ID  (the public GTM id baked into the frontend)
-#   2. After the first run: GitHub > Packages > vezdepost > Package settings >
-#      Change visibility > Public, so the server pulls without credentials.
+#   2. The package must stay public (it inherited the public repo's visibility
+#      on the first run, 2026-11-27): the server pulls without credentials.
 #      The image holds the public code, node_modules and the build output only;
-#      .env, deploy/ and docs/ are in .dockerignore.
+#      .env, deploy/ and docs/ are in .dockerignore (checked on 7aab137f).
 name: Vezdepost image
 
 on:
   push:
-    # the WOK-808 branch runs it once before the merge; :prod is pushed from prod only
-    branches: [prod, fedrbodr/wok-808-ghcr-image]
+    branches: [prod]
   workflow_dispatch:
 
 concurrency:
