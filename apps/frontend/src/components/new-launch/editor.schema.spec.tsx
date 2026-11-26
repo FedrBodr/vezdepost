@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from 'node:fs';
 import React, { createRef } from 'react';
 import {
   act,
@@ -823,6 +824,19 @@ describe('canonical editor schema and creation policy', () => {
       expect(editor.getHTML()).toBe(expected);
     }
   );
+
+  it('shows the numbers of a numbered list in the composer and the preview', () => {
+    // Tailwind preflight strips list markers: a numbered list was shown as
+    // plain lines on prod (WOK-793, 2026-11-26)
+    const globalStyles = readFileSync('apps/frontend/src/app/global.scss', 'utf8');
+
+    expect(globalStyles).toMatch(
+      /\.ProseMirror ol,\s*\.preview ol\s*{[^}]*list-style:\s*decimal;[^}]*padding-left:\s*20px;/
+    );
+    expect(globalStyles).toMatch(
+      /\.preview ul,\s*\.preview ol,\s*\.preview li\s*{[^}]*white-space:\s*nowrap;/
+    );
+  });
 
   it('splits only the selected lines of a block before making a list', async () => {
     const capabilities = resolvedField('rich-profile', 'html');

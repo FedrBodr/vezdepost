@@ -637,7 +637,16 @@ html[dir='rtl'] [dir='ltr'] {
   padding-left: 20px;
 }
 
+// Tailwind preflight strips list markers; without this a numbered list
+// looked like plain lines in the composer and the preview
+.ProseMirror ol,
+.preview ol {
+  list-style: decimal;
+  padding-left: 20px;
+}
+
 .preview ul,
+.preview ol,
 .preview li {
   white-space: nowrap;
 }
@@ -680,7 +689,8 @@ html[dir='rtl'] [dir='ltr'] {
   line-height: 1.3;
 }
 
-.ProseMirror ul {
+.ProseMirror ul,
+.ProseMirror ol {
   margin: 8px 0;
 }
 
