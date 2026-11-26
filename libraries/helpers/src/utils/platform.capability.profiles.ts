@@ -51,6 +51,15 @@ const maxFormatting: TextFieldCapability['formatting'] = {
   headings: 'plain',
 };
 
+// MAX Bot API formats <i>/<em> and <s>/<del> since its text-formatting guide
+// (dev.max.ru/docs-api/use-cases/sending-messages/text-formatting, 2026-11-26);
+// maxFormatting itself stays as is for the HTML article bodies that share it.
+const maxMessengerFormatting: TextFieldCapability['formatting'] = {
+  ...maxFormatting,
+  italic: 'native',
+  strike: 'native',
+};
+
 const slackFormatting: TextFieldCapability['formatting'] = {
   bold: 'native',
   underline: 'unsupported',
@@ -384,7 +393,7 @@ const profiles: Record<string, PlatformCapabilityProfileV2> = {
     evidenceDate,
     defaultVariant: 'post',
     variants: {
-      post: simpleVariant('post', 4_000, 'html', maxFormatting, {
+      post: simpleVariant('post', 4_000, 'html', maxMessengerFormatting, {
         type: 'optional',
         images: { min: 1, max: 10 },
       }),

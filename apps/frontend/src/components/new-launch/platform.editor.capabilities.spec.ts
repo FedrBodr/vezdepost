@@ -165,7 +165,7 @@ describe('platform editor capabilities v2', () => {
     );
   });
 
-  it('hides unverified Max italic and strike controls', () => {
+  it('shows Max italic and strike controls', () => {
     const result = resolveEditorCapabilityV2(
       'max-account',
       [selected('max-account', 'max')],
@@ -175,12 +175,14 @@ describe('platform editor capabilities v2', () => {
     );
 
     expect(result.formatting).toMatchObject({
-      italic: 'plain',
-      strike: 'plain',
+      italic: 'native',
+      strike: 'native',
     });
     expect(getFormattingControls(result)).toEqual([
       'bold',
       'underline',
+      'italic',
+      'strike',
       'link',
     ]);
   });

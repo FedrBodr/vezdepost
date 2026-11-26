@@ -217,7 +217,7 @@ export class MaxProvider extends SocialAbstract implements SocialProvider {
   }
 
   private normalizeText(message: string) {
-    return striptags(message || '', ['b', 'strong', 'i', 'u', 'a', 'p'])
+    return striptags(message || '', ['b', 'strong', 'i', 's', 'u', 'a', 'p'])
       .replace(/<strong>/g, '<b>')
       .replace(/<\/strong>/g, '</b>')
       .replace(/<p>(.*?)<\/p>/g, '$1\n');

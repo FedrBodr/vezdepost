@@ -55,9 +55,21 @@ const normalizedInlineTag = (
   tagName: string
 ): string | undefined => {
   if (platform === 'max') {
-    return tagName === 'strong' || tagName === 'u' || tagName === 'a'
-      ? tagName
-      : undefined;
+    switch (tagName) {
+      case 'strong':
+      case 'u':
+      case 'i':
+      case 's':
+      case 'a':
+        return tagName;
+      case 'em':
+        return 'i';
+      case 'strike':
+      case 'del':
+        return 's';
+      default:
+        return undefined;
+    }
   }
   switch (tagName) {
     case 'b':

@@ -498,20 +498,16 @@ describe('analyzePlatformContentV2', () => {
   });
 
   it.each(['<p><em>Italic</em></p>', '<p><s>Strike</s></p>'])(
-    'warns instead of silently claiming unsupported Max formatting for %s',
+    'keeps Max italic and strike without a formatting-loss warning for %s',
     (canonicalHtml) => {
       const result = analyze({
         canonicalHtml,
         resolved: capability('max'),
       });
 
-      expect(result.diagnostics).toContainEqual(
-        expect.objectContaining({
-          code: 'formatting-loss',
-          destination: 'max',
-          field: 'body',
-        })
-      );
+      expect(
+        result.diagnostics.filter(({ code }) => code === 'formatting-loss')
+      ).toEqual([]);
     }
   );
 

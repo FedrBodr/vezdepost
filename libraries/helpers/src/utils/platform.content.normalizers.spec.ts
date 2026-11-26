@@ -86,7 +86,7 @@ describe('normalizePlatformFields', () => {
     ],
     [
       'max',
-      '<strong>real</strong> <a href="https://example.com">label</a> plain ' +
+      '<strong>real</strong> <a href="https://example.com">label</a> <i>plain</i> ' +
         '&lt;strong&gt;literal&lt;/strong&gt; ' +
         '&lt;custom&gt;custom&lt;/custom&gt; &amp; ©',
     ],
@@ -104,6 +104,17 @@ describe('normalizePlatformFields', () => {
         capability: capability(identifier),
       }).body.value
     ).toBe(expected);
+  });
+
+  it('keeps Max italic and strikethrough as the tags MAX formats', () => {
+    expect(
+      normalizePlatformFields({
+        canonicalHtml:
+          '<p><em>em</em> <i>i</i> <s>s</s> <del>del</del> <strike>strike</strike></p>',
+        settings: {},
+        capability: capability('max'),
+      }).body.value
+    ).toBe('<i>em</i> <i>i</i> <s>s</s> <s>del</s> <s>strike</s>');
   });
 
   it('preserves paragraphs, headings, links, and ordered and unordered lists in Markdown', () => {

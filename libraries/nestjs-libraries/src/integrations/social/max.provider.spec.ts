@@ -405,3 +405,28 @@ describe('MAX video publishing', () => {
     expect(api.raw.post).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('MAX text formatting', () => {
+  it('sends italic and strikethrough as MAX HTML', async () => {
+    const api = makeApi();
+    api.raw.post.mockResolvedValueOnce({ message: { body: { mid: 'mid.7' } } });
+
+    await new MaxProvider(api as any).post('chat-link', '321', [
+      {
+        id: 'postiz-post',
+        message:
+          '<p><b>bold</b> <i>italic</i> <s>struck</s> <u>under</u></p>',
+        settings: {},
+        media: [],
+      },
+    ] as any);
+
+    expect(api.raw.post).toHaveBeenCalledWith('messages', {
+      query: { chat_id: 321 },
+      body: {
+        text: '<b>bold</b> <i>italic</i> <s>struck</s> <u>under</u>\n',
+        format: 'html',
+      },
+    });
+  });
+});

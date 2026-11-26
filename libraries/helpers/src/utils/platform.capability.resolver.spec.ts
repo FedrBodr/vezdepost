@@ -310,13 +310,21 @@ describe('Batch 0 platform capability resolution', () => {
     });
   });
 
-  it('does not advertise unverified Max italic or strike support', () => {
+  it('advertises Max italic and strike from the MAX Bot API formatting guide', () => {
     expect(
       resolvePlatformCapabilityV2(ctx('max')).fields[0].formatting
     ).toMatchObject({
-      italic: 'plain',
-      strike: 'plain',
+      italic: 'native',
+      strike: 'native',
     });
+  });
+
+  it('keeps the HTML article bodies that shared the Max formatting unchanged', () => {
+    for (const identifier of ['wordpress', 'listmonk']) {
+      expect(
+        resolvePlatformCapabilityV2(ctx(identifier)).fields[0].formatting
+      ).toMatchObject({ italic: 'plain', strike: 'plain' });
+    }
   });
 
   it('carries required structured fields into the resolved capability', () => {
