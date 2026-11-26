@@ -20,16 +20,25 @@
 #   - volumes, containers, networks.
 #
 # Holds the autodeploy lock for the whole run, so it neither races an active
-# build nor lets cron start one mid-cleanup. Supersedes 30-docker-reclaim-disk.sh,
+# build nor lets cron start one mid-cleanup. deploy/autodeploy.sh also runs it
+# (APPLY=1 PRUNE_PNPM=0) after every image deploy and failed build, so replaced
+# images and build leftovers do not pile up (2026-11-26: the disk hit 100%).
+# PRUNE_PNPM=0 keeps the unshared pnpm records (see WARNING above).
+# Supersedes 30-docker-reclaim-disk.sh,
 # whose `image prune -a` would also delete other projects' unused rollback tags.
 set -euo pipefail
 
 APPLY=${APPLY:-0}
 KEEP_HOURS=${KEEP_HOURS:-72}
+PRUNE_PNPM=${PRUNE_PNPM:-1}
 LOCK=${AUTODEPLOY_LOCK:-/var/lock/vezdepost-autodeploy.lock}
 
-exec 9>"$LOCK"
-flock -n 9 || { echo "autodeploy is running (lock held); retry later" >&2; exit 1; }
+# deploy/autodeploy.sh runs this after a successful image deploy while it
+# already holds the lock (CLEANUP_LOCK_HELD=1); a second flock would refuse.
+if [ "${CLEANUP_LOCK_HELD:-0}" != 1 ]; then
+  exec 9>"$LOCK"
+  flock -n 9 || { echo "autodeploy is running (lock held); retry later" >&2; exit 1; }
+fi
 
 echo "=== before: $(df -h / | tail -1)"
 docker system df
@@ -44,7 +53,7 @@ echo "=== build cache records to prune (unshared, i.e. not a layer of any image)
 cache_ids=()
 while read -r id size desc; do
   cache_ids+=("$id"); echo "$id $size $desc"
-done < <(docker buildx du --verbose | awk -v keep="$KEEP_HOURS" '
+done < <(docker buildx du --verbose | awk -v keep="$KEEP_HOURS" -v pnpm="$PRUNE_PNPM" '
   function hours(s,  n) { n = s + 0; if (n == 0) n = 1
     if (s ~ /minute|second/) return 0; if (s ~ /hour/) return n
     if (s ~ /day/) return n * 24; if (s ~ /week/) return n * 168
@@ -54,7 +63,7 @@ done < <(docker buildx du --verbose | awk -v keep="$KEEP_HOURS" '
   /^Size:/ { size = $2 }
   /^Description:/ { sub(/^Description: +/, ""); desc = substr($0, 1, 70) }
   /^Last used:/ { sub(/^Last used: +/, "")
-    if (shared == "false" && (hours($0) >= keep || desc ~ /c pnpm (install|run build)/))
+    if (shared == "false" && (hours($0) >= keep || (pnpm == 1 && desc ~ /c pnpm (install|run build)/)))
       print id, size, desc }')
 [ ${#cache_ids[@]} -eq 0 ] && echo "(none)"
 

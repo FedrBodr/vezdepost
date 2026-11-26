@@ -8,6 +8,8 @@ REPO_DIR=${REPO_DIR:-/root/postiz-app}
 LOG=${AUTODEPLOY_LOG:-/var/log/vezdepost-autodeploy.log}
 LOCK=${AUTODEPLOY_LOCK:-/var/lock/vezdepost-autodeploy.lock}
 STATE=${AUTODEPLOY_STATE:-/var/lib/vezdepost-deployed-rev}
+# image id of the last deploy that passed readiness: the :prev rollback source
+IMAGE_STATE=${AUTODEPLOY_IMAGE_STATE:-/var/lib/vezdepost-deployed-image}
 READINESS_SCRIPT=${READINESS_SCRIPT:-$REPO_DIR/deploy/check-readiness.sh}
 
 # a build takes ~10 min; skip silently if a previous run is still going
@@ -23,7 +25,7 @@ REMOTE=$(git rev-parse origin/prod)
 DEPLOYED=$(cat "$STATE" 2>/dev/null || echo none)
 [ "$DEPLOYED" = "$REMOTE" ] && exit 0
 
-# landing/blog/short links are caddy bind-mounts and docs/*.md are in
+# landing/blog/short links are caddy bind-mounts, host scripts in deploy/ and docs/*.md are in
 # .dockerignore, so such a change needs no app image. Skipping compose also
 # keeps postiz running: even a fully cached rebuild gets a new image id (its
 # attestation manifest) and compose recreates the container (WOK-655).
@@ -33,7 +35,18 @@ needs_image() {
   [ "$DEPLOYED" = none ] && return 0
   # --no-renames: a move out of apps/ into docs/ must list the old path too
   changed=$(git diff --no-renames --name-only "$DEPLOYED" "$REMOTE") || return 0
-  grep -qvE '^(deploy/(landing|blog|links)/|docs/)|\.md$' <<<"$changed"
+  # deploy/*.sh (this poller, readiness, alerts) run on the host only: the
+  # whole deploy/ dir is in .dockerignore and no container mounts them
+  grep -qvE '^(deploy/(landing|blog|links)/|deploy/[^/]+\.sh$|docs/)|\.md$' <<<"$changed"
+}
+
+# Dangling images and stale build-cache records only (41-docker-cleanup.sh);
+# PRUNE_PNPM=0 keeps the pnpm install/build cache so the next deploy is not a
+# full rebuild. Never fails the deploy.
+docker_cleanup() {
+  CLEANUP_LOCK_HELD=1 PRUNE_PNPM=0 APPLY=1 \
+    bash "$REPO_DIR/docs/server-scripts/41-docker-cleanup.sh" ||
+    echo "$(date -Is) WARN docker cleanup failed"
 }
 
 {
@@ -41,11 +54,24 @@ needs_image() {
   # hard reset instead of pull: prod may be force-updated; untracked
   # server files (.env, max-extra-ca.pem) are not touched
   git reset --hard "$REMOTE"
+  built=0
   if needs_image; then
     # containerd image store drops the old image when the tag moves; keep the
-    # running one as :prev so a rollback is a retag, not a 30-minute rebuild
-    docker tag postiz-max:local postiz-max:prev 2>/dev/null || true
-    docker compose up -d --build
+    # last image that passed readiness as :prev so a rollback is a retag, not
+    # a 30-minute rebuild. Not :local: a build that failed while unpacking
+    # (disk full, 2026-11-26) had already moved :local to its broken image and
+    # the retry copied it into :prev. Not blindly the running container
+    # either: after a failed readiness it already runs the bad image.
+    good=$(cat "$IMAGE_STATE" 2>/dev/null ||
+      docker inspect --type container -f '{{.Image}}' postiz 2>/dev/null) &&
+      docker tag "$good" postiz-max:prev || true
+    if ! docker compose up -d --build; then
+      # a failed build leaves its unpacked layers behind; free them so the
+      # next retry does not start from an even fuller disk
+      docker_cleanup
+      exit 1
+    fi
+    built=1
   else
     echo "$(date -Is) static-only change: app image rebuild skipped"
   fi
@@ -59,5 +85,12 @@ needs_image() {
     echo "$(date -Is) WARN Caddyfile not applied"
   "$READINESS_SCRIPT"
   echo "$REMOTE" > "$STATE"
+  docker inspect --type container -f '{{.Image}}' postiz > "$IMAGE_STATE" ||
+    echo "$(date -Is) WARN could not record the deployed image for :prev"
   echo "$(date -Is) deploy finished"
+  # every image deploy leaves the replaced image (~8 GB); on the 80 GB disk
+  # two of them block the next build
+  if [ "$built" = 1 ]; then
+    docker_cleanup
+  fi
 } >> "$LOG" 2>&1
