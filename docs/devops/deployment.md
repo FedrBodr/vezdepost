@@ -177,21 +177,41 @@ the `pnpm install` cache layer on **any** file change. Mitigations:
   landing deploy (36 s) recreated `postiz`, because every BuildKit export gets
   a new image id from its attestation manifest — ~30 s of app restart for a
   landing edit. Unknown history (first deploy, force-push) always rebuilds.
+- **Image built off the box (WOK-808, 2026-11-27)** — the 80 GB VPS filled
+  up building the image (2026-11-26). `.github/workflows/vezdepost-image.yml`
+  builds `Dockerfile.vezdepost` on every push to `prod` and pushes
+  `ghcr.io/fedrbodr/vezdepost:<commit sha>` (+ `:prod`, registry build cache
+  `:buildcache`). For an image deploy `deploy/autodeploy.sh` waits up to 45 min
+  for the image of the commit, pulls it, retags it `postiz-max:local`, drops
+  the registry tag and runs `docker compose up -d` (no build). No image after
+  the wait = the Actions build failed: nothing is deployed and the marker stays
+  (fix the build or push again). Only an unreachable `ghcr.io` falls back to
+  the old local `docker compose up -d --build`. The package must be public
+  (pulled without credentials); `NEXT_PUBLIC_GTM_ID` is a repo Actions variable.
 - **Rollback image** — the containerd image store deletes the old image when
-  `postiz-max:local` moves, so autodeploy tags the running image
-  `postiz-max:prev` before each build. Roll back without a rebuild:
+  `postiz-max:local` moves, so autodeploy tags the last image that passed
+  readiness (`/var/lib/vezdepost-deployed-image`, written after the gate)
+  `postiz-max:prev` before each image deploy. Roll back without a rebuild:
   ```sh
   docker tag postiz-max:prev postiz-max:local
   docker compose up -d --no-build postiz
   ```
+  or to any earlier commit that GHCR still holds:
+  ```sh
+  docker pull ghcr.io/fedrbodr/vezdepost:<sha>
+  docker tag ghcr.io/fedrbodr/vezdepost:<sha> postiz-max:local
+  docker compose up -d --no-build postiz
+  ```
   then run the deployment gate above. Leave the revision marker alone; push
   a revert to `prod` so the next autodeploy matches what is running.
-  Caveat: `:prev` is "the image before the last build", not "last good". If a
-  build passes but readiness fails, cron retries and re-tags the broken image
-  as `:prev` — check `docker inspect -f '{{.Created}}' postiz-max:prev`
-  before rolling back to it. A deploy that changes `autodeploy.sh` itself
-  runs with the old logic (the cron process started from the old file), so
-  the 36a9df37 deploy left no `:prev`; tagging starts with the next deploy.
+  Until 2026-11-26 `:prev` was copied from `:local`, which a build that failed
+  while unpacking had already moved to its broken image. A deploy that changes
+  `autodeploy.sh` itself runs with the old logic (the cron process started from
+  the old file), unless the new file is put in place before the push.
+- **Cleanup after deploy** — after each image deploy (and after a failed
+  build or pull) autodeploy runs `41-docker-cleanup.sh` with `APPLY=1
+  PRUNE_PNPM=0` under its own lock: dangling images and stale cache records go,
+  the pnpm install cache stays.
 - **Disk hygiene** — `docs/server-scripts/41-docker-cleanup.sh` (dry run by
   default, `APPLY=1` to act) prunes unshared build-cache records by id and
   dangling images; never touches images used by containers, `postiz-max:*`,

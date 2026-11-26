@@ -40,10 +40,26 @@ case "\$*" in
     [ "$running" = running ] || exit 1
     echo sha256:running-image ;;
   'compose up -d --build') exit $build_exit ;;
+  'compose up -d') exit 0 ;;
+  'pull -q ghcr.example/vezdepost:new-revision')
+    # PULL_FAILURES failed polls before the image appears ("never" = never)
+    tries=\$(( \$(cat "$case_dir/pulls" 2>/dev/null || echo 0) + 1 ))
+    echo "\$tries" > "$case_dir/pulls"
+    [ "\${PULL_FAILURES:-0}" != never ] && [ "\$tries" -gt "\${PULL_FAILURES:-0}" ] ;;
+  'tag ghcr.example/vezdepost:new-revision postiz-max:local'|'image rm ghcr.example/vezdepost:new-revision') exit 0 ;;
   'tag sha256:running-image postiz-max:prev'|'tag sha256:good-image postiz-max:prev') exit 0 ;;
   *) exit 2 ;;
 esac
 STUB
+  cat > "$case_dir/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+printf '%s' "${GHCR_STATUS:-401}"
+STUB
+  cat > "$case_dir/bin/sleep" <<STUB
+#!/usr/bin/env bash
+echo "\$*" >> "$case_dir/sleeps"
+STUB
+  chmod +x "$case_dir/bin/curl" "$case_dir/bin/sleep"
   cat > "$case_dir/bin/flock" <<'STUB'
 #!/usr/bin/env bash
 [[ "$*" == '-n 9' ]] || exit 2
@@ -73,6 +89,9 @@ STUB
     AUTODEPLOY_STATE="$case_dir/state" \
     AUTODEPLOY_IMAGE_STATE="$case_dir/image-state" \
     READINESS_SCRIPT="$case_dir/readiness" \
+    REGISTRY_IMAGE=ghcr.example/vezdepost \
+    IMAGE_WAIT_SECONDS=90 \
+    IMAGE_POLL_SECONDS=30 \
     bash "$SCRIPT"
 }
 
@@ -81,8 +100,16 @@ run_case success 0
   fail 'successful readiness did not advance marker'
 grep -q 'deploy finished' "$TMP_DIR/success/autodeploy.log" ||
   fail 'successful readiness did not finish deploy'
-grep -qx 'compose up -d --build' "$TMP_DIR/success/docker.calls" ||
-  fail 'a code change did not rebuild the image'
+grep -qx 'pull -q ghcr.example/vezdepost:new-revision' "$TMP_DIR/success/docker.calls" ||
+  fail 'a code change did not pull the image built for its commit'
+grep -qx 'tag ghcr.example/vezdepost:new-revision postiz-max:local' "$TMP_DIR/success/docker.calls" ||
+  fail 'the pulled image was not retagged postiz-max:local for compose'
+grep -qx 'image rm ghcr.example/vezdepost:new-revision' "$TMP_DIR/success/docker.calls" ||
+  fail 'the registry tag was kept and would pin every replaced image'
+grep -qx 'compose up -d' "$TMP_DIR/success/docker.calls" ||
+  fail 'the pulled image was not deployed'
+! grep -q -- '--build' "$TMP_DIR/success/docker.calls" ||
+  fail 'the server built the image although GHCR had it'
 [[ "$(sed -n 2p "$TMP_DIR/success/docker.calls")" == 'tag sha256:running-image postiz-max:prev' ]] ||
   fail 'the running image was not kept as :prev before the rebuild'
 ! grep -q 'tag postiz-max:local' "$TMP_DIR/success/docker.calls" ||
@@ -96,8 +123,32 @@ GOOD_IMAGE=sha256:good-image run_case known-good 0
 grep -qx 'tag sha256:good-image postiz-max:prev' "$TMP_DIR/known-good/docker.calls" ||
   fail ':prev did not come from the last image that passed readiness'
 
-if run_case build-fails 0 'apps/backend/src/main.ts\n' running 0 1; then
-  fail 'a failed build was reported as successful'
+PULL_FAILURES=2 run_case image-late 0
+[[ "$(wc -l < "$TMP_DIR/image-late/sleeps")" -eq 2 ]] ||
+  fail 'the poller did not wait for the image still being built'
+[[ "$(cat "$TMP_DIR/image-late/state")" == new-revision ]] ||
+  fail 'an image published while waiting was not deployed'
+
+if PULL_FAILURES=never run_case image-missing 0; then
+  fail 'a commit without a published image was reported as deployed'
+fi
+[[ "$(cat "$TMP_DIR/image-missing/state")" == old-revision ]] ||
+  fail 'a commit without a published image advanced the marker'
+! grep -qE '^compose up' "$TMP_DIR/image-missing/docker.calls" ||
+  fail 'a commit whose Actions build failed was deployed or built locally'
+grep -q 'not deploying' "$TMP_DIR/image-missing/autodeploy.log" ||
+  fail 'a missing image was not logged'
+[[ -s "$TMP_DIR/image-missing/cleanup.calls" ]] ||
+  fail 'a failed deploy did not free its leftovers'
+
+GHCR_STATUS=000 run_case ghcr-down 0
+grep -qx 'compose up -d --build' "$TMP_DIR/ghcr-down/docker.calls" ||
+  fail 'an unreachable GHCR did not fall back to the local build'
+! grep -q '^pull ' "$TMP_DIR/ghcr-down/docker.calls" ||
+  fail 'the image was pulled although GHCR was unreachable'
+
+if GHCR_STATUS=000 run_case build-fails 0 'apps/backend/src/main.ts\n' running 0 1; then
+  fail 'a failed local build was reported as successful'
 fi
 [[ "$(cat "$TMP_DIR/build-fails/state")" == old-revision ]] ||
   fail 'a failed build advanced the marker'
@@ -105,10 +156,10 @@ fi
   fail 'a failed build did not free its leftovers'
 
 run_case no-container 0 'apps/backend/src/main.ts\n' missing
-! grep -q '^tag ' "$TMP_DIR/no-container/docker.calls" ||
+! grep -q ' postiz-max:prev$' "$TMP_DIR/no-container/docker.calls" ||
   fail ':prev was retagged although no postiz container was running'
-grep -qx 'compose up -d --build' "$TMP_DIR/no-container/docker.calls" ||
-  fail 'a missing postiz container blocked the rebuild'
+grep -qx 'compose up -d' "$TMP_DIR/no-container/docker.calls" ||
+  fail 'a missing postiz container blocked the deploy'
 
 run_case cleanup-fails 0 'apps/backend/src/main.ts\n' running 1
 [[ "$(cat "$TMP_DIR/cleanup-fails/state")" == new-revision ]] ||
@@ -149,8 +200,8 @@ run_case host-scripts 0 'deploy/autodeploy.sh\ndeploy/autodeploy.spec.sh\ndocs/s
   fail 'docker cleanup ran after a host-script-only deploy'
 
 run_case mixed 0 'deploy/landing/index.html\ndocker-compose.override.yaml\n'
-grep -qx 'compose up -d --build' "$TMP_DIR/mixed/docker.calls" ||
-  fail 'a compose change next to a landing change skipped the rebuild'
+grep -qx 'compose up -d' "$TMP_DIR/mixed/docker.calls" ||
+  fail 'a compose change next to a landing change skipped the image deploy'
 
 grep -q 'docs/server-scripts/29-apply-caddyfile.sh' "$SCRIPT" ||
   fail 'a changed Caddyfile is not applied on deploy'

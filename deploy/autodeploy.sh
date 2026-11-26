@@ -11,6 +11,10 @@ STATE=${AUTODEPLOY_STATE:-/var/lib/vezdepost-deployed-rev}
 # image id of the last deploy that passed readiness: the :prev rollback source
 IMAGE_STATE=${AUTODEPLOY_IMAGE_STATE:-/var/lib/vezdepost-deployed-image}
 READINESS_SCRIPT=${READINESS_SCRIPT:-$REPO_DIR/deploy/check-readiness.sh}
+# built by .github/workflows/vezdepost-image.yml for every push to prod (WOK-808)
+REGISTRY_IMAGE=${REGISTRY_IMAGE:-ghcr.io/fedrbodr/vezdepost}
+IMAGE_WAIT_SECONDS=${IMAGE_WAIT_SECONDS:-2700}
+IMAGE_POLL_SECONDS=${IMAGE_POLL_SECONDS:-30}
 
 # a build takes ~10 min; skip silently if a previous run is still going
 exec 9>"$LOCK"
@@ -49,6 +53,37 @@ docker_cleanup() {
     echo "$(date -Is) WARN docker cleanup failed"
 }
 
+registry_reachable() {
+  curl -s -o /dev/null -m 10 -w '%{http_code}' https://ghcr.io/v2/ |
+    grep -qE '^(200|401)$'
+}
+
+# The image of the deployed commit comes from GitHub Actions; the server no
+# longer builds it (the 80 GB disk filled up building, 2026-11-26). It is
+# retagged postiz-max:local, so compose, :prev and the cleanup work as before.
+# A missing image means the Actions build failed or is still running: wait,
+# then give up without deploying. Only an unreachable GHCR builds locally.
+deploy_image() {
+  local image="$REGISTRY_IMAGE:$REMOTE" waited=0
+  if ! registry_reachable; then
+    echo "$(date -Is) WARN ghcr.io unreachable, building the image locally"
+    docker compose up -d --build
+    return
+  fi
+  until docker pull -q "$image" >/dev/null 2>&1; do
+    if [ "$waited" -ge "$IMAGE_WAIT_SECONDS" ]; then
+      echo "$(date -Is) $image not published after ${waited}s (Actions build failed?), not deploying"
+      return 1
+    fi
+    sleep "$IMAGE_POLL_SECONDS"
+    waited=$((waited + IMAGE_POLL_SECONDS))
+  done
+  docker tag "$image" postiz-max:local
+  # drop the registry tag, or every replaced image would stay tagged forever
+  docker image rm "$image" >/dev/null
+  docker compose up -d
+}
+
 {
   echo "$(date -Is) deploying $DEPLOYED -> $REMOTE"
   # hard reset instead of pull: prod may be force-updated; untracked
@@ -65,8 +100,8 @@ docker_cleanup() {
     good=$(cat "$IMAGE_STATE" 2>/dev/null ||
       docker inspect --type container -f '{{.Image}}' postiz 2>/dev/null) &&
       docker tag "$good" postiz-max:prev || true
-    if ! docker compose up -d --build; then
-      # a failed build leaves its unpacked layers behind; free them so the
+    if ! deploy_image; then
+      # a failed build or pull leaves its layers behind; free them so the
       # next retry does not start from an even fuller disk
       docker_cleanup
       exit 1

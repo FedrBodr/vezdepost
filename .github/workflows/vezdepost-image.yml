@@ -1,0 +1,78 @@
+# Builds the Vezdepost prod image off the box (WOK-808).
+#
+# Why: the 80 GB prod VPS ran out of disk building the image itself
+# (2026-11-26). Every push to prod now builds Dockerfile.vezdepost here and
+# pushes ghcr.io/fedrbodr/vezdepost:<commit sha> (and :prod). deploy/autodeploy.sh
+# waits for the image of the commit it deploys, pulls it and recreates the
+# container; it only builds locally when GHCR itself is unreachable.
+#
+# Every push builds, including landing/links-only ones: .dockerignore leaves
+# deploy/ and docs/ out of the context, so such builds hit the registry cache
+# and only add the sha tag the poller waits for.
+#
+# One-time setup by the owner:
+#   1. Repo Settings > Secrets and variables > Actions > Variables:
+#        NEXT_PUBLIC_GTM_ID  (the public GTM id baked into the frontend)
+#   2. After the first run: GitHub > Packages > vezdepost > Package settings >
+#      Change visibility > Public, so the server pulls without credentials.
+#      The image holds the public code, node_modules and the build output only;
+#      .env, deploy/ and docs/ are in .dockerignore.
+name: Vezdepost image
+
+on:
+  push:
+    # the WOK-808 branch runs it once before the merge; :prod is pushed from prod only
+    branches: [prod, fedrbodr/wok-808-ghcr-image]
+  workflow_dispatch:
+
+concurrency:
+  group: vezdepost-image-${{ github.sha }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Free runner disk
+        # the image is ~8 GB unpacked; the runner starts with ~14 GB free
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to ghcr
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.vezdepost
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          sbom: false
+          build-args: |
+            NEXT_PUBLIC_GTM_ID=${{ vars.NEXT_PUBLIC_GTM_ID }}
+          tags: |
+            ghcr.io/fedrbodr/vezdepost:${{ github.sha }}
+            ${{ github.ref_name == 'prod' && 'ghcr.io/fedrbodr/vezdepost:prod' || '' }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=registry,ref=ghcr.io/fedrbodr/vezdepost:buildcache
+          cache-to: type=registry,ref=ghcr.io/fedrbodr/vezdepost:buildcache,mode=max
