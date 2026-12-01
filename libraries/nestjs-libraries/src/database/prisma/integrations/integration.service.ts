@@ -231,10 +231,11 @@ export class IntegrationService {
     newProvider: string,
     auth: { id: string; username: string }
   ) {
-    const existing = await this._integrationRepository.getIntegrationByInternalId(
-      org,
-      oldInternalId
-    );
+    const existing =
+      await this._integrationRepository.getIntegrationByInternalId(
+        org,
+        oldInternalId
+      );
 
     if (
       !existing ||
@@ -339,6 +340,36 @@ export class IntegrationService {
       true,
       false,
       'info'
+    );
+  }
+
+  saveRefreshedTokens(
+    org: string,
+    id: string,
+    previousRefreshToken: string | null,
+    token: string,
+    refreshToken: string,
+    expiresIn?: number
+  ) {
+    return this._integrationRepository.saveRefreshedTokens(
+      org,
+      id,
+      previousRefreshToken,
+      token,
+      refreshToken,
+      expiresIn
+    );
+  }
+
+  refreshNeededIfRefreshToken(
+    org: string,
+    id: string,
+    refreshToken: string | null
+  ) {
+    return this._integrationRepository.refreshNeededIfRefreshToken(
+      org,
+      id,
+      refreshToken
     );
   }
 

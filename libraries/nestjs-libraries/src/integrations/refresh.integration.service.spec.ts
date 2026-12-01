@@ -1,7 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
-import { RefreshIntegrationService } from './refresh.integration.service';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  RefreshIntegrationService,
+  RefreshLockBusy,
+} from './refresh.integration.service';
 import { BadBody } from './social.abstract';
-import { MemoryKeyValueStore } from './social/telegram.kv.store';
 
 describe('RefreshIntegrationService workflow startup', () => {
   it('rejects when a refresh-cron provider has no raw Temporal client', async () => {
@@ -44,208 +46,520 @@ describe('RefreshIntegrationService workflow startup', () => {
     expect(getRawClient).not.toHaveBeenCalled();
   });
 });
+// Redis lock semantics the service relies on: SET NX PX and the two
+// owner-checked scripts (renew, delete)
+class MemoryLockStore {
+  readonly values = new Map<string, { value: string; expiresAt: number }>();
+  unavailable = false;
 
-describe('RefreshIntegrationService token refresh failures', () => {
-  const integration = {
-    id: 'integration-fixture',
-    organizationId: 'organization-fixture',
-    providerIdentifier: 'vk-group',
-    refreshToken: 'refresh-secret&&&&device-1',
-    internalId: 'group-1',
-    rootInternalId: 'vk-group-oauth:1',
-  } as never;
+  private live(key: string) {
+    const entry = this.values.get(key);
+    if (entry && entry.expiresAt <= Date.now()) {
+      this.values.delete(key);
+      return undefined;
+    }
+    return entry;
+  }
 
-  const setup = (error: unknown) => {
-    const integrationService = {
-      getIntegrationById: vi.fn().mockResolvedValue(null),
-      refreshNeeded: vi.fn(),
-      informAboutRefreshError: vi.fn(),
-      disconnectChannel: vi.fn(),
-      createOrUpdateIntegration: vi.fn(),
-    };
-    const manager = {
-      getSocialIntegration: vi.fn().mockReturnValue({
-        refreshToken: vi.fn().mockRejectedValue(error),
-      }),
-    };
-    const service = new RefreshIntegrationService(
-      manager as never,
-      integrationService as never,
-      {} as never
-    );
-    return { service, integrationService };
+  async set(key: string, value: string, ...args: Array<string | number>) {
+    if (this.unavailable) {
+      return new Promise(() => {}); // a queued command that never answers
+    }
+    if (args.includes('NX') && this.live(key)) {
+      return null;
+    }
+    const ttl = Number(args[args.indexOf('PX') + 1]);
+    this.values.set(key, { value, expiresAt: Date.now() + ttl });
+    return 'OK';
+  }
+
+  async eval(script: string, _keys: number, ...args: Array<string | number>) {
+    const [key, owner, ttl] = args.map(String);
+    const entry = this.live(key);
+    if (!entry || entry.value !== owner) {
+      return 0;
+    }
+    if (script.includes('pexpire')) {
+      entry.expiresAt = Date.now() + Number(ttl);
+    } else {
+      this.values.delete(key);
+    }
+    return 1;
+  }
+}
+
+type Row = Record<string, any>;
+
+// The integration row with the conditional writes the repository performs
+const setupStore = (initial: Row) => {
+  let row: Row = { ...initial };
+  const integrationService = {
+    getIntegrationById: vi.fn(async () => (row ? { ...row } : null)),
+    saveRefreshedTokens: vi.fn(
+      async (
+        _org: string,
+        _id: string,
+        previous: string | null,
+        token: string,
+        refreshToken: string,
+        expiresIn?: number
+      ) => {
+        if (!row || row.deletedAt || row.refreshToken !== previous) {
+          return false;
+        }
+        row = {
+          ...row,
+          token,
+          refreshToken: refreshToken || row.refreshToken,
+          tokenExpiration: new Date(Date.now() + (expiresIn || 0) * 1000),
+          refreshNeeded: false,
+          inBetweenSteps: false,
+        };
+        return true;
+      }
+    ),
+    refreshNeededIfRefreshToken: vi.fn(
+      async (_org: string, _id: string, refreshToken: string | null) => {
+        if (!row || row.refreshToken !== refreshToken) {
+          return false;
+        }
+        row = { ...row, refreshNeeded: true };
+        return true;
+      }
+    ),
+    informAboutRefreshError: vi.fn(),
+    createOrUpdateIntegration: vi.fn(),
   };
+  return {
+    integrationService,
+    get row() {
+      return row;
+    },
+    set row(value: Row) {
+      row = value;
+    },
+  };
+};
+
+const baseRow = (): Row => ({
+  id: 'integration-fixture',
+  organizationId: 'organization-fixture',
+  providerIdentifier: 'vk-group',
+  name: 'Group',
+  internalId: '-123',
+  rootInternalId: '-123',
+  token: 'access-1',
+  refreshToken: 'refresh-1&&&&device-1',
+  tokenExpiration: new Date(Date.now() - 1000),
+  refreshNeeded: false,
+  inBetweenSteps: false,
+  deletedAt: null,
+});
+
+const pair = (n: number) => ({
+  id: '-123',
+  name: 'Group',
+  accessToken: `access-${n}`,
+  refreshToken: `refresh-${n}&&&&device-1`,
+  expiresIn: 3000,
+  picture: '',
+  username: 'group',
+});
+
+const invalidGrant = () =>
+  new BadBody(
+    'vk',
+    '{"error":"invalid_grant"}',
+    {} as BodyInit,
+    'VK oauth2/auth failed with invalid_grant',
+    400
+  );
+
+const createService = (
+  store: ReturnType<typeof setupStore>,
+  providerRefresh: ReturnType<typeof vi.fn>
+) => {
+  const service = new RefreshIntegrationService(
+    {
+      getSocialIntegration: () => ({ refreshToken: providerRefresh }),
+    } as never,
+    store.integrationService as never,
+    {} as never
+  );
+  const lockStore = new MemoryLockStore();
+  service.lockStore = lockStore;
+  service.sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  return { service, lockStore };
+};
+
+describe('RefreshIntegrationService token refresh', () => {
+  let errorLog: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   const transient = Object.assign(
     new Error('VK ID refresh failed: fetch failed'),
-    {
-      transient: true,
-    }
+    { transient: true }
   );
 
+  it('saves the new pair over the one it refreshed and releases the lock', async () => {
+    const store = setupStore(baseRow());
+    const providerRefresh = vi.fn().mockResolvedValue(pair(2));
+    const { service, lockStore } = createService(store, providerRefresh);
+
+    await expect(service.refresh(store.row as never)).resolves.toMatchObject({
+      accessToken: 'access-2',
+    });
+
+    expect(providerRefresh).toHaveBeenCalledWith('refresh-1&&&&device-1');
+    expect(store.row).toMatchObject({
+      token: 'access-2',
+      refreshToken: 'refresh-2&&&&device-1',
+      refreshNeeded: false,
+    });
+    expect(
+      store.integrationService.createOrUpdateIntegration
+    ).not.toHaveBeenCalled();
+    expect(lockStore.values.size).toBe(0);
+  });
+
   it('keeps the channel connected and rethrows a transient failure on the scheduled refresh', async () => {
-    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { service, integrationService } = setup(transient);
+    const store = setupStore(baseRow());
+    const { service } = createService(
+      store,
+      vi.fn().mockRejectedValue(transient)
+    );
 
     await expect(
-      service.refresh(integration, '', { scheduled: true })
+      service.refresh(store.row as never, '', { scheduled: true })
     ).rejects.toBe(transient);
 
-    expect(integrationService.refreshNeeded).not.toHaveBeenCalled();
-    expect(integrationService.disconnectChannel).not.toHaveBeenCalled();
-    expect(errorLog).toHaveBeenCalled();
-    expect(JSON.stringify(errorLog.mock.calls)).not.toContain('refresh-secret');
-    errorLog.mockRestore();
+    expect(store.row.refreshNeeded).toBe(false);
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain('refresh-1');
   });
 
   it('still marks the channel for reconnect on a transient failure outside the scheduled refresh', async () => {
-    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { service, integrationService } = setup(transient);
-
-    await expect(service.refresh(integration)).resolves.toBe(false);
-
-    expect(integrationService.refreshNeeded).toHaveBeenCalledWith(
-      'organization-fixture',
-      'integration-fixture'
+    const store = setupStore(baseRow());
+    const { service } = createService(
+      store,
+      vi.fn().mockRejectedValue(transient)
     );
-    // one notification with the cause; disconnectChannel would send a second
-    expect(integrationService.informAboutRefreshError).toHaveBeenCalled();
-    expect(integrationService.disconnectChannel).not.toHaveBeenCalled();
-    errorLog.mockRestore();
+
+    await expect(service.refresh(store.row as never)).resolves.toBe(false);
+
+    expect(store.row.refreshNeeded).toBe(true);
+    expect(
+      store.integrationService.informAboutRefreshError
+    ).toHaveBeenCalledTimes(1);
   });
 
   it('marks the channel for reconnect and logs the reason when the refresh token is rejected', async () => {
-    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { service, integrationService } = setup(
-      new Error('VK oauth2/auth failed with invalid_grant')
+    const store = setupStore(baseRow());
+    const { service } = createService(
+      store,
+      vi.fn().mockRejectedValue(invalidGrant())
     );
 
     await expect(
-      service.refresh(integration, '', { scheduled: true })
+      service.refresh(store.row as never, '', { scheduled: true })
     ).resolves.toBe(false);
 
-    expect(integrationService.refreshNeeded).toHaveBeenCalled();
-    expect(integrationService.informAboutRefreshError).toHaveBeenCalled();
-    expect(integrationService.disconnectChannel).not.toHaveBeenCalled();
+    expect(store.row.refreshNeeded).toBe(true);
+    expect(store.integrationService.informAboutRefreshError).toHaveBeenCalled();
     expect(JSON.stringify(errorLog.mock.calls)).toContain('invalid_grant');
-    errorLog.mockRestore();
+  });
+
+  it('retries a disconnected channel when asked to (manual refresh)', async () => {
+    const store = setupStore({ ...baseRow(), refreshNeeded: true });
+    const providerRefresh = vi.fn().mockResolvedValue(pair(2));
+    const { service } = createService(store, providerRefresh);
+
+    await expect(service.refresh(store.row as never)).resolves.toMatchObject({
+      accessToken: 'access-2',
+    });
+    expect(store.row.refreshNeeded).toBe(false);
+  });
+
+  it('never refreshes or restores a channel deleted while it waited', async () => {
+    const store = setupStore(baseRow());
+    const caller = { ...store.row };
+    store.row = { ...store.row, deletedAt: new Date() };
+    const providerRefresh = vi.fn().mockResolvedValue(pair(2));
+    const { service } = createService(store, providerRefresh);
+
+    await expect(service.refresh(caller as never)).resolves.toBe(false);
+
+    expect(providerRefresh).not.toHaveBeenCalled();
+    expect(store.row.deletedAt).toBeInstanceOf(Date);
+    expect(store.row.token).toBe('access-1');
+  });
+
+  it('does not save over a channel deleted during the provider request', async () => {
+    const store = setupStore(baseRow());
+    const providerRefresh = vi.fn(async () => {
+      store.row = { ...store.row, deletedAt: new Date() };
+      return pair(2);
+    });
+    const { service } = createService(store, providerRefresh);
+
+    await expect(service.refresh(store.row as never)).resolves.toBe(false);
+    expect(store.row).toMatchObject({ token: 'access-1' });
+    expect(store.row.deletedAt).toBeInstanceOf(Date);
+  });
+
+  it('does not refresh and notify again a channel another refresh disconnected meanwhile', async () => {
+    const store = setupStore(baseRow());
+    const caller = { ...store.row };
+    store.row = { ...store.row, refreshNeeded: true };
+    const providerRefresh = vi.fn();
+    const { service } = createService(store, providerRefresh);
+
+    await expect(service.refresh(caller as never)).resolves.toBe(false);
+    expect(providerRefresh).not.toHaveBeenCalled();
+    expect(
+      store.integrationService.informAboutRefreshError
+    ).not.toHaveBeenCalled();
+  });
+
+  it('lets a scheduled and a post refresh of the same token run one at a time, without invalid_grant', async () => {
+    const store = setupStore(baseRow());
+    const spent = new Set<string>();
+    let release!: () => void;
+    const vkIdAnswered = new Promise<void>((r) => (release = r));
+    const providerRefresh = vi.fn(async (refreshToken: string) => {
+      if (providerRefresh.mock.calls.length === 1) {
+        await vkIdAnswered;
+      }
+      if (spent.has(refreshToken)) {
+        throw invalidGrant();
+      }
+      spent.add(refreshToken);
+      return pair(spent.size + 1);
+    });
+    const { service } = createService(store, providerRefresh);
+    const scheduledCopy = { ...store.row };
+    const postCopy = { ...store.row };
+
+    const scheduled = service.refresh(scheduledCopy as never, '', {
+      scheduled: true,
+    });
+    const post = service.refreshFromLatest(postCopy as never, 'VK error 5');
+    await vi.advanceTimersByTimeAsync(3000);
+    release();
+
+    const [first, second] = await Promise.all([scheduled, post]);
+
+    expect(providerRefresh).toHaveBeenCalledTimes(1);
+    expect(first).toMatchObject({ accessToken: 'access-2' });
+    expect(second).toMatchObject({ accessToken: 'access-2' });
+    expect(store.row.refreshNeeded).toBe(false);
+    expect(
+      store.integrationService.informAboutRefreshError
+    ).not.toHaveBeenCalled();
+  });
+
+  it('keeps the lock while a provider request runs longer than the lock TTL', async () => {
+    const store = setupStore(baseRow());
+    let release!: () => void;
+    const slow = new Promise<void>((r) => (release = r));
+    const providerRefresh = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        await slow;
+        return pair(2);
+      })
+      .mockRejectedValue(invalidGrant());
+    const { service } = createService(store, providerRefresh);
+
+    const first = service.refresh({ ...store.row } as never);
+    await vi.advanceTimersByTimeAsync(100);
+    const second = service.refresh({ ...store.row } as never);
+    // 3 minutes: far past the 60 s TTL, renewed every 20 s
+    await vi.advanceTimersByTimeAsync(3 * 60 * 1000);
+    expect(providerRefresh).toHaveBeenCalledTimes(1);
+    release();
+
+    await expect(first).resolves.toMatchObject({ accessToken: 'access-2' });
+    await expect(second).resolves.toMatchObject({ accessToken: 'access-2' });
+    expect(providerRefresh).toHaveBeenCalledTimes(1);
+    expect(store.row.refreshNeeded).toBe(false);
+  });
+
+  it('does not go to the provider with the same token when the lock wait runs out', async () => {
+    const store = setupStore(baseRow());
+    const providerRefresh = vi.fn();
+    const { service, lockStore } = createService(store, providerRefresh);
+    // a holder that keeps the lock for longer than the whole wait
+    await lockStore.set(
+      'integration:refresh-lock:integration-fixture',
+      'other-worker',
+      'PX',
+      60 * 60 * 1000,
+      'NX'
+    );
+
+    const result = service.refresh({ ...store.row } as never);
+    const outcome = expect(result).rejects.toBeInstanceOf(RefreshLockBusy);
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 2000);
+    await outcome;
+    expect(providerRefresh).not.toHaveBeenCalled();
+    expect(store.row.refreshNeeded).toBe(false);
+    expect(
+      lockStore.values.get('integration:refresh-lock:integration-fixture')
+        ?.value
+    ).toBe('other-worker');
+  });
+
+  it('does not hang when Redis does not answer, and still refreshes', async () => {
+    const store = setupStore(baseRow());
+    const providerRefresh = vi.fn().mockResolvedValue(pair(2));
+    const { service, lockStore } = createService(store, providerRefresh);
+    lockStore.unavailable = true;
+
+    const result = service.refresh({ ...store.row } as never);
+    await vi.advanceTimersByTimeAsync(2500);
+
+    await expect(result).resolves.toMatchObject({ accessToken: 'access-2' });
+  });
+
+  it('keeps the channel when a reconnect replaced the token during the request', async () => {
+    const store = setupStore(baseRow());
+    const providerRefresh = vi.fn(async () => {
+      store.row = {
+        ...store.row,
+        token: 'access-reconnected',
+        refreshToken: 'refresh-reconnected&&&&device-1',
+        tokenExpiration: new Date(Date.now() + 50 * 60 * 1000),
+      };
+      throw invalidGrant();
+    });
+    const { service } = createService(store, providerRefresh);
+
+    await expect(
+      service.refresh({ ...baseRow() } as never)
+    ).resolves.toMatchObject({
+      accessToken: 'access-reconnected',
+    });
+    expect(store.row.refreshNeeded).toBe(false);
+    expect(
+      store.integrationService.informAboutRefreshError
+    ).not.toHaveBeenCalled();
+  });
+
+  it('never logs token values from a definitive provider rejection', async () => {
+    const store = setupStore(baseRow());
+    const { service } = createService(
+      store,
+      vi
+        .fn()
+        .mockRejectedValue(
+          new BadBody(
+            'vk',
+            '{"error":"invalid_grant","access_token":"leak-a","refresh_token":"leak-r"} refresh_token=leak-f',
+            {} as BodyInit,
+            'VK oauth2/auth failed with invalid_grant',
+            400
+          )
+        )
+    );
+
+    await service.refresh({ ...store.row } as never);
+
+    const logged = JSON.stringify(errorLog.mock.calls);
+    expect(logged).toContain('HTTP 400');
+    expect(logged).toContain('invalid_grant');
+    expect(logged).not.toMatch(/leak-|refresh-1/);
+  });
+
+  it('redacts tokens from a failed reconnect response', async () => {
+    const store = setupStore({
+      ...baseRow(),
+      rootInternalId: 'vk-group-oauth:1',
+    });
+    const service = new RefreshIntegrationService(
+      {
+        getSocialIntegration: () => ({
+          refreshToken: vi.fn().mockResolvedValue(pair(2)),
+          reConnect: vi.fn().mockRejectedValue(
+            Object.assign(new Error('groups.get failed'), {
+              response: { data: { access_token: 'leak-reconnect' } },
+            })
+          ),
+        }),
+      } as never,
+      store.integrationService as never,
+      {} as never
+    );
+    service.lockStore = new MemoryLockStore();
+
+    await expect(service.refresh({ ...store.row } as never)).rejects.toThrow(
+      'groups.get failed'
+    );
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain('leak-reconnect');
   });
 });
 
-describe('RefreshIntegrationService refresh from the latest stored tokens', () => {
-  const snapshot = {
-    id: 'integration-fixture',
-    organizationId: 'organization-fixture',
-    providerIdentifier: 'vk-group',
-    token: 'old-access',
-    refreshToken: 'spent-refresh&&&&device-1',
-    internalId: '-123',
-    rootInternalId: '-123',
-  };
+describe('RefreshIntegrationService refresh from a post workflow snapshot', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
 
-  const setup = (latest: Record<string, unknown> | null) => {
-    const providerRefresh = vi.fn().mockResolvedValue({
-      id: '-123',
-      name: 'Group',
-      accessToken: 'refreshed-access',
-      refreshToken: 'refreshed-refresh&&&&device-1',
-      expiresIn: 3000,
-      picture: '',
-      username: 'group',
+  it('reuses the pair the scheduled refresh stored after the snapshot', async () => {
+    const store = setupStore({
+      ...baseRow(),
+      token: 'access-2',
+      refreshToken: 'refresh-2&&&&device-1',
+      tokenExpiration: new Date(Date.now() + 40 * 60 * 1000),
     });
-    const integrationService = {
-      getIntegrationById: vi.fn().mockResolvedValue(latest),
-      refreshNeeded: vi.fn(),
-      informAboutRefreshError: vi.fn(),
-      createOrUpdateIntegration: vi.fn(),
-    };
-    const manager = {
-      getSocialIntegration: vi
-        .fn()
-        .mockReturnValue({ refreshToken: providerRefresh }),
-    };
-    const service = new RefreshIntegrationService(
-      manager as never,
-      integrationService as never,
-      {} as never
-    );
-    return { service, integrationService, providerRefresh };
-  };
+    const providerRefresh = vi.fn();
+    const { service } = createService(store, providerRefresh);
 
-  it('returns the pair another refresh already stored instead of spending the stale refresh token', async () => {
-    const tokenExpiration = new Date(Date.now() + 40 * 60 * 1000);
-    const { service, integrationService, providerRefresh } = setup({
-      ...snapshot,
-      name: 'Group',
-      picture: 'https://example.test/p.png',
-      profile: 'group',
-      token: 'rotated-access',
-      refreshToken: 'rotated-refresh&&&&device-1',
-      tokenExpiration,
-      refreshNeeded: false,
-      deletedAt: null,
-    });
+    const result = await service.refreshFromLatest(baseRow() as never, 'cause');
 
-    const result = await service.refreshFromLatest(snapshot as never, 'cause');
-
-    expect(integrationService.getIntegrationById).toHaveBeenCalledWith(
-      'organization-fixture',
-      'integration-fixture'
-    );
     expect(providerRefresh).not.toHaveBeenCalled();
-    expect(integrationService.refreshNeeded).not.toHaveBeenCalled();
     expect(result).toMatchObject({
-      accessToken: 'rotated-access',
-      refreshToken: 'rotated-refresh&&&&device-1',
-      id: '-123',
+      accessToken: 'access-2',
+      refreshToken: 'refresh-2&&&&device-1',
     });
     expect((result as { expiresIn: number }).expiresIn).toBeGreaterThan(2300);
   });
 
-  it('refreshes with the stored refresh token when nothing rotated it', async () => {
-    const { service, providerRefresh, integrationService } = setup({
-      ...snapshot,
-      refreshToken: 'current-refresh&&&&device-1',
-      tokenExpiration: new Date(Date.now() + 40 * 60 * 1000),
-      refreshNeeded: false,
-      deletedAt: null,
-    });
-
-    await expect(
-      service.refreshFromLatest(snapshot as never, 'cause')
-    ).resolves.toMatchObject({ accessToken: 'refreshed-access' });
-
-    expect(providerRefresh).toHaveBeenCalledWith('current-refresh&&&&device-1');
-    expect(integrationService.createOrUpdateIntegration).toHaveBeenCalled();
-  });
-
-  it('refreshes when the stored access token is newer but already due for refresh', async () => {
-    const { service, providerRefresh } = setup({
-      ...snapshot,
-      token: 'rotated-access',
-      refreshToken: 'rotated-refresh&&&&device-1',
+  it('refreshes with the stored refresh token when the stored pair is due', async () => {
+    const store = setupStore({
+      ...baseRow(),
+      token: 'access-2',
+      refreshToken: 'refresh-2&&&&device-1',
       tokenExpiration: new Date(Date.now() - 1000),
-      refreshNeeded: false,
-      deletedAt: null,
     });
+    const providerRefresh = vi.fn().mockResolvedValue(pair(3));
+    const { service } = createService(store, providerRefresh);
 
-    await service.refreshFromLatest(snapshot as never);
+    await service.refreshFromLatest(baseRow() as never);
 
-    expect(providerRefresh).toHaveBeenCalledWith('rotated-refresh&&&&device-1');
+    expect(providerRefresh).toHaveBeenCalledWith('refresh-2&&&&device-1');
+    expect(store.row.token).toBe('access-3');
   });
 
   it('does not refresh or notify again a channel that is already disconnected', async () => {
-    const { service, providerRefresh, integrationService } = setup({
-      ...snapshot,
-      refreshNeeded: true,
-      deletedAt: null,
-    });
+    const store = setupStore({ ...baseRow(), refreshNeeded: true });
+    const providerRefresh = vi.fn();
+    const { service } = createService(store, providerRefresh);
 
-    await expect(service.refreshFromLatest(snapshot as never)).resolves.toBe(
+    await expect(service.refreshFromLatest(baseRow() as never)).resolves.toBe(
       false
     );
     expect(providerRefresh).not.toHaveBeenCalled();
-    expect(integrationService.informAboutRefreshError).not.toHaveBeenCalled();
+    expect(
+      store.integrationService.informAboutRefreshError
+    ).not.toHaveBeenCalled();
   });
 
   it('starts the v2 refresh workflow', async () => {
@@ -269,175 +583,5 @@ describe('RefreshIntegrationService refresh from the latest stored tokens', () =
         args: [{ integrationId: 'int-1', organizationId: 'org-1' }],
       })
     );
-  });
-});
-
-describe('RefreshIntegrationService concurrent refreshes', () => {
-  // A stored row that createOrUpdateIntegration really updates, like the DB
-  const setup = () => {
-    let row: Record<string, any> = {
-      id: 'integration-fixture',
-      organizationId: 'organization-fixture',
-      providerIdentifier: 'vk-group',
-      name: 'Group',
-      internalId: '-123',
-      rootInternalId: '-123',
-      token: 'access-1',
-      refreshToken: 'refresh-1&&&&device-1',
-      tokenExpiration: new Date(Date.now() - 1000),
-      refreshNeeded: false,
-      deletedAt: null,
-    };
-    const spent = new Set<string>();
-    let release!: () => void;
-    const vkIdAnswered = new Promise<void>((r) => (release = r));
-    const providerRefresh = vi.fn(async (refreshToken: string) => {
-      // the first request is slow, so the second one arrives meanwhile
-      if (providerRefresh.mock.calls.length === 1) {
-        await vkIdAnswered;
-      }
-      if (spent.has(refreshToken)) {
-        throw new BadBody(
-          'vk',
-          '{"error":"invalid_grant"}',
-          {} as BodyInit,
-          'VK oauth2/auth failed with invalid_grant'
-        );
-      }
-      spent.add(refreshToken);
-      const n = spent.size + 1;
-      return {
-        id: '-123',
-        name: 'Group',
-        accessToken: `access-${n}`,
-        refreshToken: `refresh-${n}&&&&device-1`,
-        expiresIn: 3000,
-        picture: '',
-        username: 'group',
-      };
-    });
-    const integrationService = {
-      getIntegrationById: vi.fn(async () => ({ ...row })),
-      createOrUpdateIntegration: vi.fn(
-        async (...args: any[]) =>
-          (row = {
-            ...row,
-            token: args[8],
-            refreshToken: args[9],
-            tokenExpiration: new Date(Date.now() + args[10] * 1000),
-            refreshNeeded: false,
-          })
-      ),
-      refreshNeeded: vi.fn(async () => (row = { ...row, refreshNeeded: true })),
-      informAboutRefreshError: vi.fn(),
-    };
-    const service = new RefreshIntegrationService(
-      {
-        getSocialIntegration: () => ({ refreshToken: providerRefresh }),
-      } as never,
-      integrationService as never,
-      {} as never
-    );
-    service.lockStore = new MemoryKeyValueStore();
-    service.sleep = () => new Promise((r) => setTimeout(r, 1));
-    return {
-      service,
-      integrationService,
-      providerRefresh,
-      release,
-      snapshot: () => ({ ...row }) as never,
-    };
-  };
-
-  it('lets a scheduled and a post refresh of the same token run one at a time, without invalid_grant', async () => {
-    const { service, integrationService, providerRefresh, release, snapshot } =
-      setup();
-    const scheduledCopy = snapshot();
-    const postCopy = snapshot();
-
-    const scheduled = service.refresh(scheduledCopy, '', { scheduled: true });
-    const post = service.refreshFromLatest(postCopy, 'VK error 5');
-    await new Promise((r) => setTimeout(r, 20));
-    release();
-
-    const [first, second] = await Promise.all([scheduled, post]);
-
-    expect(providerRefresh).toHaveBeenCalledTimes(1);
-    expect(first).toMatchObject({ accessToken: 'access-2' });
-    expect(second).toMatchObject({ accessToken: 'access-2' });
-    expect(integrationService.refreshNeeded).not.toHaveBeenCalled();
-    expect(integrationService.informAboutRefreshError).not.toHaveBeenCalled();
-  });
-
-  it('keeps the channel when the token was rotated outside the lock while the request ran', async () => {
-    const { service, integrationService, providerRefresh, release, snapshot } =
-      setup();
-    const copy = snapshot();
-    // a reconnect stores a new pair and spends the old refresh token
-    providerRefresh.mockImplementationOnce(async () => {
-      await integrationService.createOrUpdateIntegration(
-        ...Array(8).fill(undefined),
-        'access-reconnected',
-        'refresh-reconnected&&&&device-1',
-        3000
-      );
-      throw new BadBody(
-        'vk',
-        '{"error":"invalid_grant"}',
-        {} as BodyInit,
-        'VK oauth2/auth failed with invalid_grant'
-      );
-    });
-    release();
-
-    await expect(service.refresh(copy)).resolves.toMatchObject({
-      accessToken: 'access-reconnected',
-    });
-    expect(integrationService.refreshNeeded).not.toHaveBeenCalled();
-  });
-});
-
-describe('RefreshIntegrationService failure log', () => {
-  it('never logs token values from a definitive provider rejection', async () => {
-    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const integrationService = {
-      getIntegrationById: vi.fn().mockResolvedValue(null),
-      refreshNeeded: vi.fn(),
-      informAboutRefreshError: vi.fn(),
-    };
-    const service = new RefreshIntegrationService(
-      {
-        getSocialIntegration: () => ({
-          refreshToken: vi
-            .fn()
-            .mockRejectedValue(
-              new BadBody(
-                'vk',
-                '{"error":"invalid_grant","access_token":"leak-a","refresh_token":"leak-r"} refresh_token=leak-f',
-                {} as BodyInit,
-                'VK oauth2/auth failed with invalid_grant',
-                400
-              )
-            ),
-        }),
-      } as never,
-      integrationService as never,
-      {} as never
-    );
-    service.lockStore = new MemoryKeyValueStore();
-
-    await service.refresh({
-      id: 'integration-fixture',
-      organizationId: 'organization-fixture',
-      providerIdentifier: 'vk',
-      refreshToken: 'refresh-secret&&&&device-1',
-    } as never);
-
-    const logged = JSON.stringify(errorLog.mock.calls);
-    expect(logged).toContain('HTTP 400');
-    expect(logged).toContain('invalid_grant');
-    expect(logged).not.toMatch(/leak-|refresh-secret/);
-    expect(integrationService.refreshNeeded).toHaveBeenCalled();
-    errorLog.mockRestore();
   });
 });

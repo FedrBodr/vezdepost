@@ -24,7 +24,10 @@ import {
   collectPublicationThreadMediaSourcePaths,
   parsePublicationMediaSources,
 } from './publication.media.sources';
-import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
+import {
+  RefreshIntegrationService,
+  RefreshLockBusy,
+} from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import { WebhooksService } from '@gitroom/nestjs-libraries/database/prisma/webhooks/webhooks.service';
@@ -511,7 +514,11 @@ export class PostActivity {
     );
 
     return this.handleDisconnect(integration, () =>
-      getIntegration.checkPostStatus(integration.token, pendingData, integration)
+      getIntegration.checkPostStatus(
+        integration.token,
+        pendingData,
+        integration
+      )
     );
   }
 
@@ -663,6 +670,11 @@ export class PostActivity {
 
       return refresh;
     } catch (err) {
+      // Another refresh of this channel is still running: retried by the
+      // activity, the channel itself is fine
+      if (err instanceof RefreshLockBusy) {
+        throw err;
+      }
       await this._refreshIntegrationService.setBetweenSteps(
         integration,
         (err as Error)?.message || ''
@@ -695,6 +707,11 @@ export class PostActivity {
 
       return refresh;
     } catch (err) {
+      // Another refresh of this channel is still running: the post stops,
+      // the channel itself is fine
+      if (err instanceof RefreshLockBusy) {
+        return false;
+      }
       await this._refreshIntegrationService.setBetweenSteps(
         integration,
         cause || (err as Error)?.message || ''

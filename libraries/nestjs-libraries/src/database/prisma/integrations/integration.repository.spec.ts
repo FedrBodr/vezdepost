@@ -187,11 +187,10 @@ describe('IntegrationRepository credential-safe writes', () => {
         },
       },
     };
-    await makeRepo({ integrationUpdate: update, customers }).updateOnCustomerName(
-      'org-1',
-      'int-1',
-      'Acme'
-    );
+    await makeRepo({
+      integrationUpdate: update,
+      customers,
+    }).updateOnCustomerName('org-1', 'int-1', 'Acme');
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({ select: { id: true } })
     );
@@ -207,5 +206,77 @@ describe('IntegrationRepository credential-safe writes', () => {
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({ select: { id: true } })
     );
+  });
+});
+
+describe('IntegrationRepository refreshed token writes', () => {
+  const setup = (count: number) => {
+    const updateMany = vi.fn().mockResolvedValue({ count });
+    const repository = new IntegrationRepository(
+      { model: { integration: { updateMany } } } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never
+    );
+    return { repository, updateMany };
+  };
+
+  it('saves a refreshed pair only over the pair it replaced, never on a deleted channel', async () => {
+    const { repository, updateMany } = setup(1);
+
+    await expect(
+      repository.saveRefreshedTokens(
+        'org-1',
+        'int-1',
+        'refresh-1',
+        'access-2',
+        'refresh-2',
+        3000
+      )
+    ).resolves.toBe(true);
+
+    const [{ where, data }] = updateMany.mock.calls[0];
+    expect(where).toEqual({
+      id: 'int-1',
+      organizationId: 'org-1',
+      deletedAt: null,
+      refreshToken: 'refresh-1',
+    });
+    expect(data).toMatchObject({
+      token: 'access-2',
+      refreshToken: 'refresh-2',
+      refreshNeeded: false,
+      inBetweenSteps: false,
+      tokenExpiration: expect.any(Date),
+    });
+    expect(data).not.toHaveProperty('deletedAt');
+  });
+
+  it('reports a write that matched nothing', async () => {
+    const { repository } = setup(0);
+
+    await expect(
+      repository.saveRefreshedTokens('org-1', 'int-1', 'old', 'a', 'r', 3000)
+    ).resolves.toBe(false);
+    await expect(
+      repository.refreshNeededIfRefreshToken('org-1', 'int-1', 'old')
+    ).resolves.toBe(false);
+  });
+
+  it('disconnects only while the channel still holds the rejected token', async () => {
+    const { repository, updateMany } = setup(1);
+
+    await repository.refreshNeededIfRefreshToken('org-1', 'int-1', 'refresh-1');
+
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'int-1',
+        organizationId: 'org-1',
+        refreshToken: 'refresh-1',
+      },
+      data: { refreshNeeded: true },
+    });
   });
 });

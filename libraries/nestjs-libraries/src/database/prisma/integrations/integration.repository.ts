@@ -466,6 +466,50 @@ export class IntegrationRepository {
       },
     });
   }
+  // A refreshed pair replaces only the pair it was refreshed from: a channel
+  // deleted meanwhile, or whose tokens a reconnect replaced, is left as is
+  async saveRefreshedTokens(
+    org: string,
+    id: string,
+    previousRefreshToken: string | null,
+    token: string,
+    refreshToken: string,
+    expiresIn?: number
+  ) {
+    const { count } = await this._integration.model.integration.updateMany({
+      where: {
+        id,
+        organizationId: org,
+        deletedAt: null,
+        refreshToken: previousRefreshToken,
+      },
+      data: {
+        token,
+        // never wipe a stored refresh token with an empty one
+        ...(refreshToken ? { refreshToken } : {}),
+        ...(expiresIn
+          ? { tokenExpiration: new Date(Date.now() + expiresIn * 1000) }
+          : {}),
+        refreshNeeded: false,
+        inBetweenSteps: false,
+      },
+    });
+    return count > 0;
+  }
+
+  // Disconnects the channel only while it still holds the rejected token
+  async refreshNeededIfRefreshToken(
+    org: string,
+    id: string,
+    refreshToken: string | null
+  ) {
+    const { count } = await this._integration.model.integration.updateMany({
+      where: { id, organizationId: org, refreshToken },
+      data: { refreshNeeded: true },
+    });
+    return count > 0;
+  }
+
   refreshNeeded(org: string, id: string) {
     return this._integration.model.integration.update({
       where: {
