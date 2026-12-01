@@ -292,8 +292,34 @@ export const vkRefreshErrorMessage = (error: unknown): string | undefined => {
   return code ? `(VK ID: ${code})` : undefined;
 };
 
-const describeFailure = (error: unknown) =>
-  error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error';
+// A VK ID response body can carry a token pair; only the keys are kept
+const redactTokens = (text: string) =>
+  text.replace(
+    /("(?:access_token|refresh_token|id_token)"\s*:\s*)"[^"]*"/g,
+    '$1"[redacted]"'
+  );
+
+// Names the HTTP status and the VK ID response (without tokens), so a refresh
+// that failed after the retries can be diagnosed from the logs
+const describeFailure = (error: unknown) => {
+  if (!(error instanceof Error)) {
+    return 'unknown error';
+  }
+  const details =
+    error instanceof BadBody
+      ? (error.details?.[0] as { json?: unknown; status?: unknown } | undefined)
+      : undefined;
+  const status =
+    typeof details?.status === 'number' ? ` HTTP ${details.status}` : '';
+  const response =
+    typeof details?.json === 'string' && details.json && details.json !== '{}'
+      ? ` response=${redactTokens(details.json.replace(/\s+/g, ' ')).slice(
+          0,
+          300
+        )}`
+      : '';
+  return `${error.name}: ${error.message}${status}${response}`;
+};
 
 const sleepMs = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));

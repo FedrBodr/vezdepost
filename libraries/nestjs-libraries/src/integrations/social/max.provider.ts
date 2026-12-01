@@ -7,12 +7,18 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
 import dayjs from 'dayjs';
-import { SocialAbstract } from '@gitroom/nestjs-libraries/integrations/social.abstract';
+import {
+  BadBody,
+  SocialAbstract,
+} from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { Integration } from '@prisma/client';
-import striptags from 'striptags';
 import { Bot, MaxError } from '@maxhub/max-bot-api';
 import { readMediaSourceBuffer } from '@gitroom/helpers/utils/media.source';
 import { timer } from '@gitroom/helpers/utils/timer';
+import {
+  maxTextTooLongMessage,
+  toMaxMessageHtml,
+} from '@gitroom/helpers/utils/max.constraints';
 import {
   KeyValueStore,
   redisKeyValueStore,
@@ -35,6 +41,9 @@ const ATTACHMENT_NOT_READY = 'attachment.not.ready';
 const ATTACHMENT_RETRY_DELAYS_MS = [
   1000, 2000, 4000, 8000, 15000, 15000, 15000, 15000,
 ];
+// MAX rejects text over its limit with a 400 like
+// "Field 'text' size (5598) must be at most 4000" (counted on the HTML sent).
+const TEXT_TOO_LONG = /Field 'text' size \((\d+)\) must be at most (\d+)/;
 
 export type MaxConnectionStatus =
   | 'waiting'
@@ -216,13 +225,6 @@ export class MaxProvider extends SocialAbstract implements SocialProvider {
     };
   }
 
-  private normalizeText(message: string) {
-    return striptags(message || '', ['b', 'strong', 'i', 's', 'u', 'a', 'p'])
-      .replace(/<strong>/g, '<b>')
-      .replace(/<\/strong>/g, '</b>')
-      .replace(/<p>(.*?)<\/p>/g, '$1\n');
-  }
-
   private async buildAttachments(media: PostDetails['media']) {
     const files = media || [];
     const attachments: any[] = [];
@@ -262,7 +264,7 @@ export class MaxProvider extends SocialAbstract implements SocialProvider {
     const { message }: any = await this.sendWhenAttachmentsReady(
       Number(accessToken),
       {
-        text: this.normalizeText(post.message),
+        text: toMaxMessageHtml(post.message),
         format: 'html',
         ...(replyMid ? { link: { type: 'reply', mid: replyMid } } : {}),
         ...(attachments.length ? { attachments } : {}),
@@ -283,6 +285,20 @@ export class MaxProvider extends SocialAbstract implements SocialProvider {
           body,
         } as any);
       } catch (error) {
+        const tooLong =
+          error instanceof MaxError && error.status === 400
+            ? TEXT_TOO_LONG.exec(error.description || '')
+            : null;
+        if (tooLong) {
+          // Retrying the same text can never succeed: show the reason.
+          const { code, description } = error as MaxError;
+          throw new BadBody(
+            'max-error',
+            JSON.stringify({ code, message: description }),
+            Buffer.from(description || ''),
+            maxTextTooLongMessage(Number(tooLong[1]), Number(tooLong[2]))
+          );
+        }
         if (
           !(error instanceof MaxError) ||
           error.code !== ATTACHMENT_NOT_READY ||

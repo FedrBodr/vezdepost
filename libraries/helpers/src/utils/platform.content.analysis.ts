@@ -9,10 +9,12 @@ import { measureContent } from './platform.content.measurement';
 import {
   containsVisibleRawUrl,
   normalizePlatformFields,
+  normalizedFieldLimitValue,
   normalizedFieldMeasurementValue,
   type NormalizePlatformFieldsInput,
   type NormalizedPlatformField,
 } from './platform.content.normalizers';
+import { maxTextTooLongMessage } from './max.constraints';
 
 export type AnalyzePlatformContentV2Input = NormalizePlatformFieldsInput & {
   media: ReadonlyArray<{ type?: 'image' | 'video' }>;
@@ -283,7 +285,10 @@ export const analyzePlatformContentV2 = ({
       continue;
     }
 
-    const measured = measureContent(measurementValue, field.limit);
+    const measured = measureContent(
+      normalizedFieldLimitValue(normalized.value, field),
+      field.limit
+    );
     measurements.set(field.key, measured);
     const isSplitCaption =
       field.key === 'caption' &&
@@ -295,9 +300,11 @@ export const analyzePlatformContentV2 = ({
           'error',
           capability,
           field,
-          `${field.label} exceeds the ${field.limit.max}-${unitLabel(
-            field.limit.unit
-          )} limit.`,
+          field.limit.measuredOn === 'max-message-html'
+            ? maxTextTooLongMessage(measured.measured, field.limit.max)
+            : `${field.label} exceeds the ${field.limit.max}-${unitLabel(
+                field.limit.unit
+              )} limit.`,
           {
             measured: measured.measured,
             limit: field.limit.max,

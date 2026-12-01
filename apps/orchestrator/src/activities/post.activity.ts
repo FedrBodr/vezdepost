@@ -435,7 +435,16 @@ export class PostActivity {
           const blocking = analysis.diagnostics.find(
             ({ severity }) => severity === 'error'
           );
-          if (blocking) throw new Error(blocking.message);
+          // The content won't change between attempts: a bad_body failure
+          // shows the reason (e.g. the MAX limit) instead of being retried
+          if (blocking) {
+            throw new BadBody(
+              integration.providerIdentifier,
+              JSON.stringify({}),
+              Buffer.from('{}'),
+              blocking.message
+            );
+          }
           return analysis;
         };
 
@@ -672,7 +681,7 @@ export class PostActivity {
     );
 
     try {
-      const refresh = await this._refreshIntegrationService.refresh(
+      const refresh = await this._refreshIntegrationService.refreshFromLatest(
         integration,
         cause
       );

@@ -128,3 +128,143 @@ describe('RefreshIntegrationService token refresh failures', () => {
     errorLog.mockRestore();
   });
 });
+
+describe('RefreshIntegrationService refresh from the latest stored tokens', () => {
+  const snapshot = {
+    id: 'integration-fixture',
+    organizationId: 'organization-fixture',
+    providerIdentifier: 'vk-group',
+    token: 'old-access',
+    refreshToken: 'spent-refresh&&&&device-1',
+    internalId: '-123',
+    rootInternalId: '-123',
+  };
+
+  const setup = (latest: Record<string, unknown> | null) => {
+    const providerRefresh = vi.fn().mockResolvedValue({
+      id: '-123',
+      name: 'Group',
+      accessToken: 'refreshed-access',
+      refreshToken: 'refreshed-refresh&&&&device-1',
+      expiresIn: 3000,
+      picture: '',
+      username: 'group',
+    });
+    const integrationService = {
+      getIntegrationById: vi.fn().mockResolvedValue(latest),
+      refreshNeeded: vi.fn(),
+      informAboutRefreshError: vi.fn(),
+      createOrUpdateIntegration: vi.fn(),
+    };
+    const manager = {
+      getSocialIntegration: vi
+        .fn()
+        .mockReturnValue({ refreshToken: providerRefresh }),
+    };
+    const service = new RefreshIntegrationService(
+      manager as never,
+      integrationService as never,
+      {} as never
+    );
+    return { service, integrationService, providerRefresh };
+  };
+
+  it('returns the pair another refresh already stored instead of spending the stale refresh token', async () => {
+    const tokenExpiration = new Date(Date.now() + 40 * 60 * 1000);
+    const { service, integrationService, providerRefresh } = setup({
+      ...snapshot,
+      name: 'Group',
+      picture: 'https://example.test/p.png',
+      profile: 'group',
+      token: 'rotated-access',
+      refreshToken: 'rotated-refresh&&&&device-1',
+      tokenExpiration,
+      refreshNeeded: false,
+      deletedAt: null,
+    });
+
+    const result = await service.refreshFromLatest(snapshot as never, 'cause');
+
+    expect(integrationService.getIntegrationById).toHaveBeenCalledWith(
+      'organization-fixture',
+      'integration-fixture'
+    );
+    expect(providerRefresh).not.toHaveBeenCalled();
+    expect(integrationService.refreshNeeded).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      accessToken: 'rotated-access',
+      refreshToken: 'rotated-refresh&&&&device-1',
+      id: '-123',
+    });
+    expect((result as { expiresIn: number }).expiresIn).toBeGreaterThan(2300);
+  });
+
+  it('refreshes with the stored refresh token when nothing rotated it', async () => {
+    const { service, providerRefresh, integrationService } = setup({
+      ...snapshot,
+      refreshToken: 'current-refresh&&&&device-1',
+      tokenExpiration: new Date(Date.now() + 40 * 60 * 1000),
+      refreshNeeded: false,
+      deletedAt: null,
+    });
+
+    await expect(
+      service.refreshFromLatest(snapshot as never, 'cause')
+    ).resolves.toMatchObject({ accessToken: 'refreshed-access' });
+
+    expect(providerRefresh).toHaveBeenCalledWith('current-refresh&&&&device-1');
+    expect(integrationService.createOrUpdateIntegration).toHaveBeenCalled();
+  });
+
+  it('refreshes when the stored access token is newer but already due for refresh', async () => {
+    const { service, providerRefresh } = setup({
+      ...snapshot,
+      token: 'rotated-access',
+      refreshToken: 'rotated-refresh&&&&device-1',
+      tokenExpiration: new Date(Date.now() - 1000),
+      refreshNeeded: false,
+      deletedAt: null,
+    });
+
+    await service.refreshFromLatest(snapshot as never);
+
+    expect(providerRefresh).toHaveBeenCalledWith('rotated-refresh&&&&device-1');
+  });
+
+  it('does not refresh or notify again a channel that is already disconnected', async () => {
+    const { service, providerRefresh, integrationService } = setup({
+      ...snapshot,
+      refreshNeeded: true,
+      deletedAt: null,
+    });
+
+    await expect(service.refreshFromLatest(snapshot as never)).resolves.toBe(
+      false
+    );
+    expect(providerRefresh).not.toHaveBeenCalled();
+    expect(integrationService.informAboutRefreshError).not.toHaveBeenCalled();
+  });
+
+  it('starts the v2 refresh workflow', async () => {
+    const start = vi.fn().mockResolvedValue(undefined);
+    const service = new RefreshIntegrationService(
+      {} as never,
+      {} as never,
+      {
+        client: { getRawClient: () => ({ workflow: { start } }) },
+      } as never
+    );
+
+    await service.startRefreshWorkflow('org-1', 'int-1', {
+      refreshCron: true,
+    } as never);
+
+    expect(start).toHaveBeenCalledWith(
+      'refreshTokenWorkflowV2',
+      expect.objectContaining({
+        workflowId: 'refresh_int-1',
+        args: [{ integrationId: 'int-1', organizationId: 'org-1' }],
+      })
+    );
+  });
+});

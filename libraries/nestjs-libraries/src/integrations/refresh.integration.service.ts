@@ -53,6 +53,43 @@ export class RefreshIntegrationService {
     return refresh;
   }
 
+  // A post workflow refreshes with the integration it loaded when it started.
+  // When the scheduled refresh rotated the tokens since then, the snapshot's
+  // refresh token is already spent (VK ID answers invalid_grant): the newer
+  // stored pair is returned instead of disconnecting the channel.
+  async refreshFromLatest(
+    integration: Integration,
+    cause = ''
+  ): Promise<false | AuthTokenDetails> {
+    const latest = await this._integrationService.getIntegrationById(
+      integration.organizationId,
+      integration.id
+    );
+    if (!latest || latest.deletedAt || latest.refreshNeeded) {
+      return false as const;
+    }
+
+    const now = Date.now();
+    if (
+      latest.token !== integration.token &&
+      (!latest.tokenExpiration || latest.tokenExpiration.getTime() > now)
+    ) {
+      return {
+        id: latest.internalId,
+        name: latest.name,
+        accessToken: latest.token,
+        refreshToken: latest.refreshToken || '',
+        expiresIn: latest.tokenExpiration
+          ? Math.floor((latest.tokenExpiration.getTime() - now) / 1000)
+          : 0,
+        picture: latest.picture || '',
+        username: latest.profile || '',
+      };
+    }
+
+    return this.refresh(latest, cause);
+  }
+
   public async setBetweenSteps(integration: Integration, cause = '') {
     await this._integrationService.setBetweenRefreshSteps(integration.id);
     await this._integrationService.informAboutRefreshError(
@@ -76,7 +113,7 @@ export class RefreshIntegrationService {
       throw new Error('Temporal client is unavailable');
     }
 
-    return client.workflow.start(`refreshTokenWorkflow`, {
+    return client.workflow.start(`refreshTokenWorkflowV2`, {
       workflowId: `refresh_${id}`,
       args: [{ integrationId: id, organizationId: orgId }],
       taskQueue: 'main',
@@ -173,9 +210,13 @@ const describeRefreshError = (error: unknown) => {
   if (!(error instanceof Error)) {
     return 'unknown error';
   }
-  const json = (error as { details?: Array<{ json?: unknown }> }).details?.[0]
-    ?.json;
+  const details = (
+    error as { details?: Array<{ json?: unknown; status?: unknown }> }
+  ).details?.[0];
+  const json = details?.json;
   return `${error.name}: ${error.message}${
+    typeof details?.status === 'number' ? ` HTTP ${details.status}` : ''
+  }${
     typeof json === 'string' && json !== '{}'
       ? ` response=${json.slice(0, 300)}`
       : ''

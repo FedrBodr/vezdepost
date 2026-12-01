@@ -434,3 +434,35 @@ describe('PostActivity VK Group OAuth publishing', () => {
     expect(wallBody.get('attachments')).toBe('photo456_456');
   });
 });
+
+describe('PostActivity.refreshTokenWithCause', () => {
+  it('refreshes from the latest stored tokens, not the workflow snapshot', async () => {
+    const refreshIntegrationService = {
+      refresh: vi.fn(),
+      refreshFromLatest: vi
+        .fn()
+        .mockResolvedValue({ accessToken: 'rotated-access' }),
+      setBetweenSteps: vi.fn(),
+    };
+    const activity = new PostActivity(
+      {} as never,
+      {} as never,
+      { getSocialIntegration: vi.fn().mockReturnValue({}) } as never,
+      {} as never,
+      refreshIntegrationService as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never
+    );
+
+    await expect(
+      activity.refreshTokenWithCause(integration, 'VK error 5')
+    ).resolves.toEqual({ accessToken: 'rotated-access' });
+    expect(refreshIntegrationService.refreshFromLatest).toHaveBeenCalledWith(
+      integration,
+      'VK error 5'
+    );
+    expect(refreshIntegrationService.refresh).not.toHaveBeenCalled();
+  });
+});

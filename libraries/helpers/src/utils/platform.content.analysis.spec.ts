@@ -45,6 +45,37 @@ const analyze = ({
   });
 
 describe('analyzePlatformContentV2', () => {
+  it('counts the MAX limit on the HTML sent, formatting included', () => {
+    const link = '<a href="https://example.com/a/very/long/path">x</a>';
+    const canonicalHtml = `<p>${link.repeat(80)}</p>`;
+    const result = analyze({ canonicalHtml, resolved: capability('max') });
+    const sentLength = link.length * 80;
+
+    expect(result.diagnostics).toEqual([
+      {
+        code: 'text-too-long',
+        severity: 'error',
+        destination: 'max',
+        variant: 'post',
+        field: 'body',
+        measured: sentLength,
+        limit: 4_000,
+        unit: 'utf16-code-units',
+        message: `Пост длиннее лимита MAX: ${sentLength} из 4000 знаков с учётом форматирования. Сократите текст или разбейте на несколько постов.`,
+      },
+    ]);
+    expect(result.blocking).toBe(true);
+  });
+
+  it('accepts a MAX post whose sent HTML fits the limit', () => {
+    const result = analyze({
+      canonicalHtml: `<p><strong>${'a'.repeat(3_991)}</strong></p>`,
+      resolved: capability('max'),
+    });
+
+    expect(result.diagnostics).toEqual([]);
+  });
+
   it('emits a complete hard-limit diagnostic', () => {
     const result = analyze({
       canonicalHtml: `<p>${'a'.repeat(32_769)}</p>`,

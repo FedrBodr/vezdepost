@@ -2,8 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { resolvePlatformCapabilityV2 } from './platform.capability.resolver';
 import {
   normalizePlatformFields,
+  normalizedFieldLimitValue,
   normalizedFieldMeasurementValue,
 } from './platform.content.normalizers';
+import { toMaxMessageHtml } from './max.constraints';
 
 const capability = (
   identifier: string,
@@ -889,6 +891,39 @@ describe('normalizePlatformFields', () => {
       expect(
         normalizedFieldMeasurementValue(value, richCapability.fields[0])
       ).toBe(`Title\n\n${'x'.repeat(50)}`);
+    });
+  });
+
+  describe('max message html', () => {
+    const maxCapability = capability('max');
+    const value = normalizePlatformFields({
+      canonicalHtml:
+        '<p><strong>Bold</strong> <a href="https://example.com/long/path">link</a></p><p>Next</p>',
+      settings: {},
+      capability: maxCapability,
+    }).body.value;
+
+    it('checks the MAX limit on the HTML the provider sends', () => {
+      const limitValue = normalizedFieldLimitValue(
+        value,
+        maxCapability.fields[0]
+      );
+      expect(limitValue).toBe(toMaxMessageHtml(value));
+      expect(limitValue).toBe(
+        '<b>Bold</b> <a href="https://example.com/long/path">link</a>\n\nNext'
+      );
+    });
+
+    it('keeps the visible text as the measurement value', () => {
+      expect(
+        normalizedFieldMeasurementValue(value, maxCapability.fields[0])
+      ).toBe('Bold link\n\nNext');
+    });
+
+    it('checks other html limits on the visible text', () => {
+      const html = capability('wordpress');
+      const field = html.fields.find(({ dialect }) => dialect === 'html')!;
+      expect(normalizedFieldLimitValue('<p><b>Hi</b></p>', field)).toBe('Hi');
     });
   });
 

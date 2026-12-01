@@ -17,7 +17,19 @@ export class IntegrationsActivity {
     return this._integrationService.getIntegrationById(orgId, id);
   }
 
+  // Not an activity: Temporal registers "refreshToken" from PostActivity,
+  // which refreshes without the scheduled flag. refreshTokenWorkflow (v1)
+  // still calls that name; refreshTokenWorkflowV2 uses scheduledRefreshToken.
   async refreshToken(integration: Integration) {
+    return this._refreshIntegrationService.refresh(integration, '', {
+      scheduled: true,
+    });
+  }
+
+  // A transient provider failure is thrown for the activity retry instead of
+  // disconnecting the channel (see RefreshIntegrationService.refreshProcess)
+  @ActivityMethod()
+  async scheduledRefreshToken(integration: Integration) {
     return this._refreshIntegrationService.refresh(integration, '', {
       scheduled: true,
     });

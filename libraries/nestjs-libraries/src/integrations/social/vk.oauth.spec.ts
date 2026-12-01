@@ -326,6 +326,29 @@ describe('VK ID OAuth helpers', () => {
       expect(fetcher).toHaveBeenCalledTimes(3);
     });
 
+    it('names the HTTP status and the VK ID response of an exhausted failure, without tokens', async () => {
+      const fetcher = vi.fn().mockRejectedValue(
+        new BadBody(
+          'vk',
+          '{"error":"temporarily_unavailable","refresh_token":"leaked-secret"}',
+          {} as BodyInit,
+          'Unknown Error',
+          503
+        )
+      );
+
+      const error = await refresh(fetcher).catch((e) => e);
+
+      expect(error).toBeInstanceOf(VkTransientRefreshError);
+      expect(error.message).toContain('HTTP 503');
+      expect(error.message).toContain('"error":"temporarily_unavailable"');
+      expect(error.message).toContain('"refresh_token":"[redacted]"');
+      expect(`${error} ${JSON.stringify(error)}`).not.toContain(
+        'leaked-secret'
+      );
+      expect(`${error}`).not.toContain('old-refresh-secret');
+    });
+
     it('reports an OAuth rejection raised by the HTTP layer as definitive', async () => {
       const fetcher = vi
         .fn()

@@ -12,6 +12,7 @@ import {
   telegramRichMeasurementValue,
   type TelegramRichMedia,
 } from './telegram.rich.normalization';
+import { toMaxMessageHtml } from './max.constraints';
 
 type HtmlAttribute = {
   name: string;
@@ -796,6 +797,15 @@ export const normalizedFieldMeasurementValue = (
   return collectVisibleText(parseFragment(value) as unknown as HtmlNode)
     .visibleText;
 };
+
+// The value a field's limit is checked on (see ContentLimit.measuredOn).
+export const normalizedFieldLimitValue = (
+  value: string,
+  field: TextFieldCapability
+): string =>
+  field.limit?.measuredOn === 'max-message-html'
+    ? toMaxMessageHtml(value)
+    : normalizedFieldMeasurementValue(value, field);
 
 export const containsVisibleRawUrl = (value: string): boolean => {
   const visibleText = /<\/?[a-z][\s\S]*>/i.test(value)

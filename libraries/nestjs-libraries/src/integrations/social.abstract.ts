@@ -138,12 +138,20 @@ export class Disconnect extends ApplicationFailure {
 }
 
 export class BadBody extends ApplicationFailure {
-  constructor(identifier: string, json: string, body: BodyInit, message = '') {
+  // status is the platform's HTTP status when the failure came from a response
+  constructor(
+    identifier: string,
+    json: string,
+    body: BodyInit,
+    message = '',
+    status?: number
+  ) {
     super(truncateForTemporal(message, MAX_FAILURE_MESSAGE), 'bad_body', true, [
       {
         identifier,
         json: truncateForTemporal(json, MAX_FAILURE_FIELD),
         body: truncateForTemporal(body, MAX_FAILURE_FIELD),
+        ...(status ? { status } : {}),
       },
     ]);
   }
@@ -565,7 +573,13 @@ export abstract class SocialAbstract {
     if (totalRetries > 2) {
       // Include the platform's actual response body so the failure is
       // diagnosable, instead of an empty '{}'.
-      throw new BadBody(identifier, json, options.body || '{}', message);
+      throw new BadBody(
+        identifier,
+        json,
+        options.body || '{}',
+        message,
+        request.status
+      );
     }
 
     const handleError = this.handleErrors(json || '{}', request.status);
@@ -625,7 +639,8 @@ export abstract class SocialAbstract {
       identifier,
       json,
       options.body!,
-      handleError?.value || 'Unknown Error'
+      handleError?.value || 'Unknown Error',
+      request.status
     );
   }
 
