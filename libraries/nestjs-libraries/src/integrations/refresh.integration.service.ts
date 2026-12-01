@@ -7,6 +7,19 @@ import {
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { TemporalService } from 'nestjs-temporal-core';
+import { randomUUID } from 'crypto';
+import { redactTokens } from '@gitroom/nestjs-libraries/integrations/social.abstract';
+import {
+  KeyValueStore,
+  redisKeyValueStore,
+} from '@gitroom/nestjs-libraries/integrations/social/telegram.kv.store';
+
+// One refresh per integration at a time across the backend and the workers:
+// with rotating refresh tokens (VK ID) two concurrent refreshes of the same
+// token leave the loser with invalid_grant and a disconnected channel.
+const REFRESH_LOCK_TTL_MS = 5 * 60 * 1000;
+const REFRESH_LOCK_WAIT_MS = 4 * 60 * 1000;
+const REFRESH_LOCK_POLL_MS = 1000;
 
 @Injectable()
 export class RefreshIntegrationService {
@@ -16,10 +29,35 @@ export class RefreshIntegrationService {
     private _integrationService: IntegrationService,
     private _temporalService: TemporalService
   ) {}
+
+  lockStore: KeyValueStore = redisKeyValueStore;
+  sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
   async refresh(
     integration: Integration,
     cause = '',
     options: { scheduled?: boolean } = {}
+  ): Promise<false | AuthTokenDetails> {
+    return this.withRefreshLock(integration.id, async () => {
+      // The caller's copy may be older than a refresh that finished while it
+      // waited for the lock: that refresh's pair is used as is
+      const latest = await this.latestIntegration(integration);
+      const rotated = this.rotatedPair(integration, latest);
+      if (rotated) {
+        return rotated;
+      }
+      return this.refreshLocked(
+        latest && !latest.deletedAt ? latest : integration,
+        cause,
+        options
+      );
+    });
+  }
+
+  private async refreshLocked(
+    integration: Integration,
+    cause: string,
+    options: { scheduled?: boolean }
   ): Promise<false | AuthTokenDetails> {
     const socialProvider = this._integrationManager.getSocialIntegration(
       integration.providerIdentifier
@@ -54,40 +92,90 @@ export class RefreshIntegrationService {
   }
 
   // A post workflow refreshes with the integration it loaded when it started.
-  // When the scheduled refresh rotated the tokens since then, the snapshot's
-  // refresh token is already spent (VK ID answers invalid_grant): the newer
-  // stored pair is returned instead of disconnecting the channel.
+  // A channel that is already disconnected is not refreshed (and notified)
+  // again; a pair the scheduled refresh rotated since the snapshot is reused
+  // by refresh() instead of spending the stale refresh token.
   async refreshFromLatest(
     integration: Integration,
     cause = ''
   ): Promise<false | AuthTokenDetails> {
-    const latest = await this._integrationService.getIntegrationById(
-      integration.organizationId,
-      integration.id
-    );
+    const latest = await this.latestIntegration(integration);
     if (!latest || latest.deletedAt || latest.refreshNeeded) {
       return false as const;
     }
+    return this.refresh(integration, cause);
+  }
 
+  private async latestIntegration(integration: Integration) {
+    return (
+      (await this._integrationService.getIntegrationById(
+        integration.organizationId,
+        integration.id
+      )) || undefined
+    );
+  }
+
+  // The stored pair when another refresh replaced the caller's access token
+  // and it is not due for refresh yet
+  private rotatedPair(
+    integration: Integration,
+    latest: Integration | undefined
+  ): AuthTokenDetails | undefined {
     const now = Date.now();
     if (
-      latest.token !== integration.token &&
-      (!latest.tokenExpiration || latest.tokenExpiration.getTime() > now)
+      !latest ||
+      latest.deletedAt ||
+      latest.refreshNeeded ||
+      !latest.token ||
+      latest.token === integration.token ||
+      (latest.tokenExpiration && latest.tokenExpiration.getTime() <= now)
     ) {
-      return {
-        id: latest.internalId,
-        name: latest.name,
-        accessToken: latest.token,
-        refreshToken: latest.refreshToken || '',
-        expiresIn: latest.tokenExpiration
-          ? Math.floor((latest.tokenExpiration.getTime() - now) / 1000)
-          : 0,
-        picture: latest.picture || '',
-        username: latest.profile || '',
-      };
+      return undefined;
+    }
+    return {
+      id: latest.internalId,
+      name: latest.name,
+      accessToken: latest.token,
+      refreshToken: latest.refreshToken || '',
+      expiresIn: latest.tokenExpiration
+        ? Math.floor((latest.tokenExpiration.getTime() - now) / 1000)
+        : 0,
+      picture: latest.picture || '',
+      username: latest.profile || '',
+    };
+  }
+
+  // Waits for the integration's refresh lock. A Redis failure or a lock held
+  // past the wait does not block the refresh: the stored pair is re-read and
+  // compared anyway.
+  private async withRefreshLock<T>(
+    integrationId: string,
+    fn: () => Promise<T>
+  ): Promise<T> {
+    const key = `integration:refresh-lock:${integrationId}`;
+    const owner = randomUUID();
+    const deadline = Date.now() + REFRESH_LOCK_WAIT_MS;
+    let locked = false;
+    while (true) {
+      locked = !!(await this.lockStore
+        .set(key, owner, 'PX', REFRESH_LOCK_TTL_MS, 'NX')
+        .catch(() => 'unavailable'));
+      if (locked || Date.now() >= deadline) {
+        break;
+      }
+      await this.sleep(REFRESH_LOCK_POLL_MS);
     }
 
-    return this.refresh(latest, cause);
+    try {
+      return await fn();
+    } finally {
+      if (locked) {
+        const holder = await this.lockStore.get(key).catch(() => null);
+        if (holder === owner) {
+          await this.lockStore.del(key).catch(() => undefined);
+        }
+      }
+    }
   }
 
   public async setBetweenSteps(integration: Integration, cause = '') {
@@ -147,6 +235,16 @@ export class RefreshIntegrationService {
       // retry instead of disconnecting a channel whose token may still work.
       if (options.scheduled && isTransientRefreshError(refreshError)) {
         throw refreshError;
+      }
+
+      // A pair saved meanwhile outside the lock (a reconnect) explains the
+      // rejection: keep the channel and use it
+      const rotated = this.rotatedPair(
+        integration,
+        await this.latestIntegration(integration)
+      );
+      if (rotated) {
+        return rotated;
       }
 
       // informAboutRefreshError (with the failure cause) already notifies
@@ -214,11 +312,11 @@ const describeRefreshError = (error: unknown) => {
     error as { details?: Array<{ json?: unknown; status?: unknown }> }
   ).details?.[0];
   const json = details?.json;
-  return `${error.name}: ${error.message}${
+  return `${error.name}: ${redactTokens(error.message)}${
     typeof details?.status === 'number' ? ` HTTP ${details.status}` : ''
   }${
     typeof json === 'string' && json !== '{}'
-      ? ` response=${json.slice(0, 300)}`
+      ? ` response=${redactTokens(json).slice(0, 300)}`
       : ''
   }`;
 };

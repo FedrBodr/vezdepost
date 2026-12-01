@@ -99,6 +99,22 @@ export function truncateForTemporal(value: any, max: number): string {
   return `${str.slice(0, max)}… [truncated ${str.length - max} chars]`;
 }
 
+// Provider responses and request bodies can carry tokens and secrets: only
+// the field names are kept wherever they are logged
+const SECRET_FIELDS =
+  'access_token|refresh_token|id_token|accessToken|refreshToken|client_secret|code_verifier|token';
+
+export const redactTokens = (text: string) =>
+  text
+    .replace(
+      new RegExp(`("(?:${SECRET_FIELDS})"\\s*:\\s*)"[^"]*"`, 'g'),
+      '$1"[redacted]"'
+    )
+    .replace(
+      new RegExp(`\\b((?:${SECRET_FIELDS})=)[^&\\s"]+`, 'g'),
+      '$1[redacted]'
+    );
+
 export class RefreshToken extends ApplicationFailure {
   constructor(identifier: string, json: string, body: BodyInit, message = '') {
     super(

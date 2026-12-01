@@ -1,7 +1,7 @@
 import { GenerateAuthUrlResponse } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
 import { createHash, randomBytes } from 'crypto';
-import { BadBody, RefreshToken } from '../social.abstract';
+import { BadBody, redactTokens, RefreshToken } from '../social.abstract';
 import { parseVkPositiveIntegerId, unwrapVkResponse } from './vk.response';
 
 export type VkIdentifier = 'vk' | 'vk-group';
@@ -291,13 +291,6 @@ export const vkRefreshErrorMessage = (error: unknown): string | undefined => {
   const code = /\b(?:failed with |"error":")([a-z_]{1,64})\b/.exec(text)?.[1];
   return code ? `(VK ID: ${code})` : undefined;
 };
-
-// A VK ID response body can carry a token pair; only the keys are kept
-const redactTokens = (text: string) =>
-  text.replace(
-    /("(?:access_token|refresh_token|id_token)"\s*:\s*)"[^"]*"/g,
-    '$1"[redacted]"'
-  );
 
 // Names the HTTP status and the VK ID response (without tokens), so a refresh
 // that failed after the retries can be diagnosed from the logs

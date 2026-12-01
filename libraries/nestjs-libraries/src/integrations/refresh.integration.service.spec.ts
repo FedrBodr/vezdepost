@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RefreshIntegrationService } from './refresh.integration.service';
+import { BadBody } from './social.abstract';
+import { MemoryKeyValueStore } from './social/telegram.kv.store';
 
 describe('RefreshIntegrationService workflow startup', () => {
   it('rejects when a refresh-cron provider has no raw Temporal client', async () => {
@@ -55,6 +57,7 @@ describe('RefreshIntegrationService token refresh failures', () => {
 
   const setup = (error: unknown) => {
     const integrationService = {
+      getIntegrationById: vi.fn().mockResolvedValue(null),
       refreshNeeded: vi.fn(),
       informAboutRefreshError: vi.fn(),
       disconnectChannel: vi.fn(),
@@ -266,5 +269,175 @@ describe('RefreshIntegrationService refresh from the latest stored tokens', () =
         args: [{ integrationId: 'int-1', organizationId: 'org-1' }],
       })
     );
+  });
+});
+
+describe('RefreshIntegrationService concurrent refreshes', () => {
+  // A stored row that createOrUpdateIntegration really updates, like the DB
+  const setup = () => {
+    let row: Record<string, any> = {
+      id: 'integration-fixture',
+      organizationId: 'organization-fixture',
+      providerIdentifier: 'vk-group',
+      name: 'Group',
+      internalId: '-123',
+      rootInternalId: '-123',
+      token: 'access-1',
+      refreshToken: 'refresh-1&&&&device-1',
+      tokenExpiration: new Date(Date.now() - 1000),
+      refreshNeeded: false,
+      deletedAt: null,
+    };
+    const spent = new Set<string>();
+    let release!: () => void;
+    const vkIdAnswered = new Promise<void>((r) => (release = r));
+    const providerRefresh = vi.fn(async (refreshToken: string) => {
+      // the first request is slow, so the second one arrives meanwhile
+      if (providerRefresh.mock.calls.length === 1) {
+        await vkIdAnswered;
+      }
+      if (spent.has(refreshToken)) {
+        throw new BadBody(
+          'vk',
+          '{"error":"invalid_grant"}',
+          {} as BodyInit,
+          'VK oauth2/auth failed with invalid_grant'
+        );
+      }
+      spent.add(refreshToken);
+      const n = spent.size + 1;
+      return {
+        id: '-123',
+        name: 'Group',
+        accessToken: `access-${n}`,
+        refreshToken: `refresh-${n}&&&&device-1`,
+        expiresIn: 3000,
+        picture: '',
+        username: 'group',
+      };
+    });
+    const integrationService = {
+      getIntegrationById: vi.fn(async () => ({ ...row })),
+      createOrUpdateIntegration: vi.fn(
+        async (...args: any[]) =>
+          (row = {
+            ...row,
+            token: args[8],
+            refreshToken: args[9],
+            tokenExpiration: new Date(Date.now() + args[10] * 1000),
+            refreshNeeded: false,
+          })
+      ),
+      refreshNeeded: vi.fn(async () => (row = { ...row, refreshNeeded: true })),
+      informAboutRefreshError: vi.fn(),
+    };
+    const service = new RefreshIntegrationService(
+      {
+        getSocialIntegration: () => ({ refreshToken: providerRefresh }),
+      } as never,
+      integrationService as never,
+      {} as never
+    );
+    service.lockStore = new MemoryKeyValueStore();
+    service.sleep = () => new Promise((r) => setTimeout(r, 1));
+    return {
+      service,
+      integrationService,
+      providerRefresh,
+      release,
+      snapshot: () => ({ ...row }) as never,
+    };
+  };
+
+  it('lets a scheduled and a post refresh of the same token run one at a time, without invalid_grant', async () => {
+    const { service, integrationService, providerRefresh, release, snapshot } =
+      setup();
+    const scheduledCopy = snapshot();
+    const postCopy = snapshot();
+
+    const scheduled = service.refresh(scheduledCopy, '', { scheduled: true });
+    const post = service.refreshFromLatest(postCopy, 'VK error 5');
+    await new Promise((r) => setTimeout(r, 20));
+    release();
+
+    const [first, second] = await Promise.all([scheduled, post]);
+
+    expect(providerRefresh).toHaveBeenCalledTimes(1);
+    expect(first).toMatchObject({ accessToken: 'access-2' });
+    expect(second).toMatchObject({ accessToken: 'access-2' });
+    expect(integrationService.refreshNeeded).not.toHaveBeenCalled();
+    expect(integrationService.informAboutRefreshError).not.toHaveBeenCalled();
+  });
+
+  it('keeps the channel when the token was rotated outside the lock while the request ran', async () => {
+    const { service, integrationService, providerRefresh, release, snapshot } =
+      setup();
+    const copy = snapshot();
+    // a reconnect stores a new pair and spends the old refresh token
+    providerRefresh.mockImplementationOnce(async () => {
+      await integrationService.createOrUpdateIntegration(
+        ...Array(8).fill(undefined),
+        'access-reconnected',
+        'refresh-reconnected&&&&device-1',
+        3000
+      );
+      throw new BadBody(
+        'vk',
+        '{"error":"invalid_grant"}',
+        {} as BodyInit,
+        'VK oauth2/auth failed with invalid_grant'
+      );
+    });
+    release();
+
+    await expect(service.refresh(copy)).resolves.toMatchObject({
+      accessToken: 'access-reconnected',
+    });
+    expect(integrationService.refreshNeeded).not.toHaveBeenCalled();
+  });
+});
+
+describe('RefreshIntegrationService failure log', () => {
+  it('never logs token values from a definitive provider rejection', async () => {
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const integrationService = {
+      getIntegrationById: vi.fn().mockResolvedValue(null),
+      refreshNeeded: vi.fn(),
+      informAboutRefreshError: vi.fn(),
+    };
+    const service = new RefreshIntegrationService(
+      {
+        getSocialIntegration: () => ({
+          refreshToken: vi
+            .fn()
+            .mockRejectedValue(
+              new BadBody(
+                'vk',
+                '{"error":"invalid_grant","access_token":"leak-a","refresh_token":"leak-r"} refresh_token=leak-f',
+                {} as BodyInit,
+                'VK oauth2/auth failed with invalid_grant',
+                400
+              )
+            ),
+        }),
+      } as never,
+      integrationService as never,
+      {} as never
+    );
+    service.lockStore = new MemoryKeyValueStore();
+
+    await service.refresh({
+      id: 'integration-fixture',
+      organizationId: 'organization-fixture',
+      providerIdentifier: 'vk',
+      refreshToken: 'refresh-secret&&&&device-1',
+    } as never);
+
+    const logged = JSON.stringify(errorLog.mock.calls);
+    expect(logged).toContain('HTTP 400');
+    expect(logged).toContain('invalid_grant');
+    expect(logged).not.toMatch(/leak-|refresh-secret/);
+    expect(integrationService.refreshNeeded).toHaveBeenCalled();
+    errorLog.mockRestore();
   });
 });

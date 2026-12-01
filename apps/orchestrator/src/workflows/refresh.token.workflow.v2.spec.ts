@@ -32,7 +32,14 @@ import { refreshTokenWorkflowV2 } from './refresh.token.workflow.v2';
 
 const MINUTE = 60 * 1000;
 const args = { organizationId: 'org-1', integrationId: 'int-1' };
-const active = (expiresInMs: number) => ({
+type IntegrationFixture = {
+  id: string;
+  deletedAt: Date | null;
+  inBetweenSteps: boolean;
+  refreshNeeded: boolean;
+  tokenExpiration: Date;
+};
+const active = (expiresInMs: number): IntegrationFixture => ({
   id: 'int-1',
   deletedAt: null,
   inBetweenSteps: false,
@@ -129,7 +136,7 @@ describe('refreshTokenWorkflowV2', () => {
     expect(refreshActivities.scheduledRefreshToken).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
+  it.each<[string, () => IntegrationFixture | null]>([
     ['deleted', () => ({ ...active(MINUTE), deletedAt: new Date() })],
     ['between steps', () => ({ ...active(MINUTE), inBetweenSteps: true })],
     ['disconnected', () => disconnected],
