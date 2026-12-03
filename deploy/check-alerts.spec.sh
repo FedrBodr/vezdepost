@@ -110,6 +110,32 @@ drive "$F" GIT_REMOTE_REV=rev1 CURL_LOG="$F/curl.log"
   fail 'single chat id did not get exactly one alert'
 grep -q "bot$TOKEN/sendMessage" "$F/curl.log.config" || fail 'quoted token not unquoted'
 
+# Case H: settings in .env still override the script defaults (sourced as
+# before) and inline comments are dropped, including on the chat list
+H=$(setup caseH); make_curl_stub "$H/bin"; : > "$H/cron"; printf oldrev > "$H/deployed-rev"
+printf '%s' "$(( $(date +%s) - 10*60 ))" > "$H/state/deploy_drift.since"
+cat > "$H/repo/.env" <<ENV
+TELEGRAM_TOKEN=$TOKEN # bot token
+TELEGRAM_ALERT_CHAT_ID=111, 222 # owner, employee
+DRIFT_GRACE_MINUTES=5 # tighter than the default 30
+ENV
+env PATH="$H/bin:$PATH" REPO_DIR="$H/repo" STATE_DIR="$H/state" \
+  AUTODEPLOY_CRON="$H/cron" AUTODEPLOY_STATE="$H/deployed-rev" \
+  GIT_REMOTE_REV=newrev CURL_LOG="$H/curl.log" bash "$SCRIPT" >/dev/null 2>"$H/stderr" || true
+grep -qi 'behind origin/prod for >=5m' "$H/state/alerts.log" ||
+  fail 'DRIFT_GRACE_MINUTES from .env was not applied'
+[[ $(wc -l < "$H/curl.log") -eq 2 ]] || fail 'commented chat list: expected one send per chat'
+grep -q 'chat_id=111' "$H/curl.log" && grep -q 'chat_id=222' "$H/curl.log" ||
+  fail 'commented chat list not parsed'
+grep -q "bot$TOKEN/sendMessage" "$H/curl.log.config" || fail 'token comment not dropped'
+grep -qiE 'command not found|\.env' "$H/stderr" && fail "sourcing .env printed errors: $(cat "$H/stderr")"
+
+# Case I: tuning knobs set in .env override the hardcoded defaults
+I=$(setup caseI); make_curl_stub "$I/bin"; : > "$I/cron"; printf rev1 > "$I/deployed-rev"
+printf 'ROOT_DISK_PERCENT=0\nCOOLDOWN_MINUTES=0\n' > "$I/repo/.env"
+drive "$I" GIT_REMOTE_REV=rev1 CURL_LOG="$I/curl.log"
+grep -q 'threshold 0%' "$I/state/alerts.log" || fail 'ROOT_DISK_PERCENT from .env was not applied'
+
 # Case G: the off-box watchdog alert() sends once per distinct chat, token via stdin
 G="$TMP_DIR/caseG"; mkdir -p "$G/bin"; make_curl_stub "$G/bin"
 WORKFLOW="$SCRIPT_DIR/../.github/workflows/vezdepost-uptime-watchdog.yml"

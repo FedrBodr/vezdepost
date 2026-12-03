@@ -28,26 +28,30 @@ AUTODEPLOY_CRON="${AUTODEPLOY_CRON:-/etc/cron.d/vezdepost-autodeploy}"
 AUTODEPLOY_STATE="${AUTODEPLOY_STATE:-/var/lib/vezdepost-deployed-rev}"
 
 # --- alert transport --------------------------------------------------------
-# .env is read value by value, not sourced: an unquoted list with spaces
-# ("111, 222") is valid for docker compose but would break `. .env`.
-env_value() { # name -> value from .env (surrounding quotes dropped), else the environment
-  local line
-  line=$(grep -E "^$1=" "$REPO_DIR/.env" 2>/dev/null | tail -n 1) || true
-  if [ -n "$line" ]; then
-    line=${line#*=}; line=${line%$'\r'}
-    line=${line#[\"\']}; line=${line%[\"\']}
-    printf '%s' "$line"
-  else
-    printf '%s' "${!1:-}"
-  fi
-}
-# One chat id or a comma-separated list; spaces, empty items, invalid ids and
-# duplicates are dropped, so each chat gets an alert exactly once.
+# .env is sourced as before, so it can still override any setting above. Only
+# the chat list line is left out and read raw: an unquoted "111, 222" is valid
+# for docker compose but would run "222" as a command under `. .env`.
+ALERT_CHAT_LINE=""
+if [ -f "$REPO_DIR/.env" ]; then
+  set -a
+  # shellcheck disable=SC1090
+  . <(grep -v '^TELEGRAM_ALERT_CHAT_ID=' "$REPO_DIR/.env")
+  set +a
+  ALERT_CHAT_LINE=$(grep -E '^TELEGRAM_ALERT_CHAT_ID=' "$REPO_DIR/.env" | tail -n 1) || true
+fi
+if [ -n "$ALERT_CHAT_LINE" ]; then
+  # drop the name and an inline " # comment", as sourcing would
+  ALERT_CHATS=$(printf '%s' "${ALERT_CHAT_LINE#*=}" | sed -E 's/(^|[[:space:]])#.*$//')
+else
+  ALERT_CHATS="${TELEGRAM_ALERT_CHAT_ID:-}"
+fi
+# One chat id or a comma-separated list; spaces, quotes, empty items, invalid
+# ids and duplicates are dropped, so each chat gets an alert exactly once.
 chat_id_list() {
   tr ',' '\n' <<<"$1" | tr -d " \t\r\"'" | grep -E '^-?[0-9]+$' | awk '!seen[$0]++'
 }
-BOT_TOKEN=$(env_value TELEGRAM_TOKEN)
-CHAT_IDS=$(chat_id_list "$(env_value TELEGRAM_ALERT_CHAT_ID)")
+BOT_TOKEN="${TELEGRAM_TOKEN:-}"
+CHAT_IDS=$(chat_id_list "$ALERT_CHATS")
 
 send_alert() {
   local message="$1" chat_id
