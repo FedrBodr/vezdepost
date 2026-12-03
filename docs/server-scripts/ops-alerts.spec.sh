@@ -203,6 +203,19 @@ test_single_chat_id_still_works() {
   assert_contains 'chat_id=333' "$(cat "$CASE/curl.all")" 'single chat id is used'
 }
 
+test_duplicates_and_empty_items_send_once() {
+  setup_case duplicates
+  echo 'OPS_ALERT_CHAT_ID=111,, 111 ,"222",' >> "$CASE/repo/.env"
+  echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
+  echo '• new@example.com' > "$CASE/fixtures/signups"
+
+  run_alerts || fail 'run with duplicate chats failed'
+
+  [[ $(wc -l < "$CASE/curl.all") -eq 2 ]] || fail 'each distinct chat gets exactly one message'
+  [[ $(grep -c 'chat_id=111' "$CASE/curl.all") -eq 1 ]] || fail 'duplicate chat sent twice'
+  assert_contains 'chat_id=222' "$(cat "$CASE/curl.all")" 'quoted chat id is used'
+}
+
 test_one_blocked_chat_does_not_repeat_for_others() {
   setup_case one-blocked
   echo 'OPS_ALERT_CHAT_ID=111,222' >> "$CASE/repo/.env"
@@ -220,6 +233,7 @@ test_one_blocked_chat_does_not_repeat_for_others() {
 test_first_run_announces_without_backlog
 test_sends_to_every_listed_chat
 test_single_chat_id_still_works
+test_duplicates_and_empty_items_send_once
 test_one_blocked_chat_does_not_repeat_for_others
 test_reports_events_since_last_run
 test_quiet_when_nothing_happened

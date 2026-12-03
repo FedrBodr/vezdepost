@@ -77,26 +77,49 @@ drive "$D" GIT_REMOTE_REV=samerev
 [[ ! -f "$D/state/deploy_drift.since" ]] ||
   fail 'in-sync prod did not clear the drift marker'
 
-# Case E: TELEGRAM_ALERT_CHAT_ID lists two chats -> each alert goes to both
+# curl stub: argv to $CURL_LOG, the -K config (stdin) to $CURL_LOG.config
 make_curl_stub() {
   cat > "$1/curl" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$CURL_LOG"
+[[ " $* " == *' -K - '* ]] && cat >> "$CURL_LOG.config"
+exit 0
 STUB
   chmod +x "$1/curl"
 }
+TOKEN='123456:checkAlertsSecretToken0000'
+
+# Case E: unquoted list with spaces, an empty item and a duplicate in .env ->
+# .env still loads, each distinct chat gets the alert exactly once
 E=$(setup caseE); make_curl_stub "$E/bin"; printf rev1 > "$E/deployed-rev"
-printf 'TELEGRAM_TOKEN=test-token\nTELEGRAM_ALERT_CHAT_ID=111,222\n' > "$E/repo/.env"
+printf 'TELEGRAM_TOKEN=%s\nTELEGRAM_ALERT_CHAT_ID=111, 222,,111 \n' "$TOKEN" > "$E/repo/.env"
 drive "$E" GIT_REMOTE_REV=rev1 CURL_LOG="$E/curl.log"
 grep -q 'chat_id=111' "$E/curl.log" || fail 'first listed chat got no alert'
 grep -q 'chat_id=222' "$E/curl.log" || fail 'second listed chat got no alert'
-[[ $(wc -l < "$E/curl.log") -eq 2 ]] || fail 'expected exactly one send per chat'
+[[ $(wc -l < "$E/curl.log") -eq 2 ]] || fail 'expected exactly one send per distinct chat'
 
-# Case F: a single chat id keeps working (backward compatible)
+# Case E2: the bot token never reaches curl argv, only its stdin config
+grep -q "$TOKEN" "$E/curl.log" && fail 'token visible in curl argv'
+grep -q "bot$TOKEN/sendMessage" "$E/curl.log.config" || fail 'token not passed via curl -K stdin'
+
+# Case F: a single (quoted) chat id keeps working (backward compatible)
 F=$(setup caseF); make_curl_stub "$F/bin"; printf rev1 > "$F/deployed-rev"
-printf 'TELEGRAM_TOKEN=test-token\nTELEGRAM_ALERT_CHAT_ID=333\n' > "$F/repo/.env"
+printf 'TELEGRAM_TOKEN="%s"\nTELEGRAM_ALERT_CHAT_ID="333"\n' "$TOKEN" > "$F/repo/.env"
 drive "$F" GIT_REMOTE_REV=rev1 CURL_LOG="$F/curl.log"
 [[ $(wc -l < "$F/curl.log") -eq 1 ]] && grep -q 'chat_id=333' "$F/curl.log" ||
   fail 'single chat id did not get exactly one alert'
+grep -q "bot$TOKEN/sendMessage" "$F/curl.log.config" || fail 'quoted token not unquoted'
+
+# Case G: the off-box watchdog alert() sends once per distinct chat, token via stdin
+G="$TMP_DIR/caseG"; mkdir -p "$G/bin"; make_curl_stub "$G/bin"
+WORKFLOW="$SCRIPT_DIR/../.github/workflows/vezdepost-uptime-watchdog.yml"
+awk '/^          alert\(\) \{/ {on=1} on {end = /^          \}$/; sub(/^          /, ""); print; if (end) exit}' \
+  "$WORKFLOW" > "$G/alert.sh"
+grep -q '^alert()' "$G/alert.sh" || fail 'could not extract alert() from the watchdog workflow'
+env PATH="$G/bin:$PATH" CURL_LOG="$G/curl.log" TG_TOKEN="$TOKEN" TG_CHAT=' 111, ,222,111' \
+  bash -c 'set -u; . "$1"; alert "probe failed"' _ "$G/alert.sh" >/dev/null
+[[ $(wc -l < "$G/curl.log") -eq 2 ]] || fail 'watchdog: expected one send per distinct chat'
+grep -q "$TOKEN" "$G/curl.log" && fail 'watchdog: token visible in curl argv'
+grep -q "bot$TOKEN/sendMessage" "$G/curl.log.config" || fail 'watchdog: token not via stdin'
 
 echo 'check-alerts.spec.sh: all tests passed'

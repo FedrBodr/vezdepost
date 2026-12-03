@@ -28,23 +28,37 @@ AUTODEPLOY_CRON="${AUTODEPLOY_CRON:-/etc/cron.d/vezdepost-autodeploy}"
 AUTODEPLOY_STATE="${AUTODEPLOY_STATE:-/var/lib/vezdepost-deployed-rev}"
 
 # --- alert transport --------------------------------------------------------
-if [ -f "$REPO_DIR/.env" ]; then
-  # shellcheck disable=SC1091
-  set -a; . "$REPO_DIR/.env"; set +a
-fi
-BOT_TOKEN="${TELEGRAM_TOKEN:-}"
-# One chat id or a comma-separated list ("111,222"); every chat gets each alert.
-CHAT_IDS="${TELEGRAM_ALERT_CHAT_ID:-}"
+# .env is read value by value, not sourced: an unquoted list with spaces
+# ("111, 222") is valid for docker compose but would break `. .env`.
+env_value() { # name -> value from .env (surrounding quotes dropped), else the environment
+  local line
+  line=$(grep -E "^$1=" "$REPO_DIR/.env" 2>/dev/null | tail -n 1) || true
+  if [ -n "$line" ]; then
+    line=${line#*=}; line=${line%$'\r'}
+    line=${line#[\"\']}; line=${line%[\"\']}
+    printf '%s' "$line"
+  else
+    printf '%s' "${!1:-}"
+  fi
+}
+# One chat id or a comma-separated list; spaces, empty items, invalid ids and
+# duplicates are dropped, so each chat gets an alert exactly once.
+chat_id_list() {
+  tr ',' '\n' <<<"$1" | tr -d " \t\r\"'" | grep -E '^-?[0-9]+$' | awk '!seen[$0]++'
+}
+BOT_TOKEN=$(env_value TELEGRAM_TOKEN)
+CHAT_IDS=$(chat_id_list "$(env_value TELEGRAM_ALERT_CHAT_ID)")
 
 send_alert() {
   local message="$1" chat_id
   echo "$(date -Is) ALERT: $message" >>"$STATE_DIR/alerts.log"
   [ -n "$BOT_TOKEN" ] || return 0
-  for chat_id in ${CHAT_IDS//,/ }; do
-    curl -s -m 10 -o /dev/null \
-      "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
-      --data-urlencode "chat_id=${chat_id}" \
-      --data-urlencode "text=[vezdepost] ${message}" >/dev/null
+  for chat_id in $CHAT_IDS; do
+    # the URL with the token goes to curl through stdin, never argv (ps/logs)
+    printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$BOT_TOKEN" |
+      curl -s -m 10 -o /dev/null -K - \
+        --data-urlencode "chat_id=${chat_id}" \
+        --data-urlencode "text=[vezdepost] ${message}" >/dev/null
   done
 }
 

@@ -29,6 +29,11 @@ env_value() {
   grep -E "^$1=" "$ENV_FILE" 2>/dev/null | tail -n 1 | cut -d= -f2- || true
 }
 
+# Comma list -> unique valid ids, one per line (spaces, quotes, empty items dropped).
+chat_id_list() {
+  tr ',' '\n' <<< "$1" | tr -d " \t\r\"'" | grep -E '^-?[0-9]+$' | awk '!seen[$0]++' || true
+}
+
 [[ -f "$ENV_FILE" ]] || {
   echo 'Production .env file not found' >&2
   exit 1
@@ -48,16 +53,28 @@ send_test() { # token chat label
   fi
 }
 
+test_list() { # token-var list-var label
+  local token ids id status=0
+  token=$(env_value "$1")
+  ids=$(chat_id_list "$(env_value "$2")")
+  if [[ -z "$token" ]]; then
+    echo "$3: $1 is not set in .env" >&2
+    return 1
+  fi
+  if [[ -z "$ids" ]]; then
+    echo "$3: $2 has no chat ids in .env; add one with 49-add-alert-recipient.sh <chat_id>" >&2
+    return 1
+  fi
+  for id in $ids; do
+    send_test "$token" "$id" "$3" || status=1
+  done
+  return "$status"
+}
+
 if [[ "${1:-}" == --test ]]; then
   status=0
-  token=$(env_value TELEGRAM_TOKEN)
-  for id in $(env_value TELEGRAM_ALERT_CHAT_ID | tr ',' ' '); do
-    send_test "$token" "$id" 'серверные алерты (check-alerts)' || status=1
-  done
-  token=$(env_value TELEGRAM_ASSISTANT_TOKEN)
-  for id in $(env_value OPS_ALERT_CHAT_ID | tr ',' ' '); do
-    send_test "$token" "$id" 'ops-алерты (регистрации, каналы, ошибки)' || status=1
-  done
+  test_list TELEGRAM_TOKEN TELEGRAM_ALERT_CHAT_ID 'серверные алерты (check-alerts)' || status=1
+  test_list TELEGRAM_ASSISTANT_TOKEN OPS_ALERT_CHAT_ID 'ops-алерты (регистрации, каналы, ошибки)' || status=1
   exit "$status"
 fi
 
@@ -67,7 +84,7 @@ new_id=${1:-}
   exit 2
 }
 
-grep -q 'CHAT_IDS=' "$REPO_DIR/deploy/check-alerts.sh" &&
+grep -q 'chat_id_list' "$REPO_DIR/deploy/check-alerts.sh" &&
   grep -q 'chat_ids+=' "$REPO_DIR/docs/server-scripts/ops-alerts.sh" || {
   echo 'Deployed alert scripts do not support several chats yet; deploy the multi-recipient commit first' >&2
   exit 3
@@ -90,16 +107,15 @@ select l."telegramUserId"
  limit 1;
 SQL
   )
+  ops=$(chat_id_list "$ops")
   [[ "$ops" =~ ^-?[0-9]+$ ]] || {
     echo 'Cannot find the superadmin assistant chat to keep in OPS_ALERT_CHAT_ID; nothing changed' >&2
     exit 4
   }
 fi
 
-with_id() { # list id -> list with id appended once
-  local list=${1// /}
-  [[ ",$list," == *",$2,"* ]] && { printf '%s' "$list"; return; }
-  printf '%s' "${list:+$list,}$2"
+with_id() { # list id -> normalized list (no spaces, no duplicates) with id once
+  { chat_id_list "$1"; printf '%s\n' "$2"; } | awk '!seen[$0]++' | paste -sd, -
 }
 
 alert=$(with_id "$(env_value TELEGRAM_ALERT_CHAT_ID)" "$new_id")

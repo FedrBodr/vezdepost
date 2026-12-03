@@ -61,12 +61,16 @@ SQL
   )
 fi
 # OPS_ALERT_CHAT_ID may list several chats ("111,222"); each gets every alert.
+# Spaces, quotes and empty items are ignored; duplicates are sent once.
 chat_ids=()
-for id in ${chat_id//,/ }; do
-  if [[ "$id" =~ ^-?[0-9]+$ ]]; then
-    chat_ids+=("$id")
-  else
+IFS=',' read -ra raw_ids <<< "$chat_id"
+for id in ${raw_ids[@]+"${raw_ids[@]}"}; do
+  id=$(tr -d " \t\r\"'" <<< "$id")
+  [[ -n "$id" ]] || continue
+  if [[ ! "$id" =~ ^-?[0-9]+$ ]]; then
     log "Skipping invalid chat id in OPS_ALERT_CHAT_ID: ${id:0:20}"
+  elif [[ " ${chat_ids[*]-} " != *" $id "* ]]; then
+    chat_ids+=("$id")
   fi
 done
 if [[ ${#chat_ids[@]} -eq 0 ]]; then

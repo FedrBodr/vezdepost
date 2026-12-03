@@ -37,11 +37,15 @@ jobs:
           alert() {
             echo "ALERT: $1"
             [ -n "${TG_TOKEN:-}" ] || return 0
-            for chat in ${TG_CHAT//,/ }; do
-              curl -s -m 10 -o /dev/null \
-                "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
-                --data-urlencode "chat_id=${chat}" \
-                --data-urlencode "text=[vezdepost][off-box] $1" || true
+            # comma-separated chat ids: spaces, empty items, invalid ids and
+            # duplicates dropped; the token goes to curl via stdin, not argv
+            chats=$(printf '%s' "${TG_CHAT:-}" | tr ',' '\n' | tr -d " \t\r\"'" |
+              grep -E '^-?[0-9]+$' | awk '!seen[$0]++' || true)
+            for chat in $chats; do
+              printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$TG_TOKEN" |
+                curl -s -m 10 -o /dev/null -K - \
+                  --data-urlencode "chat_id=${chat}" \
+                  --data-urlencode "text=[vezdepost][off-box] $1" || true
             done
           }
           fail=0

@@ -70,6 +70,25 @@ grep -q 'chat_id=1036783968' "$CASE/curl.args" || fail 'new chat not tested'
 grep -q "$TOKEN" "$CASE/curl.args" && fail 'token in argv'
 grep -q "$TOKEN" "$CASE/test.out" && fail 'token printed by --test'
 
+# a messy existing list is normalized: spaces, empty items, duplicates dropped
+setup_case messy
+sed -i.orig 's/^TELEGRAM_ALERT_CHAT_ID=.*/TELEGRAM_ALERT_CHAT_ID=777001, ,777001,555/' "$CASE/repo/.env"
+run 1036783968 > /dev/null || fail 'messy list run failed'
+[[ "$(env_line TELEGRAM_ALERT_CHAT_ID)" == 'TELEGRAM_ALERT_CHAT_ID=777001,555,1036783968' ]] ||
+  fail "messy list not normalized: $(env_line TELEGRAM_ALERT_CHAT_ID)"
+
+# --test with an empty list fails loudly instead of reporting success
+setup_case empty-test
+if run --test > "$CASE/out" 2> "$CASE/err"; then fail '--test with empty OPS_ALERT_CHAT_ID must fail'; fi
+grep -q 'OPS_ALERT_CHAT_ID has no chat ids' "$CASE/err" || fail 'no clear error for the empty list'
+grep -q 'chat_id=777001' "$CASE/curl.args" || fail 'the non-empty list must still be tested'
+
+# --test sends once per distinct chat even when the list has duplicates
+setup_case dup-test
+printf 'OPS_ALERT_CHAT_ID=1,1, 2\n' >> "$CASE/repo/.env"
+run --test > /dev/null || fail '--test with duplicates failed'
+[[ $(wc -l < "$CASE/curl.args") -eq 3 ]] || fail 'expected 1 + 2 test messages'
+
 # refuses on alert scripts that predate lists, nothing changes
 setup_case legacy
 echo 'CHAT_ID="${TELEGRAM_ALERT_CHAT_ID:-}"' > "$CASE/repo/deploy/check-alerts.sh"
