@@ -60,7 +60,16 @@ select l."telegramUserId"
 SQL
   )
 fi
-if [[ ! "$chat_id" =~ ^-?[0-9]+$ ]]; then
+# OPS_ALERT_CHAT_ID may list several chats ("111,222"); each gets every alert.
+chat_ids=()
+for id in ${chat_id//,/ }; do
+  if [[ "$id" =~ ^-?[0-9]+$ ]]; then
+    chat_ids+=("$id")
+  else
+    log "Skipping invalid chat id in OPS_ALERT_CHAT_ID: ${id:0:20}"
+  fi
+done
+if [[ ${#chat_ids[@]} -eq 0 ]]; then
   log 'No owner chat: link the superadmin Telegram in the assistant or set OPS_ALERT_CHAT_ID'
   exit 1
 fi
@@ -206,20 +215,34 @@ trap 'rm -f "$message_file"' EXIT
 } | head -c "$MAX_TEXT" > "$message_file"
 
 # The URL with the token goes to curl through stdin, not argv.
-response=$(printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$token" |
-  curl -sS --max-time 20 -K - \
-    --data-urlencode "chat_id=$chat_id" \
-    --data-urlencode "text@$message_file" \
-    --data-urlencode 'disable_web_page_preview=true' 2>> "$LOG")
+send_to() {
+  printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$token" |
+    curl -sS --max-time 20 -K - \
+      --data-urlencode "chat_id=$1" \
+      --data-urlencode "text@$message_file" \
+      --data-urlencode 'disable_web_page_preview=true' 2>> "$LOG"
+}
 
-if [[ "$response" == *'"ok":true'* ]]; then
+# The window advances once any chat got the message: one recipient that
+# blocked the bot must not make the others receive the same alert again.
+delivered=0
+for id in "${chat_ids[@]}"; do
+  response=$(send_to "$id")
+  if [[ "$response" == *'"ok":true'* ]]; then
+    delivered=$((delivered + 1))
+  else
+    log "Telegram send to $id failed: $(printf '%s' "$response" | tr -d '\n' | cut -c1-200)"
+  fi
+done
+
+if [[ $delivered -gt 0 ]]; then
   echo "$until" > "$STATE_DIR/last-run"
   case $down_flag in
     set) touch "$STATE_DIR/postiz-down" ;;
     clear) rm -f "$STATE_DIR/postiz-down" ;;
   esac
-  log "sent alert for $since .. $until"
+  log "sent alert for $since .. $until to $delivered/${#chat_ids[@]} chats"
 else
-  log "Telegram send failed: $(printf '%s' "$response" | tr -d '\n' | cut -c1-200)"
+  log 'Telegram send failed for every chat'
   exit 1
 fi

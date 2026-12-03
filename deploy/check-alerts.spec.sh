@@ -77,4 +77,26 @@ drive "$D" GIT_REMOTE_REV=samerev
 [[ ! -f "$D/state/deploy_drift.since" ]] ||
   fail 'in-sync prod did not clear the drift marker'
 
+# Case E: TELEGRAM_ALERT_CHAT_ID lists two chats -> each alert goes to both
+make_curl_stub() {
+  cat > "$1/curl" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$CURL_LOG"
+STUB
+  chmod +x "$1/curl"
+}
+E=$(setup caseE); make_curl_stub "$E/bin"; printf rev1 > "$E/deployed-rev"
+printf 'TELEGRAM_TOKEN=test-token\nTELEGRAM_ALERT_CHAT_ID=111,222\n' > "$E/repo/.env"
+drive "$E" GIT_REMOTE_REV=rev1 CURL_LOG="$E/curl.log"
+grep -q 'chat_id=111' "$E/curl.log" || fail 'first listed chat got no alert'
+grep -q 'chat_id=222' "$E/curl.log" || fail 'second listed chat got no alert'
+[[ $(wc -l < "$E/curl.log") -eq 2 ]] || fail 'expected exactly one send per chat'
+
+# Case F: a single chat id keeps working (backward compatible)
+F=$(setup caseF); make_curl_stub "$F/bin"; printf rev1 > "$F/deployed-rev"
+printf 'TELEGRAM_TOKEN=test-token\nTELEGRAM_ALERT_CHAT_ID=333\n' > "$F/repo/.env"
+drive "$F" GIT_REMOTE_REV=rev1 CURL_LOG="$F/curl.log"
+[[ $(wc -l < "$F/curl.log") -eq 1 ]] && grep -q 'chat_id=333' "$F/curl.log" ||
+  fail 'single chat id did not get exactly one alert'
+
 echo 'check-alerts.spec.sh: all tests passed'

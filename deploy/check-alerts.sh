@@ -33,17 +33,19 @@ if [ -f "$REPO_DIR/.env" ]; then
   set -a; . "$REPO_DIR/.env"; set +a
 fi
 BOT_TOKEN="${TELEGRAM_TOKEN:-}"
-CHAT_ID="${TELEGRAM_ALERT_CHAT_ID:-}"
+# One chat id or a comma-separated list ("111,222"); every chat gets each alert.
+CHAT_IDS="${TELEGRAM_ALERT_CHAT_ID:-}"
 
 send_alert() {
-  local message="$1"
+  local message="$1" chat_id
   echo "$(date -Is) ALERT: $message" >>"$STATE_DIR/alerts.log"
-  if [ -n "$BOT_TOKEN" ] && [ -n "$CHAT_ID" ]; then
+  [ -n "$BOT_TOKEN" ] || return 0
+  for chat_id in ${CHAT_IDS//,/ }; do
     curl -s -m 10 -o /dev/null \
       "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
-      --data-urlencode "chat_id=${CHAT_ID}" \
+      --data-urlencode "chat_id=${chat_id}" \
       --data-urlencode "text=[vezdepost] ${message}" >/dev/null
-  fi
+  done
 }
 
 in_cooldown() {

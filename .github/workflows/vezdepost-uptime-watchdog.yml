@@ -10,7 +10,7 @@
 #   1. This file must be on the default branch (main) for the schedule to fire.
 #   2. Repo Settings > Secrets and variables > Actions, add:
 #        TELEGRAM_BOT_TOKEN       (a bot token; the alert bot is fine)
-#        TELEGRAM_ALERT_CHAT_ID   (chat id to notify)
+#        TELEGRAM_ALERT_CHAT_ID   (chat id to notify, or a comma-separated list)
 #   3. Settings > Actions: ensure Actions are enabled for this fork.
 # Without the secrets the job still runs and fails loudly (visible in the
 # Actions tab) but sends no Telegram message.
@@ -36,12 +36,13 @@ jobs:
           set -u
           alert() {
             echo "ALERT: $1"
-            if [ -n "${TG_TOKEN:-}" ] && [ -n "${TG_CHAT:-}" ]; then
+            [ -n "${TG_TOKEN:-}" ] || return 0
+            for chat in ${TG_CHAT//,/ }; do
               curl -s -m 10 -o /dev/null \
                 "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
-                --data-urlencode "chat_id=${TG_CHAT}" \
+                --data-urlencode "chat_id=${chat}" \
                 --data-urlencode "text=[vezdepost][off-box] $1" || true
-            fi
+            done
           }
           fail=0
           for url in https://app.vezdepost.ru/ https://vezdepost.ru/; do

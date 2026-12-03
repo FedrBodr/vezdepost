@@ -49,8 +49,13 @@ STUB
 #!/usr/bin/env bash
 cat > "$CASE/curl.config"
 printf '%s\n' "$*" > "$CASE/curl.args"
+printf '%s\n' "$*" >> "$CASE/curl.all"
 for arg in "$@"; do
   [[ "$arg" == text@* ]] && cp "${arg#text@}" "$CASE/message"
+  if [[ -n "${FAIL_CHAT:-}" && "$arg" == "chat_id=$FAIL_CHAT" ]]; then
+    printf '%s' '{"ok":false,"description":"Forbidden: bot was blocked by the user"}'
+    exit 0
+  fi
 done
 printf '%s' "${CURL_REPLY:-{\"ok\":true}}"
 STUB
@@ -170,7 +175,52 @@ test_missing_chat_fails_without_sending() {
   [[ ! -e "$CASE/curl.args" ]] || fail 'nothing sent without a chat'
 }
 
+test_sends_to_every_listed_chat() {
+  setup_case many-chats
+  echo 'OPS_ALERT_CHAT_ID=111, 222' >> "$CASE/repo/.env"
+  echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
+  echo '• new@example.com' > "$CASE/fixtures/signups"
+
+  run_alerts || fail 'run with two chats failed'
+
+  local calls
+  calls=$(cat "$CASE/curl.all")
+  assert_contains 'chat_id=111' "$calls" 'first listed chat gets the alert'
+  assert_contains 'chat_id=222' "$calls" 'second listed chat gets the alert'
+  assert_not_contains 'chat_id=777001' "$calls" 'explicit list replaces the superadmin chat'
+  [[ ! -e "$CASE/query.chat" ]] || fail 'superadmin lookup skipped when the list is set'
+}
+
+test_single_chat_id_still_works() {
+  setup_case one-chat
+  echo 'OPS_ALERT_CHAT_ID=333' >> "$CASE/repo/.env"
+  echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
+  echo '• new@example.com' > "$CASE/fixtures/signups"
+
+  run_alerts || fail 'run with one chat failed'
+
+  [[ $(wc -l < "$CASE/curl.all") -eq 1 ]] || fail 'one chat gets exactly one message'
+  assert_contains 'chat_id=333' "$(cat "$CASE/curl.all")" 'single chat id is used'
+}
+
+test_one_blocked_chat_does_not_repeat_for_others() {
+  setup_case one-blocked
+  echo 'OPS_ALERT_CHAT_ID=111,222' >> "$CASE/repo/.env"
+  echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
+  echo '• new@example.com' > "$CASE/fixtures/signups"
+
+  FAIL_CHAT=222 run_alerts || fail 'one delivered chat is a success'
+
+  [[ "$(cat "$CASE/state/last-run")" != '2026-10-11 10:00:00' ]] ||
+    fail 'window advances when at least one chat got the alert'
+  assert_contains 'send to 222 failed' "$(cat "$CASE/alerts.log")" 'failed chat logged'
+  assert_not_contains "$TOKEN" "$(cat "$CASE/alerts.log")" 'token not logged'
+}
+
 test_first_run_announces_without_backlog
+test_sends_to_every_listed_chat
+test_single_chat_id_still_works
+test_one_blocked_chat_does_not_repeat_for_others
 test_reports_events_since_last_run
 test_quiet_when_nothing_happened
 test_failed_delivery_keeps_window

@@ -5,7 +5,7 @@
 # from the deployed checkout every 5 minutes, so autodeploy keeps it current.
 # Alerts go through the assistant bot (TELEGRAM_ASSISTANT_TOKEN) to the
 # Telegram account linked to the superadmin in the assistant, or to
-# OPS_ALERT_CHAT_ID from .env when set.
+# OPS_ALERT_CHAT_ID from .env when set (one id or a comma-separated list).
 #
 # Idempotent. The first run sends a "alerts enabled" message and starts the
 # window from now; history is not replayed.

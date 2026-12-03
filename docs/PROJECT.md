@@ -133,13 +133,22 @@ HTTP 200 от `/launches` подтверждает только frontend: backen
 Cron раз в 5 минут запускает `docs/server-scripts/ops-alerts.sh` из
 задеплоенного checkout. Скрипт пишет через бота ассистента
 (`TELEGRAM_ASSISTANT_TOKEN`) в Telegram, привязанный к суперадмину в
-ассистенте, или в `OPS_ALERT_CHAT_ID` из `.env`. В сообщении: отвалившиеся
+ассистенте, или во все чаты из `OPS_ALERT_CHAT_ID` из `.env` (один id или
+список через запятую; окно сдвигается, если доставлено хотя бы в один чат). В сообщении: отвалившиеся
 каналы (`refreshNeeded`), ошибки публикации, посты, зависшие в `QUEUE` дольше
 15 минут, `Refresh failed for` из логов, рестарты от watchdog, падение
 контейнера вне деплоя, новые регистрации. Если событий нет, скрипт молчит.
 Установка: `ssh vezdepost 'bash /root/postiz-app/docs/server-scripts/33-install-ops-alerts.sh'`,
 лог: `/var/log/vezdepost-ops-alerts.log`, состояние:
 `/var/lib/vezdepost-ops-alerts/`. Тест: `bash docs/server-scripts/ops-alerts.spec.sh`.
+
+Серверные алерты `deploy/check-alerts.sh` (бот `TELEGRAM_TOKEN`) и off-box
+watchdog `.github/workflows/vezdepost-uptime-watchdog.yml` (secret
+`TELEGRAM_ALERT_CHAT_ID`) тоже принимают список chat id через запятую.
+Добавить получателя во все серверные списки:
+`docs/server-scripts/49-add-alert-recipient.sh <chat_id>`, затем `--test`.
+Получатель должен нажать Start у обоих ботов (`vezde_post_bot` и
+`fedrbodr_postiz_bot`), иначе Telegram ответит `chat not found`.
 
 ## Лендинг vezdepost.ru
 
