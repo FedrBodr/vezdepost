@@ -49,9 +49,9 @@ env_line() { grep -E "^$1=" "$CASE/repo/.env"; }
 # adds the chat to both lists and seeds the superadmin chat for ops alerts
 setup_case add
 run 1036783968 > "$CASE/out" || fail 'add run failed'
-[[ "$(env_line TELEGRAM_ALERT_CHAT_ID)" == 'TELEGRAM_ALERT_CHAT_ID=777001,1036783968' ]] ||
+[[ "$(env_line TELEGRAM_ALERT_CHAT_ID)" == 'TELEGRAM_ALERT_CHAT_ID="777001,1036783968"' ]] ||
   fail "alert list wrong: $(env_line TELEGRAM_ALERT_CHAT_ID)"
-[[ "$(env_line OPS_ALERT_CHAT_ID)" == 'OPS_ALERT_CHAT_ID=777001,1036783968' ]] ||
+[[ "$(env_line OPS_ALERT_CHAT_ID)" == 'OPS_ALERT_CHAT_ID="777001,1036783968"' ]] ||
   fail "ops list wrong: $(env_line OPS_ALERT_CHAT_ID)"
 grep -q '^JWT_SECRET=keep$' "$CASE/repo/.env" || fail 'other .env lines lost'
 [[ -f "$CASE/repo/.env.bak-alert-recipient" ]] || fail 'no .env backup'
@@ -60,7 +60,7 @@ grep -q "$TOKEN" "$CASE/out" && fail 'token printed'
 # idempotent
 run 1036783968 > /dev/null || fail 'second run failed'
 [[ $(grep -c '^TELEGRAM_ALERT_CHAT_ID=' "$CASE/repo/.env") -eq 1 ]] || fail 'duplicated line'
-[[ "$(env_line OPS_ALERT_CHAT_ID)" == 'OPS_ALERT_CHAT_ID=777001,1036783968' ]] ||
+[[ "$(env_line OPS_ALERT_CHAT_ID)" == 'OPS_ALERT_CHAT_ID="777001,1036783968"' ]] ||
   fail 'second run changed the ops list'
 
 # --test sends one message per chat per bot, token only through curl stdin
@@ -72,9 +72,9 @@ grep -q "$TOKEN" "$CASE/test.out" && fail 'token printed by --test'
 
 # a messy existing list is normalized: spaces, empty items, duplicates dropped
 setup_case messy
-sed -i.orig 's/^TELEGRAM_ALERT_CHAT_ID=.*/TELEGRAM_ALERT_CHAT_ID=777001, ,777001,555/' "$CASE/repo/.env"
+sed -i.orig 's/^TELEGRAM_ALERT_CHAT_ID=.*/TELEGRAM_ALERT_CHAT_ID="777001, ,777001,555"/' "$CASE/repo/.env"
 run 1036783968 > /dev/null || fail 'messy list run failed'
-[[ "$(env_line TELEGRAM_ALERT_CHAT_ID)" == 'TELEGRAM_ALERT_CHAT_ID=777001,555,1036783968' ]] ||
+[[ "$(env_line TELEGRAM_ALERT_CHAT_ID)" == 'TELEGRAM_ALERT_CHAT_ID="777001,555,1036783968"' ]] ||
   fail "messy list not normalized: $(env_line TELEGRAM_ALERT_CHAT_ID)"
 
 # --test with an empty list fails loudly instead of reporting success

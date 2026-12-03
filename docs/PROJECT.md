@@ -147,6 +147,7 @@ watchdog `.github/workflows/vezdepost-uptime-watchdog.yml` (secret
 `TELEGRAM_ALERT_CHAT_ID`) тоже принимают список chat id через запятую.
 Добавить получателя во все серверные списки:
 `docs/server-scripts/49-add-alert-recipient.sh <chat_id>`, затем `--test`.
+Список chat id в `.env` пишется только в кавычках (`"111,222"`): `check-alerts.sh` делает `source .env`.
 Получатель должен нажать Start у обоих ботов (`vezde_post_bot` и
 `fedrbodr_postiz_bot`), иначе Telegram ответит `chat not found`.
 

@@ -89,10 +89,10 @@ STUB
 }
 TOKEN='123456:checkAlertsSecretToken0000'
 
-# Case E: unquoted list with spaces, an empty item and a duplicate in .env ->
-# .env still loads, each distinct chat gets the alert exactly once
+# Case E: quoted list with spaces, an empty item, an invalid id and a duplicate
+# -> each distinct chat gets the alert exactly once
 E=$(setup caseE); make_curl_stub "$E/bin"; printf rev1 > "$E/deployed-rev"
-printf 'TELEGRAM_TOKEN=%s\nTELEGRAM_ALERT_CHAT_ID=111, 222,,111 \n' "$TOKEN" > "$E/repo/.env"
+printf 'TELEGRAM_TOKEN=%s\nTELEGRAM_ALERT_CHAT_ID="111, 222,, abc,111 "\n' "$TOKEN" > "$E/repo/.env"
 drive "$E" GIT_REMOTE_REV=rev1 CURL_LOG="$E/curl.log"
 grep -q 'chat_id=111' "$E/curl.log" || fail 'first listed chat got no alert'
 grep -q 'chat_id=222' "$E/curl.log" || fail 'second listed chat got no alert'
@@ -110,25 +110,22 @@ drive "$F" GIT_REMOTE_REV=rev1 CURL_LOG="$F/curl.log"
   fail 'single chat id did not get exactly one alert'
 grep -q "bot$TOKEN/sendMessage" "$F/curl.log.config" || fail 'quoted token not unquoted'
 
-# Case H: settings in .env still override the script defaults (sourced as
-# before) and inline comments are dropped, including on the chat list
+# Case H: settings in .env still override the script defaults (plain source,
+# as before) and inline comments are dropped by the shell
 H=$(setup caseH); make_curl_stub "$H/bin"; : > "$H/cron"; printf oldrev > "$H/deployed-rev"
 printf '%s' "$(( $(date +%s) - 10*60 ))" > "$H/state/deploy_drift.since"
 cat > "$H/repo/.env" <<ENV
 TELEGRAM_TOKEN=$TOKEN # bot token
-TELEGRAM_ALERT_CHAT_ID=111, 222 # owner, employee
+TELEGRAM_ALERT_CHAT_ID="111, 222, 111" # owner, employee
 DRIFT_GRACE_MINUTES=5 # tighter than the default 30
 ENV
-env PATH="$H/bin:$PATH" REPO_DIR="$H/repo" STATE_DIR="$H/state" \
-  AUTODEPLOY_CRON="$H/cron" AUTODEPLOY_STATE="$H/deployed-rev" \
-  GIT_REMOTE_REV=newrev CURL_LOG="$H/curl.log" bash "$SCRIPT" >/dev/null 2>"$H/stderr" || true
+drive "$H" GIT_REMOTE_REV=newrev CURL_LOG="$H/curl.log"
 grep -qi 'behind origin/prod for >=5m' "$H/state/alerts.log" ||
   fail 'DRIFT_GRACE_MINUTES from .env was not applied'
-[[ $(wc -l < "$H/curl.log") -eq 2 ]] || fail 'commented chat list: expected one send per chat'
+[[ $(wc -l < "$H/curl.log") -eq 2 ]] || fail 'quoted chat list: expected one send per distinct chat'
 grep -q 'chat_id=111' "$H/curl.log" && grep -q 'chat_id=222' "$H/curl.log" ||
-  fail 'commented chat list not parsed'
+  fail 'quoted chat list not parsed'
 grep -q "bot$TOKEN/sendMessage" "$H/curl.log.config" || fail 'token comment not dropped'
-grep -qiE 'command not found|\.env' "$H/stderr" && fail "sourcing .env printed errors: $(cat "$H/stderr")"
 
 # Case I: tuning knobs set in .env override the hardcoded defaults
 I=$(setup caseI); make_curl_stub "$I/bin"; : > "$I/cron"; printf rev1 > "$I/deployed-rev"

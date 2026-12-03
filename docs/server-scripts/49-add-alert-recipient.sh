@@ -126,7 +126,9 @@ cp -p "$ENV_FILE" "$ENV_FILE.bak-alert-recipient"
 temp_file=$(mktemp "$REPO_DIR/.env.alert-recipient.XXXXXX")
 trap 'rm -f "$temp_file"' EXIT
 grep -Ev '^(TELEGRAM_ALERT_CHAT_ID|OPS_ALERT_CHAT_ID)=' "$ENV_FILE" > "$temp_file" || true
-printf 'TELEGRAM_ALERT_CHAT_ID=%s\nOPS_ALERT_CHAT_ID=%s\n' "$alert" "$ops" >> "$temp_file"
+# Always quoted: check-alerts.sh sources .env, where an unquoted list with a
+# space would run part of it as a command.
+printf 'TELEGRAM_ALERT_CHAT_ID="%s"\nOPS_ALERT_CHAT_ID="%s"\n' "$alert" "$ops" >> "$temp_file"
 chmod 600 "$temp_file"
 mv "$temp_file" "$ENV_FILE"
 trap - EXIT
