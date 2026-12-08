@@ -1274,7 +1274,12 @@ describe('PostActivity platform formatting', () => {
         } as any,
         [{ id: 'post-1' } as any]
       )
-    ).rejects.toThrow('Caption exceeds the 2200-UTF-16-code-unit limit.');
+    ).rejects.toMatchObject({
+      // not retried: the reason reaches the post error as-is
+      type: 'bad_body',
+      nonRetryable: true,
+      message: 'Caption exceeds the 2200-UTF-16-code-unit limit.',
+    });
     expect(provider.post).not.toHaveBeenCalled();
   });
 

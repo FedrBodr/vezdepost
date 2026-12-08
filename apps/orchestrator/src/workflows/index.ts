@@ -15,6 +15,7 @@ export * from './digest.email.workflow';
 export * from './missing.post.workflow';
 export * from './send.email.workflow';
 export * from './refresh.token.workflow';
+export * from './refresh.token.workflow.v2';
 export * from './streak.workflow';
 export * from './personal-streak-reminder.workflow';
 export * from './onboarding.workflow';

@@ -395,6 +395,26 @@ describe('MAX video publishing', () => {
     expect(timer).not.toHaveBeenCalled();
   });
 
+  it('fails a post over the MAX text limit with the reason', async () => {
+    const api = makeApi();
+    api.raw.post.mockRejectedValue(
+      new MaxError(400, {
+        code: 'proto.payload',
+        message: "Field 'text' size (5598) must be at most 4000",
+      })
+    );
+
+    await expect(
+      new MaxProvider(api as any).post('chat-link', '321', videoPost)
+    ).rejects.toMatchObject({
+      type: 'bad_body',
+      nonRetryable: true,
+      message:
+        'Пост длиннее лимита MAX: 5598 из 4000 знаков с учётом форматирования. Сократите текст или разбейте на несколько постов.',
+    });
+    expect(api.raw.post).toHaveBeenCalledTimes(1);
+  });
+
   it('does not retry network failures', async () => {
     const api = makeApi();
     api.raw.post.mockRejectedValue(new Error('fetch failed'));

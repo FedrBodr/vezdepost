@@ -187,6 +187,30 @@ describe('platform editor capabilities v2', () => {
     ]);
   });
 
+  it('counts the Max limit on the sent HTML and blocks it in the editor', () => {
+    const link = '<a href="https://example.com/a/very/long/path">x</a>';
+    const result = resolveEditorCapabilityV2(
+      'max-account',
+      [selected('max-account', 'max')],
+      [],
+      `<p>${link.repeat(80)}</p>`,
+      []
+    );
+
+    expect(result.counters[0]).toMatchObject({
+      measured: link.length * 80,
+      limit: { max: 4_000, measuredOn: 'max-message-html' },
+    });
+    expect(result.diagnostics).toEqual([
+      expect.objectContaining({
+        code: 'text-too-long',
+        severity: 'error',
+        targetIntegrationId: 'max-account',
+        message: expect.stringContaining('Пост длиннее лимита MAX'),
+      }),
+    ]);
+  });
+
   it('uses LinkedIn Unicode fallbacks without exposing a link button', () => {
     const result = resolveEditorCapabilityV2(
       'linkedin-account',

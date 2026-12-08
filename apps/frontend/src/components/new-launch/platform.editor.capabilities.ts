@@ -3,7 +3,7 @@ import { deriveGlobalTargets } from './global.targets';
 import { resolvePlatformCapabilityV2 } from '@gitroom/helpers/utils/platform.capability.resolver';
 import { analyzePlatformContentV2 } from '@gitroom/helpers/utils/platform.content.analysis';
 import { measureContent } from '@gitroom/helpers/utils/platform.content.measurement';
-import { normalizedFieldMeasurementValue } from '@gitroom/helpers/utils/platform.content.normalizers';
+import { normalizedFieldLimitValue } from '@gitroom/helpers/utils/platform.content.normalizers';
 import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
 import { getEditorSemanticPolicy } from './platform.editor.semantic-policy';
 import type {
@@ -245,7 +245,7 @@ const resolveDestination = (
   const measurement =
     activeField?.limit && normalized
       ? measureContent(
-          normalizedFieldMeasurementValue(normalized.value, activeField),
+          normalizedFieldLimitValue(normalized.value, activeField),
           activeField.limit
         )
       : undefined;

@@ -21,6 +21,12 @@ export interface ContentLimit {
   source: LimitSource;
   recommendedMax?: number;
   counter?: WeightedCounter;
+  /**
+   * What the limit is checked on: the visible text of the normalized value
+   * (default) or, for 'max-message-html', the HTML string the MAX provider
+   * sends, because MAX counts its limit on that string.
+   */
+  measuredOn?: 'visible-text' | 'max-message-html';
 }
 
 export interface TextFieldCapability {

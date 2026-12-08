@@ -6,6 +6,7 @@ import {
   AuthTokenDetails,
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
+import { redactTokens } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { TemporalService } from 'nestjs-temporal-core';
 
 @Injectable()
@@ -76,7 +77,7 @@ export class RefreshIntegrationService {
       throw new Error('Temporal client is unavailable');
     }
 
-    return client.workflow.start(`refreshTokenWorkflow`, {
+    return client.workflow.start(`refreshTokenWorkflowV2`, {
       workflowId: `refresh_${id}`,
       args: [{ integrationId: id, organizationId: orgId }],
       taskQueue: 'main',
@@ -173,11 +174,15 @@ const describeRefreshError = (error: unknown) => {
   if (!(error instanceof Error)) {
     return 'unknown error';
   }
-  const json = (error as { details?: Array<{ json?: unknown }> }).details?.[0]
-    ?.json;
-  return `${error.name}: ${error.message}${
+  const details = (
+    error as { details?: Array<{ json?: unknown; status?: unknown }> }
+  ).details?.[0];
+  const json = details?.json;
+  return `${error.name}: ${redactTokens(error.message)}${
+    typeof details?.status === 'number' ? ` HTTP ${details.status}` : ''
+  }${
     typeof json === 'string' && json !== '{}'
-      ? ` response=${json.slice(0, 300)}`
+      ? ` response=${redactTokens(json).slice(0, 300)}`
       : ''
   }`;
 };

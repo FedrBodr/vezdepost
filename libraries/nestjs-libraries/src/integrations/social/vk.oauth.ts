@@ -1,7 +1,7 @@
 import { GenerateAuthUrlResponse } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
 import { createHash, randomBytes } from 'crypto';
-import { BadBody, RefreshToken } from '../social.abstract';
+import { BadBody, redactTokens, RefreshToken } from '../social.abstract';
 import { parseVkPositiveIntegerId, unwrapVkResponse } from './vk.response';
 
 export type VkIdentifier = 'vk' | 'vk-group';
@@ -292,8 +292,27 @@ export const vkRefreshErrorMessage = (error: unknown): string | undefined => {
   return code ? `(VK ID: ${code})` : undefined;
 };
 
-const describeFailure = (error: unknown) =>
-  error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error';
+// Names the HTTP status and the VK ID response (without tokens), so a refresh
+// that failed after the retries can be diagnosed from the logs
+const describeFailure = (error: unknown) => {
+  if (!(error instanceof Error)) {
+    return 'unknown error';
+  }
+  const details =
+    error instanceof BadBody
+      ? (error.details?.[0] as { json?: unknown; status?: unknown } | undefined)
+      : undefined;
+  const status =
+    typeof details?.status === 'number' ? ` HTTP ${details.status}` : '';
+  const response =
+    typeof details?.json === 'string' && details.json && details.json !== '{}'
+      ? ` response=${redactTokens(details.json.replace(/\s+/g, ' ')).slice(
+          0,
+          300
+        )}`
+      : '';
+  return `${error.name}: ${redactTokens(error.message)}${status}${response}`;
+};
 
 const sleepMs = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));

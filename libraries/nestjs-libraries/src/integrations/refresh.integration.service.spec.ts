@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RefreshIntegrationService } from './refresh.integration.service';
+import { BadBody, redactTokens } from './social.abstract';
 
 describe('RefreshIntegrationService workflow startup', () => {
   it('rejects when a refresh-cron provider has no raw Temporal client', async () => {
@@ -40,6 +41,50 @@ describe('RefreshIntegrationService workflow startup', () => {
       )
     ).resolves.toBe(false);
     expect(getRawClient).not.toHaveBeenCalled();
+  });
+});
+
+describe('RefreshIntegrationService workflow version', () => {
+  it('starts refreshTokenWorkflowV2 for a refresh-cron provider', async () => {
+    const start = vi.fn().mockResolvedValue({});
+    const service = new RefreshIntegrationService(
+      {} as never,
+      {} as never,
+      { client: { getRawClient: () => ({ workflow: { start } }) } } as never
+    );
+
+    await service.startRefreshWorkflow(
+      'organization-fixture',
+      'integration-fixture',
+      { refreshCron: true } as never
+    );
+
+    expect(start).toHaveBeenCalledWith('refreshTokenWorkflowV2', {
+      workflowId: 'refresh_integration-fixture',
+      args: [
+        {
+          integrationId: 'integration-fixture',
+          organizationId: 'organization-fixture',
+        },
+      ],
+      taskQueue: 'main',
+      workflowIdConflictPolicy: 'TERMINATE_EXISTING',
+    });
+  });
+});
+
+describe('redactTokens', () => {
+  it('keeps field names and hides JSON and form-encoded secret values', () => {
+    const text = redactTokens(
+      '{"access_token":"a1","refresh_token" : "r1","error":"invalid_grant"} refresh_token=r2&device_id=d1&client_secret=s1'
+    );
+
+    expect(text).toContain('"access_token":"[redacted]"');
+    expect(text).toContain('"refresh_token" : "[redacted]"');
+    expect(text).toContain('refresh_token=[redacted]&device_id=d1');
+    expect(text).toContain('client_secret=[redacted]');
+    expect(text).toContain('invalid_grant');
+    expect(text).not.toMatch(/a1|r1|r2|s1/);
   });
 });
 
@@ -126,5 +171,81 @@ describe('RefreshIntegrationService token refresh failures', () => {
     expect(integrationService.disconnectChannel).not.toHaveBeenCalled();
     expect(JSON.stringify(errorLog.mock.calls)).toContain('invalid_grant');
     errorLog.mockRestore();
+  });
+
+  it('logs a definitive BadBody with the HTTP status and without tokens', async () => {
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { service, integrationService } = setup(
+      new BadBody(
+        'vk-group',
+        '{"error":"invalid_grant","refresh_token":"leaked-refresh"}',
+        'refresh_token=leaked-body&device_id=device-1',
+        'VK oauth2/auth failed with invalid_grant refresh_token=leaked-message',
+        400
+      )
+    );
+
+    await expect(
+      service.refresh(integration, '', { scheduled: true })
+    ).resolves.toBe(false);
+
+    expect(integrationService.refreshNeeded).toHaveBeenCalled();
+    const logged = JSON.stringify(errorLog.mock.calls);
+    expect(logged).toContain('invalid_grant');
+    expect(logged).toContain('HTTP 400');
+    expect(logged).not.toContain('leaked-');
+    errorLog.mockRestore();
+  });
+
+  it('stores a refreshed pair through createOrUpdateIntegration with the provider oneTimeToken flag', async () => {
+    const integrationService = {
+      refreshNeeded: vi.fn(),
+      informAboutRefreshError: vi.fn(),
+      createOrUpdateIntegration: vi.fn(),
+    };
+    const manager = {
+      getSocialIntegration: vi.fn().mockReturnValue({
+        oneTimeToken: true,
+        refreshToken: vi.fn().mockResolvedValue({
+          accessToken: 'new-access',
+          refreshToken: 'new-refresh',
+          expiresIn: 3600,
+        }),
+      }),
+    };
+    const service = new RefreshIntegrationService(
+      manager as never,
+      integrationService as never,
+      {} as never
+    );
+
+    await service.refresh(
+      {
+        id: 'integration-fixture',
+        organizationId: 'organization-fixture',
+        providerIdentifier: 'linkedin',
+        name: 'Page',
+        picture: 'pic',
+        internalId: 'li-1',
+        rootInternalId: 'li-1',
+        refreshToken: 'old-refresh',
+      } as never,
+      '',
+      { scheduled: true }
+    );
+
+    expect(integrationService.createOrUpdateIntegration).toHaveBeenCalledWith(
+      undefined,
+      true,
+      'organization-fixture',
+      'Page',
+      'pic',
+      'social',
+      'li-1',
+      'linkedin',
+      'new-access',
+      'new-refresh',
+      3600
+    );
   });
 });

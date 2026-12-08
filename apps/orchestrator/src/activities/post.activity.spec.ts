@@ -25,6 +25,11 @@ vi.mock('axios', () => ({
   },
 }));
 
+// VK photo upload retries wait between attempts (b224f3bd); no real waiting here
+vi.mock('@gitroom/helpers/utils/timer', () => ({
+  timer: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock('@gitroom/helpers/utils/media.source', async (importOriginal) => ({
   ...(await importOriginal()),
   authorizeMediaSource: vi.fn(),
@@ -383,9 +388,15 @@ describe('PostActivity VK Group OAuth publishing', () => {
       fetchMock,
       'VK Group photo upload failed'
     );
-    expect(events).toEqual(['photos.getWallUploadServer', 'multipart upload']);
-    expect(withMediaSourceStream).toHaveBeenCalledOnce();
-    expect(axios.post).toHaveBeenCalledOnce();
+    // every attempt (1 + 5 retries) asks for a fresh upload URL for the same
+    // photo; the sibling photo is never opened
+    const attempt = ['photos.getWallUploadServer', 'multipart upload'];
+    expect(events).toEqual(Array(6).fill(attempt).flat());
+    expect(axios.post).toHaveBeenCalledTimes(6);
+    expect(withMediaSourceStream).toHaveBeenCalledTimes(6);
+    for (const [source] of vi.mocked(withMediaSourceStream).mock.calls) {
+      expect(JSON.stringify(source)).not.toContain('stored-photo-1');
+    }
   });
 
   it('does not call wall.post after photos.saveWallPhoto fails', async () => {

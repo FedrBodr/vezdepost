@@ -10,6 +10,7 @@ import {
   TELEGRAM_MEDIA_GROUP_MAX_ITEMS,
   TELEGRAM_RICH_LIMIT,
 } from './telegram.constraints';
+import { MAX_TEXT_LIMIT } from './max.constraints';
 
 const plainFormatting: TextFieldCapability['formatting'] = {
   bold: 'unicode',
@@ -203,6 +204,19 @@ const simpleVariant = (
   structuredFields,
   media,
   delivery,
+});
+
+const maxBody = (): TextFieldCapability => ({
+  ...body(MAX_TEXT_LIMIT.max, 'html', maxMessengerFormatting),
+  limit: { ...MAX_TEXT_LIMIT },
+});
+
+const maxPost = (): PostVariantCapability => ({
+  ...simpleVariant('post', MAX_TEXT_LIMIT.max, 'html', maxMessengerFormatting, {
+    type: 'optional',
+    images: { min: 1, max: 10 },
+  }),
+  fields: [maxBody()],
 });
 
 // VK wall posts are plain text: keep the link text next to its address
@@ -402,10 +416,7 @@ const profiles: Record<string, PlatformCapabilityProfileV2> = {
     evidenceDate,
     defaultVariant: 'post',
     variants: {
-      post: simpleVariant('post', 4_000, 'html', maxMessengerFormatting, {
-        type: 'optional',
-        images: { min: 1, max: 10 },
-      }),
+      post: maxPost(),
     },
   },
   'telegram-stories': {
