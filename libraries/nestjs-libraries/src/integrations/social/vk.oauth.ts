@@ -1,7 +1,12 @@
 import { GenerateAuthUrlResponse } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
 import { createHash, randomBytes } from 'crypto';
-import { BadBody, redactTokens, RefreshToken } from '../social.abstract';
+import {
+  BadBody,
+  Disconnect,
+  redactTokens,
+  RefreshToken,
+} from '../social.abstract';
 import { parseVkPositiveIntegerId, unwrapVkResponse } from './vk.response';
 
 export type VkIdentifier = 'vk' | 'vk-group';
@@ -41,8 +46,13 @@ const REFRESH_AHEAD_SECONDS = 600;
 // retries is definitive; anything else is reported as transient.
 const REFRESH_RETRY_DELAYS_MS = [2000, 10000, 30000];
 
-const DEFINITIVE_OAUTH_ERRORS =
-  /\b(invalid_grant|invalid_client|unauthorized_client|invalid_request|invalid_scope|access_denied|invalid_token)\b/;
+// OAuth error codes that say "try again later" (RFC 6749 + RFC 8628); any
+// other OAuth error VK ID returns is a rejection of the request itself
+const TRANSIENT_OAUTH_ERRORS = new Set([
+  'temporarily_unavailable',
+  'server_error',
+  'slow_down',
+]);
 
 export class VkTransientRefreshError extends Error {
   readonly transient = true;
@@ -259,20 +269,34 @@ const refreshAheadExpiresIn = (expiresIn: number) =>
     ? expiresIn - REFRESH_AHEAD_SECONDS
     : expiresIn;
 
+// Classified by the HTTP status first: 429, 5xx and network failures leave
+// the refresh token usable (transient); any other 4xx is a rejection. A
+// response without a status (VK ID answers OAuth errors with HTTP 200)
+// is definitive when it carries an OAuth error code that is not one of the
+// explicitly temporary ones.
 const isDefinitiveRefreshFailure = (error: unknown) => {
-  if (error instanceof RefreshToken) {
+  if (error instanceof RefreshToken || error instanceof Disconnect) {
     return true;
   }
   if (!(error instanceof BadBody)) {
     return false;
   }
-  // Definitive only when VK ID rejected the token or the client. Other VK ID
-  // errors (temporarily_unavailable, server_error, ...) and HTTP-layer
-  // failures (5xx pages, gateway errors) leave the refresh token usable.
-  return DEFINITIVE_OAUTH_ERRORS.test(
-    `${error.message} ${vkOAuthErrorJson(error)}`
-  );
+  const code = vkOAuthErrorCode(error);
+  if (code && TRANSIENT_OAUTH_ERRORS.has(code)) {
+    return false;
+  }
+  const status = (error.details?.[0] as { status?: unknown } | undefined)
+    ?.status;
+  if (typeof status === 'number') {
+    return status >= 400 && status < 500 && status !== 429;
+  }
+  return !!code;
 };
+
+const vkOAuthErrorCode = (error: BadBody) =>
+  /(?:\bfailed with |"error"\s*:\s*")([a-z_]{1,64})\b/.exec(
+    `${error.message} ${vkOAuthErrorJson(error)}`
+  )?.[1];
 
 const vkOAuthErrorJson = (error: BadBody) => {
   const json = (error.details?.[0] as { json?: unknown } | undefined)?.json;

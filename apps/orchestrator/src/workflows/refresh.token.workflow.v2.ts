@@ -35,6 +35,13 @@ const MAX_REFRESH_JITTER_MS = 5 * 60 * 1000;
 // unspent, so the refresh is tried again after this pause.
 const TRANSIENT_FAILURE_PAUSE_MS = 15 * 60 * 1000;
 
+// An expired stored token can mean another refresh is still running: a v1
+// activity left over when docs/server-scripts/47 terminated its workflow
+// (one attempt runs up to 10 minutes), or a post. Refreshing the same
+// rotating token concurrently would spend it twice, so the integration is
+// read again after this wait before refreshing.
+const EXPIRED_TOKEN_GRACE_MS = 11 * 60 * 1000;
+
 // Each cycle adds a few history events; a long provider outage (a pause every
 // 15 minutes) must not grow the history without bound.
 const MAX_ITERATIONS_PER_RUN = 200;
@@ -62,6 +69,10 @@ export async function refreshTokenWorkflowV2({
   // planned instead of refreshing a token that was just issued.
   let plannedExpiration: number | undefined;
   let refreshAt = 0;
+  // the expiration already waited out once (EXPIRED_TOKEN_GRACE_MS)
+  let graceWaitedFor: number | undefined;
+  // the expiration a successful refresh left in place (it did not move)
+  let refreshedExpiration: number | undefined;
 
   for (let iteration = 1; ; iteration++) {
     const integration = await getIntegrationsById(
@@ -87,18 +98,22 @@ export async function refreshTokenWorkflowV2({
       refreshAt = expiration - jitter;
     }
 
-    // An expired token is only refreshed while retrying a transient failure
-    // (the refresh token is still unspent); otherwise there is nothing left
-    // to schedule, as in v1.
-    if (!retrying && !(expiration > Date.now())) {
+    const expired = !(expiration > Date.now());
+    if (expired && !retrying && expiration === refreshedExpiration) {
+      // our own refresh succeeded without moving the expiration: nothing
+      // left to schedule
       return false;
     }
 
-    const delay = refreshAt - Date.now();
-    if (!retrying && delay > 0) {
+    if (expired && !retrying && graceWaitedFor !== expiration) {
+      // a refresh may still be in flight elsewhere: read again afterwards;
+      // a new expiration is then planned, an unchanged one is refreshed
+      graceWaitedFor = expiration;
+      await sleep(EXPIRED_TOKEN_GRACE_MS);
+    } else if (!retrying && refreshAt - Date.now() > 0) {
       // re-read after the sleep: the integration might have been deleted or
       // refreshed by a post in the meantime
-      await sleep(delay);
+      await sleep(refreshAt - Date.now());
     } else {
       try {
         await scheduledRefreshToken(integration!);
@@ -106,6 +121,7 @@ export async function refreshTokenWorkflowV2({
         // the stored expiration normally moves now; if it did not, the next
         // attempt waits for the expiration instead of refreshing in a loop
         refreshAt = expiration;
+        refreshedExpiration = expiration;
       } catch (err) {
         retrying = true;
         await sleep(TRANSIENT_FAILURE_PAUSE_MS);

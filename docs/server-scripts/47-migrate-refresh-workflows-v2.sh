@@ -18,9 +18,10 @@
 # could store new tokens after v2 already read the old expiration. v1 spends
 # almost all its time sleeping, so few runs are skipped; re-run the script a
 # few minutes later for them (it exits 3 while anything was skipped). Should
-# an activity start in the instant between the check and the start, v2 still
-# re-reads the integration after every sleep and re-plans from the new
-# tokenExpiration.
+# an activity start in the instant between the check and the start, v2 does
+# not end on the expired token it reads: it waits longer than one v1 attempt
+# can run (11 minutes), reads the integration again and plans from the new
+# tokenExpiration, or refreshes if nobody did.
 #
 # Run only after the image with refreshTokenWorkflowV2 is deployed (otherwise
 # the worker cannot run v2). Default is a read-only dry run; set APPLY=1 after

@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { BadBody, RefreshToken } from '../social.abstract';
+import { BadBody, Disconnect, RefreshToken } from '../social.abstract';
 import {
   authenticateVkUser,
   buildVkRedirectUri,
@@ -327,15 +327,17 @@ describe('VK ID OAuth helpers', () => {
     });
 
     it('names the HTTP status and the VK ID response of an exhausted failure, without tokens', async () => {
-      const fetcher = vi.fn().mockRejectedValue(
-        new BadBody(
-          'vk',
-          '{"error":"temporarily_unavailable","refresh_token":"leaked-secret"}',
-          {} as BodyInit,
-          'Unknown Error',
-          503
-        )
-      );
+      const fetcher = vi
+        .fn()
+        .mockRejectedValue(
+          new BadBody(
+            'vk',
+            '{"error":"temporarily_unavailable","refresh_token":"leaked-secret"}',
+            {} as BodyInit,
+            'Unknown Error',
+            503
+          )
+        );
 
       const error = await refresh(fetcher).catch((e) => e);
 
@@ -365,6 +367,83 @@ describe('VK ID OAuth helpers', () => {
         VkTransientRefreshError
       );
       expect(fetcher).toHaveBeenCalledTimes(4);
+    });
+
+    it('reports an unknown OAuth error in the VK ID body as definitive', async () => {
+      const fetcher = vi
+        .fn()
+        .mockResolvedValue(response({ error: 'unsupported_grant_type' }));
+
+      const error = await refresh(fetcher).catch((e) => e);
+
+      expect(error).toBeInstanceOf(BadBody);
+      expect(error).not.toBeInstanceOf(VkTransientRefreshError);
+      expect(fetcher).toHaveBeenCalledTimes(4);
+    });
+
+    it.each([
+      [400, '{"error":"unsupported_grant_type"}'],
+      [403, '<html>Forbidden</html>'],
+      [404, '{}'],
+    ])(
+      'reports an HTTP %s from VK ID as definitive after the retries',
+      async (status, body) => {
+        const fetcher = vi
+          .fn()
+          .mockRejectedValue(
+            new BadBody('vk', body, {} as BodyInit, 'Unknown Error', status)
+          );
+
+        const error = await refresh(fetcher).catch((e) => e);
+
+        expect(error).toBeInstanceOf(BadBody);
+        expect(error).not.toBeInstanceOf(VkTransientRefreshError);
+        expect(fetcher).toHaveBeenCalledTimes(4);
+      }
+    );
+
+    it.each([
+      [429, '{"error":"invalid_request"}'],
+      [500, '{"error":"invalid_grant"}'],
+      [502, '<html>Bad Gateway</html>'],
+      [400, '{"error":"temporarily_unavailable"}'],
+    ])(
+      'reports an HTTP %s (%s) from VK ID as transient',
+      async (status, body) => {
+        const fetcher = vi
+          .fn()
+          .mockRejectedValue(
+            new BadBody('vk', body, {} as BodyInit, 'Unknown Error', status)
+          );
+
+        await expect(refresh(fetcher)).rejects.toBeInstanceOf(
+          VkTransientRefreshError
+        );
+      }
+    );
+
+    it('reports a VK ID body without an OAuth error and without a status as transient', async () => {
+      const fetcher = vi
+        .fn()
+        .mockRejectedValue(
+          new BadBody(
+            'vk',
+            '<html>oops</html>',
+            {} as BodyInit,
+            'Unknown Error'
+          )
+        );
+
+      await expect(refresh(fetcher)).rejects.toBeInstanceOf(
+        VkTransientRefreshError
+      );
+    });
+
+    it('reports a disconnect raised by the HTTP layer as definitive', async () => {
+      const disconnect = new Disconnect('vk', '{}', {} as BodyInit, 'revoked');
+      const fetcher = vi.fn().mockRejectedValue(disconnect);
+
+      await expect(refresh(fetcher)).rejects.toBe(disconnect);
     });
 
     it('does not retry an expired-token API error', async () => {

@@ -183,13 +183,69 @@ describe('refreshTokenWorkflowV2', () => {
       'without expiration',
       () => ({ ...active(MINUTE), tokenExpiration: null }),
     ],
-    ['already expired', () => active(-MINUTE)],
   ])('ends without refreshing a %s channel', async (_name, integration) => {
     lookupActivities.getIntegrationsById.mockResolvedValueOnce(integration());
 
     await expect(refreshTokenWorkflowV2(args)).resolves.toBe(false);
     expect(refreshActivities.scheduledRefreshToken).not.toHaveBeenCalled();
     expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it('waits for a refresh still in flight instead of ending on an expired token', async () => {
+    lookupActivities.getIntegrationsById
+      // expired: a v1 activity left by the migration is refreshing right now
+      .mockResolvedValueOnce(active(-MINUTE))
+      // ... and stored the new pair while v2 waited
+      .mockResolvedValueOnce(active(60 * MINUTE))
+      .mockResolvedValueOnce(disconnected);
+
+    await refreshTokenWorkflowV2(args);
+
+    expect(sleep).toHaveBeenNthCalledWith(1, 11 * MINUTE);
+    // planned from the new expiration: 60 - 2.5 - 11
+    expect(sleep).toHaveBeenNthCalledWith(2, 46.5 * MINUTE);
+    expect(refreshActivities.scheduledRefreshToken).not.toHaveBeenCalled();
+  });
+
+  it('refreshes an expired token that nobody refreshed during the wait', async () => {
+    lookupActivities.getIntegrationsById
+      .mockResolvedValueOnce(active(-MINUTE))
+      .mockResolvedValueOnce(active(-MINUTE))
+      .mockResolvedValueOnce(disconnected);
+    refreshActivities.scheduledRefreshToken.mockResolvedValue({});
+
+    await refreshTokenWorkflowV2(args);
+
+    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(sleep).toHaveBeenCalledWith(11 * MINUTE);
+    expect(refreshActivities.scheduledRefreshToken).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries an expired token with the usual pauses when the refresh fails transiently', async () => {
+    lookupActivities.getIntegrationsById
+      .mockResolvedValueOnce(active(-MINUTE))
+      .mockResolvedValueOnce(active(-MINUTE))
+      .mockResolvedValueOnce(active(-MINUTE))
+      .mockResolvedValueOnce(disconnected);
+    refreshActivities.scheduledRefreshToken
+      .mockRejectedValueOnce(new Error('VK ID refresh failed after retries'))
+      .mockResolvedValueOnce({});
+
+    await refreshTokenWorkflowV2(args);
+
+    expect(refreshActivities.scheduledRefreshToken).toHaveBeenCalledTimes(2);
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([
+      11 * MINUTE,
+      15 * MINUTE,
+    ]);
+  });
+
+  it('ends when its own refresh left an expired token unchanged', async () => {
+    lookupActivities.getIntegrationsById.mockResolvedValue(active(-MINUTE));
+    refreshActivities.scheduledRefreshToken.mockResolvedValue({});
+
+    await expect(refreshTokenWorkflowV2(args)).resolves.toBe(false);
+    expect(refreshActivities.scheduledRefreshToken).toHaveBeenCalledTimes(1);
   });
 
   it('refreshes an expired token right away when continued in the middle of retries', async () => {
