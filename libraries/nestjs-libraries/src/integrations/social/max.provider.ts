@@ -291,12 +291,13 @@ export class MaxProvider extends SocialAbstract implements SocialProvider {
             : null;
         if (tooLong) {
           // Retrying the same text can never succeed: show the reason.
-          const { code, description } = error as MaxError;
+          const { code, description, status } = error as MaxError;
           throw new BadBody(
             'max-error',
             JSON.stringify({ code, message: description }),
             Buffer.from(description || ''),
-            maxTextTooLongMessage(Number(tooLong[1]), Number(tooLong[2]))
+            maxTextTooLongMessage(Number(tooLong[1]), Number(tooLong[2])),
+            status
           );
         }
         if (

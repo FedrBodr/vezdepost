@@ -18,8 +18,12 @@ make_docker_stub() {
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$DOCKER_CALLS"
 b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
-if [[ "$*" == *"workflow list"* ]]; then
-  printf '%s\n' '{"executions":[{"execution":{"workflowId":"refresh_int-1","runId":"run-1"}},{"execution":{"workflowId":"refresh_int-2","runId":"run-2"}},{"execution":{"workflowId":"refresh_int-3","runId":"run-3"}}]}'
+if [[ "$*" == *"workflow describe"*"refresh_int-4"* ]]; then
+  printf '%s\n' '{"workflowExecutionInfo":{},"pendingActivities":[{"activityType":{"name":"refreshToken"}}]}'
+elif [[ "$*" == *"workflow describe"* ]]; then
+  printf '%s\n' '{"workflowExecutionInfo":{}}'
+elif [[ "$*" == *"workflow list"* ]]; then
+  printf '%s\n' '{"executions":[{"execution":{"workflowId":"refresh_int-1","runId":"run-1"}},{"execution":{"workflowId":"refresh_int-2","runId":"run-2"}},{"execution":{"workflowId":"refresh_int-3","runId":"run-3"}},{"execution":{"workflowId":"refresh_int-4","runId":"run-4"}}]}'
 elif [[ "$*" == *"workflow show"*"refresh_int-1"* ]]; then
   printf '{"events":[{"eventId":"1","workflowExecutionStartedEventAttributes":{"input":{"payloads":[{"data":"%s"}]}}}]}\n' \
     "$(b64 '{"integrationId":"int-1","organizationId":"org-1"}')"
@@ -71,7 +75,13 @@ grep -q 'FAILED input does not match workflow_id=refresh_int-2' "$TMP_DIR/apply-
   fail 'the mismatch must be reported'
 grep -q -- 'workflow start --type refreshTokenWorkflowV2 --task-queue main --workflow-id refresh_int-3 --id-conflict-policy TerminateExisting --input {"integrationId":"int-3","organizationId":"org-3"}' "$apply_calls" ||
   fail 'apply must read a shorthand (decoded) payload too'
-grep -q 'migrated=2 failed=1' "$TMP_DIR/apply-1/output" ||
+! grep -q -- 'refresh_int-4 --id-conflict-policy' "$apply_calls" ||
+  fail 'a v1 run with a refresh in flight must not be replaced'
+! grep -q -- 'workflow show .*refresh_int-4' "$apply_calls" ||
+  fail 'a v1 run with a refresh in flight is skipped before reading its input'
+grep -q 'SKIP workflow_id=refresh_int-4' "$TMP_DIR/apply-1/output" ||
+  fail 'the skipped run must be reported'
+grep -q 'migrated=2 skipped=1 failed=1' "$TMP_DIR/apply-1/output" ||
   fail 'results must be counted'
 
 echo 'Refresh workflow v2 migration script tests passed'

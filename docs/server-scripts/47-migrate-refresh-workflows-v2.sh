@@ -13,6 +13,15 @@
 # ends the v1 run. v2 re-reads the integration, so deleted/disconnected
 # channels end immediately, exactly as v1 would.
 #
+# A v1 run with a pending activity (a refresh in flight) is skipped: Temporal
+# does not stop a running activity when its workflow is terminated, so v1
+# could store new tokens after v2 already read the old expiration. v1 spends
+# almost all its time sleeping, so few runs are skipped; re-run the script a
+# few minutes later for them (it exits 3 while anything was skipped). Should
+# an activity start in the instant between the check and the start, v2 still
+# re-reads the integration after every sleep and re-plans from the new
+# tokenExpiration.
+#
 # Run only after the image with refreshTokenWorkflowV2 is deployed (otherwise
 # the worker cannot run v2). Default is a read-only dry run; set APPLY=1 after
 # reviewing the printed list. Reruns are safe: only running v1 executions are
@@ -74,9 +83,27 @@ read_input() {
       end'
 }
 
+# Number of activities the current run has in flight
+pending_activities() {
+  temporal workflow describe --workflow-id "$1" -o json |
+    jq '(.pendingActivities // []) | length'
+}
+
 migrated=0
 failed=0
+skipped=0
 while IFS= read -r workflow_id; do
+  if ! pending=$(pending_activities "$workflow_id"); then
+    failed=$((failed + 1))
+    printf 'FAILED to describe workflow_id=%s\n' "$workflow_id" >&2
+    continue
+  fi
+  if [[ "$pending" != '0' ]]; then
+    skipped=$((skipped + 1))
+    printf '  SKIP workflow_id=%s: refresh in flight (%s pending activity), re-run later\n' \
+      "$workflow_id" "$pending"
+    continue
+  fi
   if ! input=$(read_input "$workflow_id"); then
     failed=$((failed + 1))
     printf 'FAILED to read input workflow_id=%s\n' "$workflow_id" >&2
@@ -106,9 +133,15 @@ while IFS= read -r workflow_id; do
 done < "$RUNS_FILE"
 
 if [[ "$APPLY" != '1' ]]; then
-  echo "Dry run only; nothing changed (unreadable: $failed). Re-run with APPLY=1 after review."
+  echo "Dry run only; nothing changed (unreadable: $failed, in flight: $skipped). Re-run with APPLY=1 after review."
   exit 0
 fi
 
-echo "Migration results: migrated=$migrated failed=$failed"
-[[ "$failed" -eq 0 ]]
+echo "Migration results: migrated=$migrated skipped=$skipped failed=$failed"
+if [[ "$failed" -ne 0 ]]; then
+  exit 1
+fi
+if [[ "$skipped" -ne 0 ]]; then
+  echo 'Some refreshes were in flight; re-run in a few minutes.'
+  exit 3
+fi

@@ -248,4 +248,100 @@ describe('RefreshIntegrationService token refresh failures', () => {
       3600
     );
   });
+
+  const networkFailures: Array<[string, () => unknown]> = [
+    [
+      'fetch failed (undici)',
+      () =>
+        new TypeError('fetch failed', {
+          cause: Object.assign(new Error('read ECONNRESET'), {
+            code: 'ECONNRESET',
+          }),
+        }),
+    ],
+    [
+      'axios timeout',
+      () =>
+        Object.assign(new Error('timeout of 10000ms exceeded'), {
+          code: 'ECONNABORTED',
+        }),
+    ],
+    [
+      'AbortSignal timeout',
+      () =>
+        Object.assign(new Error('The operation was aborted due to timeout'), {
+          name: 'TimeoutError',
+        }),
+    ],
+    [
+      'nested socket error',
+      () =>
+        new Error('request failed', {
+          cause: new Error('socket', {
+            cause: Object.assign(new Error('connect'), { code: 'ETIMEDOUT' }),
+          }),
+        }),
+    ],
+  ];
+
+  it.each(networkFailures)(
+    'keeps any provider connected and rethrows a network error (%s) on the scheduled refresh',
+    async (_name, makeError) => {
+      const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const error = makeError();
+      const integrationService = {
+        refreshNeeded: vi.fn(),
+        informAboutRefreshError: vi.fn(),
+        createOrUpdateIntegration: vi.fn(),
+      };
+      const service = new RefreshIntegrationService(
+        {
+          getSocialIntegration: vi.fn().mockReturnValue({
+            refreshToken: vi.fn().mockRejectedValue(error),
+          }),
+        } as never,
+        integrationService as never,
+        {} as never
+      );
+
+      await expect(
+        service.refresh(
+          {
+            ...(integration as object),
+            providerIdentifier: 'threads',
+          } as never,
+          '',
+          { scheduled: true }
+        )
+      ).rejects.toBe(error);
+      expect(integrationService.refreshNeeded).not.toHaveBeenCalled();
+      errorLog.mockRestore();
+    }
+  );
+
+  it('still treats an HTTP rejection without a network cause as definitive', async () => {
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { service, integrationService } = setup(
+      new BadBody('threads', '{"error":"invalid_grant"}', '{}', 'rejected', 400)
+    );
+
+    await expect(
+      service.refresh(integration, '', { scheduled: true })
+    ).resolves.toBe(false);
+    expect(integrationService.refreshNeeded).toHaveBeenCalled();
+    errorLog.mockRestore();
+  });
+
+  it('survives an error whose cause chain is cyclic', async () => {
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const error = new Error('loop') as Error & { cause?: unknown };
+    error.cause = error;
+    const { service, integrationService } = setup(error);
+
+    await expect(
+      service.refresh(integration, '', { scheduled: true })
+    ).resolves.toBe(false);
+    expect(integrationService.refreshNeeded).toHaveBeenCalled();
+    errorLog.mockRestore();
+  });
 });

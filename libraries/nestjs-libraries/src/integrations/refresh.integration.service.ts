@@ -107,8 +107,9 @@ export class RefreshIntegrationService {
       );
 
       // The scheduled refresh runs before anything rejected the token, so a
-      // provider-reported transient failure is rethrown for the activity
-      // retry instead of disconnecting a channel whose token may still work.
+      // provider-reported transient failure or a network error is rethrown
+      // for the activity retry instead of disconnecting a channel whose token
+      // may still work.
       if (options.scheduled && isTransientRefreshError(refreshError)) {
         throw refreshError;
       }
@@ -160,10 +161,54 @@ export class RefreshIntegrationService {
   }
 }
 
+// Connection-level failures (no answer from the provider): the refresh token
+// was never presented, so the refresh can be retried for any provider.
+const NETWORK_ERROR_CODES = new Set([
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'ECONNABORTED',
+  'ETIMEDOUT',
+  'EPIPE',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'ERR_NETWORK',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_SOCKET',
+]);
+
+const isNetworkError = (error: unknown, depth = 0): boolean => {
+  if (!error || typeof error !== 'object' || depth > 4) {
+    return false;
+  }
+  const { name, message, code, cause } = error as {
+    name?: unknown;
+    message?: unknown;
+    code?: unknown;
+    cause?: unknown;
+  };
+  if (typeof code === 'string' && NETWORK_ERROR_CODES.has(code)) {
+    return true;
+  }
+  // fetch (undici) rejects with TypeError('fetch failed') and the socket
+  // error as the cause; AbortSignal.timeout rejects with TimeoutError
+  if (name === 'TimeoutError') {
+    return true;
+  }
+  if (name === 'TypeError' && message === 'fetch failed') {
+    return true;
+  }
+  return isNetworkError(cause, depth + 1);
+};
+
 const isTransientRefreshError = (error: unknown) =>
   !!error &&
   typeof error === 'object' &&
-  (error as { transient?: unknown }).transient === true;
+  ((error as { transient?: unknown }).transient === true ||
+    isNetworkError(error));
 
 // Only the message and the provider's response body: the error details can
 // also carry the token request body with the refresh token.

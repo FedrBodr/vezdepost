@@ -411,6 +411,9 @@ describe('MAX video publishing', () => {
       nonRetryable: true,
       message:
         'Пост длиннее лимита MAX: 5598 из 4000 знаков с учётом форматирования. Сократите текст или разбейте на несколько постов.',
+      details: [
+        expect.objectContaining({ identifier: 'max-error', status: 400 }),
+      ],
     });
     expect(api.raw.post).toHaveBeenCalledTimes(1);
   });
@@ -434,8 +437,7 @@ describe('MAX text formatting', () => {
     await new MaxProvider(api as any).post('chat-link', '321', [
       {
         id: 'postiz-post',
-        message:
-          '<p><b>bold</b> <i>italic</i> <s>struck</s> <u>under</u></p>',
+        message: '<p><b>bold</b> <i>italic</i> <s>struck</s> <u>under</u></p>',
         settings: {},
         media: [],
       },
