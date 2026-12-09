@@ -16,8 +16,8 @@ const SITE = 'https://vezdepost.ru';
 const AUTHOR = 'Дмитрий Федоренко';
 const AUTHOR_URL = 'https://t.me/FedrBodr';
 const OG_IMAGE = `${SITE}/assets/vezdepost-og.png`;
-// Public seller requisites. The address is the region (later the town) only, never a street.
-const LEGAL_ADDRESS = 'Кировская область';
+// Public seller requisites. The address is the region and town only, never a street.
+const LEGAL_ADDRESS = 'Кировская область, г. Яранск';
 const LEGAL_REQUISITES = `ИП Рокина Татьяна Сергеевна · ИНН 433903178209 · ОГРНИП 326430000074285<br>${LEGAL_ADDRESS} · <a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/Tatasi3D">Telegram @Tatasi3D</a>`;
 
 const here = dirname(fileURLToPath(import.meta.url));
