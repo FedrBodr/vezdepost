@@ -13,9 +13,12 @@ const privacyHtml = readFileSync(
   'utf8'
 );
 
-// Public seller requisites. The address is the region (later the town) only:
+// Public seller requisites. The address is the region and town only:
 // the seller's home address is never published.
-const LEGAL_ADDRESS = { ru: 'Кировская область', en: 'Kirov Region' };
+const LEGAL_ADDRESS = {
+  ru: 'Кировская область, г. Яранск',
+  en: 'Yaransk, Kirov Region',
+};
 const LEGAL_FOOTER = {
   ru: `ИП Рокина Татьяна Сергеевна · ИНН 433903178209 · ОГРНИП 326430000074285<br>${LEGAL_ADDRESS.ru} · <a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/Tatasi3D">Telegram @Tatasi3D</a>`,
   en: `Sole proprietor T. S. Rokina · INN 433903178209 · OGRNIP 326430000074285<br>${LEGAL_ADDRESS.en} · <a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/Tatasi3D">Telegram @Tatasi3D</a>`,
@@ -608,6 +611,14 @@ describe('privacy policy', () => {
     expect(operator?.textContent).toContain(LEGAL_ADDRESS.en);
     expect(operator?.textContent).toContain('433903178209');
     expect(operator?.textContent).toContain('326430000074285');
+    const contacts = document.querySelector('[data-i18n-html="contacts.body"]');
+    expect(contacts?.textContent).toContain(
+      '@FedrBodr, acting on behalf of sole proprietor T. S. Rokina'
+    );
+    window.__privacyI18n.applyLanguage('ru');
+    expect(contacts?.textContent).toContain(
+      '@FedrBodr — отвечает от имени ИП Рокиной Т. С.'
+    );
     expect(
       document.querySelector('a[href="https://t.me/FedrBodr"]')?.textContent
     ).toContain('@FedrBodr');
