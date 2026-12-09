@@ -611,6 +611,14 @@ describe('privacy policy', () => {
     expect(operator?.textContent).toContain(LEGAL_ADDRESS.en);
     expect(operator?.textContent).toContain('433903178209');
     expect(operator?.textContent).toContain('326430000074285');
+    const contacts = document.querySelector('[data-i18n-html="contacts.body"]');
+    expect(contacts?.textContent).toContain(
+      '@FedrBodr, acting on behalf of sole proprietor T. S. Rokina'
+    );
+    window.__privacyI18n.applyLanguage('ru');
+    expect(contacts?.textContent).toContain(
+      '@FedrBodr — отвечает от имени ИП Рокиной Т. С.'
+    );
     expect(
       document.querySelector('a[href="https://t.me/FedrBodr"]')?.textContent
     ).toContain('@FedrBodr');
