@@ -172,7 +172,7 @@ const footer = `
 <footer class="site-footer">
   <div class="wrap">
     <p>Vezdepost — открытый планировщик постов для Telegram, MAX, VK и 30+ платформ. Форк <a href="https://github.com/gitroomhq/postiz-app">Postiz</a> (AGPL-3.0), исходный код — <a href="https://github.com/FedrBodr/vezdepost">github.com/FedrBodr/vezdepost</a>.</p>
-    <p><a href="/">Главная</a> · <a href="/blog/">Блог</a> · <a href="/privacy">Политика конфиденциальности</a> · <a href="https://t.me/FedrBodr">Написать автору</a></p>
+    <p><a href="/">Главная</a> · <a href="/blog/">Блог</a> · <a href="/privacy">Политика конфиденциальности</a> · <a href="/terms/">Публичная оферта</a> · <a href="https://t.me/FedrBodr">Написать автору</a></p>
     <p>${LEGAL_REQUISITES}</p>
   </div>
 </footer>
