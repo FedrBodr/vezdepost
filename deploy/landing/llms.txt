@@ -47,3 +47,4 @@
 - [Блог](https://vezdepost.ru/blog/): все гайды
 - [Blog in English](https://vezdepost.ru/blog/en/): all guides
 - [Политика конфиденциальности](https://vezdepost.ru/privacy/)
+- [Публичная оферта и условия использования](https://vezdepost.ru/terms/)
