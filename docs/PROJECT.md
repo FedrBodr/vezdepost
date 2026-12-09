@@ -246,6 +246,31 @@ watchdog `.github/workflows/vezdepost-uptime-watchdog.yml` (secret
 https://t.me/FedrBodr и MAX (оговорка «в MAX захожу нечасто»); оба клика
 внутри #services → цель `services_click`.
 
+### Реквизиты продавца (с 2026-12-09)
+
+Все публичные реквизиты — ИП Рокина Татьяна Сергеевна (ИНН 433903178209,
+ОГРНИП 326430000074285), адрес «Кировская область», телефон
++7 (996) 362-05-14, Telegram @Tatasi3D. Почему: на это ИП оформляется
+эквайринг в Альфа-Банке, реквизиты на сайте должны совпадать с продавцом.
+Прежнее ИП владельца убрано отовсюду, кроме исторических docs/superpowers.
+
+- Адрес — только регион (потом город), без улицы и дома: домашний адрес не
+  публикуем. Город пока не известен; когда придёт — заменить
+  «Кировская область» / «Kirov Region» во всех местах ниже.
+- Где живут: подвал и i18n-словари (`footer.legal`/`footer.body`,
+  `intro.operator`, `contacts.body`) в `deploy/landing/index.html`,
+  `privacy/index.html`, `terms/index.html`; константы `LEGAL_ADDRESS` /
+  `LEGAL_REQUISITES` в `deploy/blog/build.mjs` (после правки —
+  `node deploy/blog/build.mjs`); `LEGAL_REQUISITES` в
+  `docker-compose.override.yaml` (подвал самого приложения).
+- В английских версиях имя дано как «T. S. Rokina».
+- `deploy/landing/index.spec.ts` («public seller requisites») держит эталон
+  `LEGAL_FOOTER` и падает, если хоть одна страница расходится или на ней
+  остались старые реквизиты/улица; `deploy/production-config.spec.ts`
+  проверяет строку в compose.
+- Контакт поддержки и автор блога (@FedrBodr, «Дмитрий Федоренко») — это не
+  реквизиты продавца, их не меняли.
+
 ## Блог vezdepost.ru/blog/
 
 SEO-гайды под реальные запросы (исследование и частотности Wordstat —

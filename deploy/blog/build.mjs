@@ -16,6 +16,9 @@ const SITE = 'https://vezdepost.ru';
 const AUTHOR = 'Дмитрий Федоренко';
 const AUTHOR_URL = 'https://t.me/FedrBodr';
 const OG_IMAGE = `${SITE}/assets/vezdepost-og.png`;
+// Public seller requisites. The address is the region (later the town) only, never a street.
+const LEGAL_ADDRESS = 'Кировская область';
+const LEGAL_REQUISITES = `ИП Рокина Татьяна Сергеевна · ИНН 433903178209 · ОГРНИП 326430000074285<br>${LEGAL_ADDRESS} · <a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/Tatasi3D">Telegram @Tatasi3D</a>`;
 
 const here = dirname(fileURLToPath(import.meta.url));
 const articlesDir = join(here, 'articles');
@@ -170,7 +173,7 @@ const footer = `
   <div class="wrap">
     <p>Vezdepost — открытый планировщик постов для Telegram, MAX, VK и 30+ платформ. Форк <a href="https://github.com/gitroomhq/postiz-app">Postiz</a> (AGPL-3.0), исходный код — <a href="https://github.com/FedrBodr/vezdepost">github.com/FedrBodr/vezdepost</a>.</p>
     <p><a href="/">Главная</a> · <a href="/blog/">Блог</a> · <a href="/privacy">Политика конфиденциальности</a> · <a href="https://t.me/FedrBodr">Написать автору</a></p>
-    <p>ИП Федоренко Дмитрий Александрович · ИНН 772373964340 · ОГРНИП 326774600702237<br>г. Москва, ул. Люблинская, д. 129/2 · <a href="tel:+79265803341">+7 (926) 580-33-41</a></p>
+    <p>${LEGAL_REQUISITES}</p>
   </div>
 </footer>
 
