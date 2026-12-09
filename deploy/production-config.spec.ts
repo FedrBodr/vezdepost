@@ -29,8 +29,9 @@ describe('production configuration', () => {
       "MAX_ASSISTANT_BOT_NAME: '${MAX_ASSISTANT_BOT_NAME:-}'"
     );
     expect(override).toContain(
-      "LEGAL_REQUISITES: 'ИП Федоренко Дмитрий Александрович"
+      "LEGAL_REQUISITES: 'ИП Рокина Татьяна Сергеевна · ИНН 433903178209 · ОГРНИП 326430000074285 · Кировская область · +7 (996) 362-05-14 · Telegram @Tatasi3D'"
     );
+    expect(override).not.toContain('772373964340');
     expect(example).toContain('LEGAL_REQUISITES=""');
     expect(example).toContain('MAX_ASSISTANT_TOKEN=""');
     expect(example).toContain('MOBILE_ROUTE_ENABLED="false"');
