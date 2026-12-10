@@ -70,8 +70,10 @@ const escapeHtml = (value: string) =>
 /**
  * The phone's formatted body after sanitizing, or '' when there is none to
  * use: missing, null, '', or nothing visible left once cleaned (spaces,
- * <p></p>, <p><br></p>, only stripped tags). Markup nested deeper than any
- * editor produces is refused.
+ * &nbsp;, invisible format characters such as U+200B/U+2060/U+FEFF, <p></p>,
+ * <p><br></p>, only stripped tags). The check only answers "anything
+ * visible?"; the kept html is never altered by it. Markup nested deeper than
+ * any editor produces is refused.
  */
 export const formattedQuickPostContent = (html?: string | null) => {
   if (!html) {
@@ -81,7 +83,9 @@ export const formattedQuickPostContent = (html?: string | null) => {
     throw new QuickPostError('Слишком сложное оформление текста');
   }
   const clean = sanitizeQuickPostContent(html);
-  return postContentPlainText(clean).trim() ? clean : '';
+  return postContentPlainText(clean).replace(/[\s\p{Z}\p{Cf}]/gu, '')
+    ? clean
+    : '';
 };
 
 /**

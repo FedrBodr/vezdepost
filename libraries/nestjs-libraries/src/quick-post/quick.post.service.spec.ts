@@ -249,6 +249,7 @@ describe('QuickPostService', () => {
         ['nbsp only', '<p>&nbsp;</p>'],
         ['only stripped tags', '<img src="https://evil.test/p.gif"><iframe></iframe>'],
         ['empty link', '<p><a href="https://vezdepost.ru"></a></p>'],
+        ['invisible format characters', '<p>\u200B\u2060\u200D\uFEFF</p><p>\u00A0\u200B</p>'],
       ];
       const run = async (
         html: string | null | undefined,
@@ -290,6 +291,16 @@ describe('QuickPostService', () => {
           );
         });
       }
+
+      it('keeps an emoji family (ZWJ inside) as visible text, byte for byte', async () => {
+        const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+        for (const html of [`<p>${family}</p>`, `<p><strong>${family}</strong> семья</p>`]) {
+          expect(await run(html, 'Plain', false)).toEqual({
+            content: html,
+            images: 0,
+          });
+        }
+      });
 
       for (const [text, withMedia] of [
         ['Plain', false],
