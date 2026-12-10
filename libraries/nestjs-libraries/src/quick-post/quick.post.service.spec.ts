@@ -4,6 +4,7 @@ import {
   QuickPostService,
   validationMessage,
 } from './quick.post.service';
+import { sanitizePostContent } from '@gitroom/helpers/utils/sanitize.post.content';
 
 const integrations = [
   {
@@ -132,6 +133,79 @@ describe('QuickPostService', () => {
         { id: 'tg-1', name: 'Channel' },
       ],
       failed: [{ id: 'pin-1', name: 'Boards', error: 'Board is required' }],
+    });
+  });
+
+  describe('formatted html', () => {
+    const publishHtml = async (html: string, extra: object = {}) => {
+      const { service, deps } = make();
+      await service.publish(
+        'org-1',
+        {
+          text: 'Plain fallback',
+          html,
+          media: [],
+          integrationIds: ['vk-1'],
+          schedule: { type: 'now' },
+          ...extra,
+        },
+        'WEB'
+      );
+      return deps.postsService.mapTypeToPost.mock.calls[0][0].posts[0]
+        .value[0].content as string;
+    };
+
+    it('uses the editor html instead of the plain text', async () => {
+      const html =
+        '<p><strong>Bold</strong> and <em>italic</em> <a href="https://vezdepost.ru" target="_blank" rel="noopener noreferrer nofollow">link</a></p><ul><li><p>one</p></li></ul><ol><li><p>two</p></li></ol>';
+      // Same result as a desktop post through CreatePostDto: formatting kept,
+      // the link's target/rel dropped by the shared sanitizer.
+      expect(await publishHtml(html)).toBe(sanitizePostContent(html));
+      expect(await publishHtml(html)).toBe(
+        '<p><strong>Bold</strong> and <em>italic</em> <a href="https://vezdepost.ru">link</a></p><ul><li><p>one</p></li></ul><ol><li><p>two</p></li></ol>'
+      );
+    });
+
+    it('sanitizes it with the desktop allowlist', async () => {
+      const content = await publishHtml(
+        '<p onclick="steal()">Hi<script>alert(1)</script> <a href="javascript:alert(1)">x</a></p><iframe src="https://evil.test"></iframe>'
+      );
+      expect(content).toBe('<p>Hi <a>x</a></p>');
+    });
+
+    it('refuses html with no visible text and no media', async () => {
+      const { service } = make();
+      await expect(
+        service.publish(
+          'org-1',
+          {
+            text: '',
+            html: '<p></p><p><script>x</script></p>',
+            media: [],
+            integrationIds: ['vk-1'],
+            schedule: { type: 'now' },
+          },
+          'WEB'
+        )
+      ).rejects.toThrow(new QuickPostError('Пустой пост'));
+    });
+
+    it('keeps the plain-text conversion when html is absent', async () => {
+      const { service, deps } = make();
+      await service.publish(
+        'org-1',
+        {
+          text: 'a <b>not bold</b>\n\nb & c',
+          media: [],
+          integrationIds: ['vk-1'],
+          schedule: { type: 'now' },
+        },
+        'WEB'
+      );
+      expect(
+        deps.postsService.mapTypeToPost.mock.calls[0][0].posts[0].value[0]
+          .content
+      ).toBe('<p>a &lt;b&gt;not bold&lt;/b&gt;</p><p>b &amp; c</p>');
     });
   });
 

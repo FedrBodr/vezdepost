@@ -6,6 +6,10 @@ import {
 import type { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import type { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import type { CapabilityDiagnostic } from '@gitroom/helpers/utils/platform.capability.types';
+import {
+  postContentPlainText,
+  sanitizePostContent,
+} from '@gitroom/helpers/utils/sanitize.post.content';
 
 /** A problem the user can fix; its message is shown as is. */
 export class QuickPostError extends Error {
@@ -24,6 +28,8 @@ export type QuickPostMedia = { id: string; path: string };
 
 export type QuickPostInput = {
   text: string;
+  /** Editor HTML from the phone; optional, sanitized, wins over `text`. */
+  html?: string;
   media: QuickPostMedia[];
   integrationIds: string[];
   schedule: QuickPostSchedule;
@@ -55,6 +61,16 @@ export type QuickPostDeps = {
 // Verbatim from telegram.assistant.draft.ts: only these three characters.
 const escapeHtml = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/**
+ * The post body as editor HTML. Formatted input goes through the same
+ * sanitizer as the desktop editor's posts (CreatePostDto); callers without
+ * it (the chat assistant, older clients) keep the plain-text conversion.
+ */
+export const quickPostContent = (input: Pick<QuickPostInput, 'text' | 'html'>) =>
+  input.html !== undefined
+    ? sanitizePostContent(input.html)
+    : plainTextToHtml(input.text);
 
 /** Plain text to the editor's HTML: one paragraph per non-empty line. */
 export const plainTextToHtml = (text: string) =>
@@ -194,7 +210,10 @@ export class QuickPostService {
     if (!ids.length) {
       throw new QuickPostError('Выберите хотя бы один канал');
     }
-    if (!input.text.trim() && !input.media.length) {
+    const content = quickPostContent(input);
+    const visibleText =
+      input.html !== undefined ? postContentPlainText(content) : input.text;
+    if (!visibleText.trim() && !input.media.length) {
       throw new QuickPostError('Пустой пост');
     }
     if (
@@ -214,7 +233,6 @@ export class QuickPostService {
     }
 
     const when = await this.resolveSchedule(organizationId, input.schedule);
-    const content = plainTextToHtml(input.text);
     const image = input.media.map(({ id, path }) => ({ id, path }));
 
     const result: QuickPostResult = { published: [], failed: [] };

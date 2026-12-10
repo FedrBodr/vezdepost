@@ -52,4 +52,18 @@ describe('QuickPostDto', () => {
       })
     ).toEqual([]);
   });
+
+  it('accepts an optional html body and rejects a non-string one', async () => {
+    expect(await check({ ...valid, html: '<p><strong>Hi</strong></p>' })).toEqual(
+      []
+    );
+    const errors = await check({ ...valid, html: 42 });
+    expect(errors.map((e) => e.property)).toEqual(['html']);
+  });
+
+  it('still requires text when html is sent', async () => {
+    const { text, ...withoutText } = valid;
+    const errors = await check({ ...withoutText, html: '<p>Hi</p>' });
+    expect(errors.map((e) => e.property)).toEqual(['text']);
+  });
 });

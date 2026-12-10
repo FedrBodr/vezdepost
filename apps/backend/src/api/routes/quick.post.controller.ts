@@ -28,6 +28,7 @@ export class QuickPostController {
         org.id,
         {
           text: body.text,
+          ...(body.html !== undefined ? { html: body.html } : {}),
           media: body.media,
           integrationIds: body.integrationIds,
           schedule:

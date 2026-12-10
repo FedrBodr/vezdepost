@@ -4,6 +4,7 @@ import {
   IsDateString,
   IsDefined,
   IsIn,
+  IsOptional,
   IsString,
   ValidateIf,
   ValidateNested,
@@ -35,6 +36,15 @@ export class QuickPostDto {
   @IsDefined()
   @IsString()
   text: string;
+
+  /**
+   * Formatted body from the phone editor (the desktop editor's HTML). When
+   * present it is used instead of `text`, after server-side sanitizing;
+   * `text` stays required and carries the same post as plain text.
+   */
+  @IsOptional()
+  @IsString()
+  html?: string;
 
   @IsDefined()
   @IsArray()
