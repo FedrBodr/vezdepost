@@ -26,6 +26,7 @@ import { pricing } from '@gitroom/nestjs-libraries/database/prisma/subscriptions
 import { ApiTags } from '@nestjs/swagger';
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
 import { UserDetailDto } from '@gitroom/nestjs-libraries/dtos/users/user.details.dto';
+import { DeleteAccountDto } from '@gitroom/nestjs-libraries/dtos/users/delete-account.dto';
 import { EmailNotificationsDto } from '@gitroom/nestjs-libraries/dtos/users/email-notifications.dto';
 import { HttpForbiddenException } from '@gitroom/nestjs-libraries/services/exception.filter';
 import { RealIP } from 'nestjs-real-ip';
@@ -240,7 +241,7 @@ export class UsersController {
   private getRequestUserId(req: Request): string | null {
     try {
       const auth = (req.headers.auth as string) || req.cookies?.auth;
-      const payload = AuthChecker.verifyJWT(auth) as { id?: string } | null;
+      const payload = AuthChecker.verifySessionJWT(auth);
       return payload?.id || null;
     } catch {
       return null;
@@ -375,6 +376,7 @@ export class UsersController {
   @Post('/delete-account')
   async deleteAccount(
     @GetUserFromRequest() user: User,
+    @Body() body: DeleteAccountDto,
     @Req() req: Request,
     @Res({ passthrough: true }) response: Response
   ) {
@@ -385,6 +387,13 @@ export class UsersController {
         400
       );
     }
+
+    // a cross-site form post can spoof any body field, a json body cannot
+    if (!req.headers['content-type']?.includes('application/json')) {
+      throw new HttpException('Invalid request', 400);
+    }
+
+    await this._userService.confirmAccountDeletion(user.id, body);
 
     // Cancel billing before scrubbing the account — once the account is
     // deleted there is no way to retry a failed cancellation
@@ -418,7 +427,7 @@ export class UsersController {
         ? {
             secure: true,
             httpOnly: true,
-            sameSite: 'none',
+            sameSite: 'lax',
           }
         : {}),
       maxAge: -1,

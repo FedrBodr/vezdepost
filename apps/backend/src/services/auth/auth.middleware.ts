@@ -1,4 +1,4 @@
-import { Injectable, NestMiddleware } from '@nestjs/common';
+import { HttpException, Injectable, NestMiddleware } from '@nestjs/common';
 import { Request, Response, NextFunction } from 'express';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { User } from '@prisma/client';
@@ -16,13 +16,56 @@ export const removeAuth = (res: Response) => {
       ? {
           secure: true,
           httpOnly: true,
-          sameSite: 'none',
+          sameSite: 'lax',
         }
       : {}),
     expires: new Date(0),
     maxAge: -1,
   });
   res.header('logout', 'true');
+};
+
+const SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS'];
+
+const originOf = (url?: string) => {
+  try {
+    return url ? new URL(url).origin : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * A state-changing request that rides on the `auth` cookie must come from our
+ * own pages. Header-authenticated calls (no cookie involved) are not affected.
+ */
+export const isCrossSiteCookieRequest = (req: Request) => {
+  if (SAFE_METHODS.includes(req.method.toUpperCase())) {
+    return false;
+  }
+
+  if (req.headers.auth || !req.cookies?.auth) {
+    return false;
+  }
+
+  if (req.headers['sec-fetch-site'] === 'cross-site') {
+    return true;
+  }
+
+  const source = req.headers.origin || req.headers.referer;
+  if (!source) {
+    return false;
+  }
+
+  const allowed = [
+    process.env.FRONTEND_URL,
+    process.env.MAIN_URL,
+    process.env.NEXT_PUBLIC_BACKEND_URL,
+  ]
+    .map((url) => originOf(url))
+    .filter(Boolean);
+
+  return !allowed.includes(originOf(source as string));
 };
 
 @Injectable()
@@ -36,11 +79,16 @@ export class AuthMiddleware implements NestMiddleware {
     if (!auth) {
       throw new HttpForbiddenException();
     }
+    // a plain 403: HttpForbiddenException would also clear the session cookie
+    if (isCrossSiteCookieRequest(req)) {
+      throw new HttpException('Cross-site request rejected', 403);
+    }
     try {
-      // Verify the JWT signature only. Never trust authorization-relevant
-      // claims (id, isSuperAdmin, activated) from the token body — always
-      // re-resolve the user from the database using the id.
-      const payload = AuthService.verifyJWT(auth) as User | null;
+      // Only session tokens are accepted (unsubscribe, reset and other
+      // purpose tokens are signed with other keys). Never trust
+      // authorization-relevant claims (isSuperAdmin, activated) from the
+      // token body — always re-resolve the user from the database by id.
+      const payload = AuthService.verifySessionJWT(auth as string);
       const orgHeader = req.cookies.showorg || req.headers.showorg;
 
       if (!payload?.id) {

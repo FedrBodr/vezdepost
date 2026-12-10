@@ -13,6 +13,9 @@ import { NewsletterService } from '@gitroom/nestjs-libraries/newsletter/newslett
 import { FirstTouch } from '@gitroom/helpers/utils/first.touch';
 import { OnboardingStarter } from '@gitroom/nestjs-libraries/temporal/onboarding.starter';
 
+const ACTIVATION_PURPOSE = 'activate';
+const PASSWORD_RESET_PURPOSE = 'password_reset';
+
 const activationEmailHtml = (jwt: string) =>
   `Чтобы активировать аккаунт, перейдите по <a href="${process.env.FRONTEND_URL}/auth/activate/${jwt}">ссылке</a>.`;
 
@@ -88,7 +91,7 @@ export class AuthService {
           await this._emailService.sendEmailSync(
             body.email,
             'Подтвердите адрес почты',
-            activationEmailHtml(obj.jwt)
+            activationEmailHtml(this.activationToken(create.users[0].user))
           );
         }
         return obj;
@@ -240,10 +243,11 @@ export class AuthService {
       return false;
     }
 
-    const resetValues = AuthChecker.signJWT({
-      id: user.id,
-      expires: dayjs().add(20, 'minutes').format('YYYY-MM-DD HH:mm:ss'),
-    });
+    const resetValues = AuthChecker.signPurposeJWT(
+      PASSWORD_RESET_PURPOSE,
+      { id: user.id },
+      '20m'
+    );
 
     await this._emailService.sendEmailSync(
       user.email,
@@ -253,21 +257,49 @@ export class AuthService {
   }
 
   forgotReturn(body: ForgotReturnPasswordDto) {
-    const user = AuthChecker.verifyJWT(body.token) as {
-      id: string;
-      expires: string;
-    };
-    if (dayjs(user.expires).isBefore(dayjs())) {
+    let user: { id?: string };
+    try {
+      user = AuthChecker.verifyPurposeJWT<{ id: string }>(
+        PASSWORD_RESET_PURPOSE,
+        body.token
+      );
+    } catch {
+      return false;
+    }
+    if (typeof user.id !== 'string') {
       return false;
     }
 
     return this._userService.updatePassword(user.id, body.password);
   }
 
+  // Activation links sent before the purpose-bound tokens were legacy session
+  // tokens; they still activate a not-yet-activated account (the database
+  // check below), but no longer work as a session on their own.
+  private readActivationToken(code: string) {
+    try {
+      return AuthChecker.verifyPurposeJWT<{ id: string; email: string }>(
+        ACTIVATION_PURPOSE,
+        code
+      );
+    } catch {
+      const legacy = AuthChecker.verifyJWT(code) as {
+        id: string;
+        activated?: boolean;
+        email: string;
+        providerName?: string;
+      };
+      // only the shape of a legacy activation link (a full user row)
+      return legacy?.providerName && legacy.activated === false
+        ? legacy
+        : { id: '', email: '' };
+    }
+  }
+
   async activate(code: string, tracking: string) {
-    const user = AuthChecker.verifyJWT(code) as {
+    const user = this.readActivationToken(code) as {
       id: string;
-      activated: boolean;
+      activated?: boolean;
       email: string;
     };
     if (user.id && !user.activated) {
@@ -296,12 +328,10 @@ export class AuthService {
       throw new Error('Account is already activated');
     }
 
-    const jwt = await this.jwt(user);
-
     await this._emailService.sendEmailSync(
       user.email,
       'Подтвердите адрес почты',
-      activationEmailHtml(jwt)
+      activationEmailHtml(this.activationToken(user))
     );
 
     return true;
@@ -346,10 +376,18 @@ export class AuthService {
     return { token };
   }
 
+  private activationToken(user: Pick<User, 'id' | 'email'>) {
+    return AuthChecker.signPurposeJWT(
+      ACTIVATION_PURPOSE,
+      { id: user.id, email: user.email },
+      '7d'
+    );
+  }
+
   private async jwt(user: User) {
     if (user.password) {
       delete user.password;
     }
-    return AuthChecker.signJWT(user);
+    return AuthChecker.signSessionJWT(user);
   }
 }
