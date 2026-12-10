@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   canCompress,
+  outputType,
   shouldCompress,
   sizeProblem,
   targetSize,
@@ -33,6 +34,22 @@ describe('canCompress', () => {
     expect(canCompress({ type: 'image/jpeg', size: 700 * 1024 })).toBe(true);
     expect(canCompress({ type: 'image/gif', size: 100 })).toBe(false);
     expect(canCompress({ type: 'video/mp4', size: 100 })).toBe(false);
+  });
+});
+
+describe('outputType', () => {
+  // RGBA pixels as canvas getImageData returns them.
+  const opaque = new Uint8ClampedArray([10, 20, 30, 255, 40, 50, 60, 255]);
+  const transparent = new Uint8ClampedArray([10, 20, 30, 255, 0, 0, 0, 0]);
+
+  it('keeps a PNG with transparency a PNG when it is scaled down', () => {
+    expect(outputType('image/png', transparent)).toBe('image/png');
+    expect(outputType('image/webp', transparent)).toBe('image/png');
+  });
+
+  it('turns opaque images and JPEGs into JPEG', () => {
+    expect(outputType('image/png', opaque)).toBe('image/jpeg');
+    expect(outputType('image/jpeg', transparent)).toBe('image/jpeg');
   });
 });
 
