@@ -69,3 +69,14 @@ describe('localDateTimeToIso', () => {
     );
   });
 });
+
+describe('toQuickPostBody html', () => {
+  it('sends the editor html only when there is some', () => {
+    expect(toQuickPostBody({ ...valid(), html: '<p><b>Привет</b></p>' })).toMatchObject({
+      text: 'Привет',
+      html: '<p><b>Привет</b></p>',
+    });
+    expect('html' in toQuickPostBody({ ...valid(), html: '' })).toBe(false);
+    expect('html' in toQuickPostBody(valid())).toBe(false);
+  });
+});

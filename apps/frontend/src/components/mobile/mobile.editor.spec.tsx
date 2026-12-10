@@ -1,0 +1,301 @@
+// @vitest-environment jsdom
+import React from 'react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Editor } from '@tiptap/core';
+import Document from '@tiptap/extension-document';
+import Text from '@tiptap/extension-text';
+import Paragraph from '@tiptap/extension-paragraph';
+import HardBreak from '@tiptap/extension-hard-break';
+import { History } from '@tiptap/extension-history';
+import { resolvePlatformCapabilityV2 } from '@gitroom/helpers/utils/platform.capability.resolver';
+import {
+  PlainTextPasteExtension,
+  plainTextToParagraphs,
+} from '@gitroom/frontend/components/new-launch/plain-text-paste.extension';
+import { createCanonicalEditorExtensions } from '@gitroom/frontend/components/new-launch/platform.editor.extensions';
+
+vi.stubGlobal('React', React);
+vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
+  useT: () => (_key: string, fallback: string) => fallback,
+}));
+
+import {
+  createMobileEditorExtensions,
+  editorValue,
+  MobileEditor,
+  textToEditorHtml,
+} from './mobile.editor';
+
+afterEach(cleanup);
+
+// The desktop editor's composition (new-launch/editor.tsx) for a Telegram
+// channel, where every button of the phone panel is native.
+const desktopEditor = (content = '') => {
+  const capability = resolvePlatformCapabilityV2({
+    identifier: 'telegram',
+    settings: {},
+    media: [],
+  })
+    .fields[0];
+  return new Editor({
+    extensions: [
+      Document,
+      Paragraph,
+      Text,
+      HardBreak,
+      PlainTextPasteExtension.configure({ applyPasteRules: true }),
+      ...createCanonicalEditorExtensions(capability),
+      History.configure({ depth: 100, newGroupDelay: 100 }),
+    ],
+    content,
+  });
+};
+const mobileEditor = (content = '') =>
+  new Editor({ extensions: createMobileEditorExtensions(), content });
+
+// One "input" a person makes with the five buttons, run on any editor.
+const typeFormattedPost = (editor: Editor) => {
+  editor.commands.insertContent('Bold italic link');
+  editor.commands.setTextSelection({ from: 1, to: 5 });
+  editor.commands.toggleBold();
+  editor.commands.setTextSelection({ from: 6, to: 12 });
+  editor.commands.toggleItalic();
+  editor.commands.setTextSelection({ from: 13, to: 17 });
+  editor.commands.setLink({ href: 'https://vezdepost.ru' });
+  editor.commands.setTextSelection(editor.state.doc.content.size);
+  editor.commands.splitBlock();
+  editor.commands.insertContent('one');
+  editor.commands.splitSelectedLines();
+  editor.commands.toggleBulletList();
+  editor.commands.splitListItem('listItem');
+  editor.commands.insertContent('two');
+  editor.commands.splitListItem('listItem');
+  editor.commands.liftListItem('listItem');
+  editor.commands.insertContent('three');
+  editor.commands.splitSelectedLines();
+  editor.commands.toggleOrderedList();
+  return editor.getHTML();
+};
+
+describe('mobile editor text model', () => {
+  it('produces the same HTML as the desktop editor for the same input', () => {
+    const desktop = typeFormattedPost(desktopEditor());
+    const phone = typeFormattedPost(mobileEditor());
+    expect(phone).toBe(desktop);
+    expect(phone).toBe(
+      '<p><strong>Bold</strong> <em>italic</em> <a target="_blank" rel="noopener noreferrer nofollow" href="https://vezdepost.ru">link</a></p>' +
+        '<ul><li><p>one</p></li><li><p>two</p></li></ul>' +
+        '<ol><li><p>three</p></li></ol>'
+    );
+  });
+
+  it('opens a phone post in the desktop editor without loss', () => {
+    const phone = typeFormattedPost(mobileEditor());
+    expect(desktopEditor(phone).getHTML()).toBe(phone);
+  });
+
+  it('has no underline, strike or heading on the phone', () => {
+    const editor = mobileEditor('<p>text</p>');
+    editor.commands.selectAll();
+    expect(editor.commands.toggleUnderline()).toBe(false);
+    expect(editor.commands.toggleStrike()).toBe(false);
+    expect(editor.commands.toggleHeading({ level: 2 })).toBe(false);
+    expect(editor.getHTML()).toBe('<p>text</p>');
+  });
+
+  it('turns shared plain text into paragraphs like a desktop paste', () => {
+    const shared = 'a <b>x</b>\nnext line\n\nb & c';
+    const desktop = desktopEditor('');
+    desktop.commands.insertContent(plainTextToParagraphs(shared));
+    expect(textToEditorHtml(shared)).toBe(desktop.getHTML());
+    expect(textToEditorHtml(shared)).toBe(
+      '<p>a &lt;b&gt;x&lt;/b&gt;<br>next line</p><p>b &amp; c</p>'
+    );
+    expect(textToEditorHtml('  \n ')).toBe('');
+  });
+
+  it('reports an empty editor as empty html and its text with line breaks', () => {
+    expect(editorValue(mobileEditor())).toEqual({ html: '', text: '' });
+    expect(
+      editorValue(mobileEditor('<p>one</p><ul><li><p>two</p></li></ul>'))
+    ).toEqual({
+      html: '<p>one</p><ul><li><p>two</p></li></ul>',
+      text: 'one\ntwo',
+    });
+  });
+});
+
+describe('MobileEditor panel', () => {
+  const setup = async (html = '<p>Привет мир</p>') => {
+    const onChange = vi.fn();
+    render(<MobileEditor html={html} onChange={onChange} />);
+    const dom = await waitFor(() => {
+      const found = document.querySelector('.ProseMirror') as any;
+      expect(found?.editor).toBeTruthy();
+      return found;
+    });
+    return { editor: dom.editor as Editor, onChange };
+  };
+  const lastHtml = (onChange: ReturnType<typeof vi.fn>) =>
+    onChange.mock.calls[onChange.mock.calls.length - 1][0].html;
+
+  it('asks for the address in a url field', async () => {
+    const { editor } = await setup();
+    act(() => {
+      editor.commands.setTextSelection({ from: 8, to: 11 });
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Ссылка' }));
+    const input = screen.getByLabelText('Адрес ссылки') as HTMLInputElement;
+    expect(input.type).toBe('url');
+    expect(input.inputMode).toBe('url');
+    expect(input.form?.noValidate).toBe(true);
+  });
+
+  it('shows five buttons of at least 44px', async () => {
+    await setup();
+    const toolbar = screen.getByRole('toolbar', { name: 'Оформление текста' });
+    const buttons = toolbar.querySelectorAll('button');
+    expect([...buttons].map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Жирный',
+      'Курсив',
+      'Ссылка',
+      'Список',
+      'Нумерованный список',
+    ]);
+    buttons.forEach((b) => {
+      expect(b.className).toContain('min-w-[44px]');
+      expect(b.className).toContain('h-[44px]');
+    });
+  });
+
+  it('makes the selection bold and italic', async () => {
+    const { editor, onChange } = await setup();
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 7 });
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Жирный' }));
+    expect(lastHtml(onChange)).toBe('<p><strong>Привет</strong> мир</p>');
+    expect(
+      screen.getByRole('button', { name: 'Жирный' }).getAttribute('aria-pressed')
+    ).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Курсив' }));
+    expect(lastHtml(onChange)).toBe(
+      '<p><strong><em>Привет</em></strong> мир</p>'
+    );
+  });
+
+  it('links the selection through the link sheet and removes it again', async () => {
+    const { editor, onChange } = await setup();
+    act(() => {
+      editor.commands.setTextSelection({ from: 8, to: 11 });
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Ссылка' }));
+    fireEvent.change(screen.getByLabelText('Адрес ссылки'), {
+      target: { value: 'https://vezdepost.ru' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Готово' }));
+    expect(lastHtml(onChange)).toBe(
+      '<p>Привет <a target="_blank" rel="noopener noreferrer nofollow" href="https://vezdepost.ru">мир</a></p>'
+    );
+
+    act(() => {
+      editor.commands.setTextSelection(9);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Ссылка' }));
+    expect(
+      (screen.getByLabelText('Адрес ссылки') as HTMLInputElement).value
+    ).toBe('https://vezdepost.ru');
+    fireEvent.click(screen.getByRole('button', { name: 'Убрать ссылку' }));
+    expect(lastHtml(onChange)).toBe('<p>Привет мир</p>');
+  });
+
+  it('inserts a linked address when nothing is selected', async () => {
+    const { editor, onChange } = await setup('<p>Сайт: </p>');
+    act(() => {
+      editor.commands.setTextSelection(7);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Ссылка' }));
+    fireEvent.change(screen.getByLabelText('Адрес ссылки'), {
+      target: { value: 'https://vezdepost.ru' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Готово' }));
+    expect(lastHtml(onChange)).toContain(
+      'href="https://vezdepost.ru">https://vezdepost.ru</a>'
+    );
+  });
+
+  it('rejects addresses the desktop editor rejects and keeps the sheet open', async () => {
+    const { editor, onChange } = await setup();
+    for (const [selection, bad] of [
+      [{ from: 8, to: 11 }, 'javascript:alert(1)'],
+      [7, 'mailto:a@b.ru'],
+    ] as const) {
+      act(() => {
+        editor.commands.setTextSelection(selection);
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Ссылка' }));
+      fireEvent.change(screen.getByLabelText('Адрес ссылки'), {
+        target: { value: bad },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Готово' }));
+      expect(screen.getByRole('alert')).toBeTruthy();
+      expect(editor.getHTML()).toBe('<p>Привет мир</p>');
+      fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+    }
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('accepts a bare domain and links it over https', async () => {
+    const { editor, onChange } = await setup();
+    act(() => {
+      editor.commands.setTextSelection({ from: 8, to: 11 });
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Ссылка' }));
+    fireEvent.change(screen.getByLabelText('Адрес ссылки'), {
+      target: { value: 'vezdepost.ru' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Готово' }));
+    expect(lastHtml(onChange)).toContain('href="https://vezdepost.ru">мир</a>');
+    expect(
+      (document.querySelector('form input') as HTMLInputElement | null)
+    ).toBeNull();
+  });
+
+  it('turns lines into bulleted and numbered lists', async () => {
+    const { editor, onChange } = await setup('<p>один</p><p>два</p>');
+    act(() => {
+      editor.commands.selectAll();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Список' }));
+    expect(lastHtml(onChange)).toBe(
+      '<ul><li><p>один</p></li><li><p>два</p></li></ul>'
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Нумерованный список' }));
+    expect(lastHtml(onChange)).toBe(
+      '<ol><li><p>один</p></li><li><p>два</p></li></ol>'
+    );
+  });
+
+  it('replaces its content when the screen resets the draft', async () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <MobileEditor html="<p>Пост</p>" onChange={onChange} />
+    );
+    const dom = await waitFor(() => {
+      const found = document.querySelector('.ProseMirror') as any;
+      expect(found?.editor).toBeTruthy();
+      return found;
+    });
+    rerender(<MobileEditor html="" onChange={onChange} />);
+    expect((dom.editor as Editor).isEmpty).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
