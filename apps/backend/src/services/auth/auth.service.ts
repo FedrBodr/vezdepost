@@ -3,7 +3,10 @@ import { Provider, User } from '@prisma/client';
 import { CreateOrgUserDto } from '@gitroom/nestjs-libraries/dtos/auth/create.org.user.dto';
 import { LoginUserDto } from '@gitroom/nestjs-libraries/dtos/auth/login.user.dto';
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
-import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
+import {
+  OrganizationService,
+  TEAM_INVITE_PURPOSE,
+} from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
 import { AuthService as AuthChecker } from '@gitroom/helpers/auth/auth.service';
 import { AuthProviderManager } from '@gitroom/backend/services/auth/providers/providers.manager';
 import dayjs from 'dayjs';
@@ -128,18 +131,38 @@ export class AuthService {
     return { addedOrg, jwt: await this.jwt(user) };
   }
 
+  // Invite links sent before the purpose-bound tokens were signed with
+  // JWT_SECRET itself; they keep working until their 2-day timeLimit passes.
+  private readInviteToken(cookie: string) {
+    try {
+      return AuthChecker.verifyPurposeJWT<Record<string, unknown>>(
+        TEAM_INVITE_PURPOSE,
+        cookie
+      );
+    } catch {
+      return AuthChecker.verifyJWT(cookie) as Record<string, unknown>;
+    }
+  }
+
   public getOrgFromCookie(cookie?: string) {
     if (!cookie) {
       return false;
     }
 
     try {
-      const getOrg: any = AuthChecker.verifyJWT(cookie);
-      if (dayjs(getOrg.timeLimit).isBefore(dayjs())) {
+      const { email, role, orgId, id, timeLimit } =
+        this.readInviteToken(cookie);
+      if (
+        typeof orgId !== 'string' ||
+        typeof id !== 'string' ||
+        (role !== 'USER' && role !== 'ADMIN') ||
+        typeof timeLimit !== 'string' ||
+        !dayjs(timeLimit).isAfter(dayjs())
+      ) {
         return false;
       }
 
-      return getOrg as {
+      return { email, role, orgId, id } as {
         email: string;
         role: 'USER' | 'ADMIN';
         orgId: string;

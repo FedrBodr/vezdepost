@@ -32,6 +32,10 @@ import { OnboardingService } from '@gitroom/nestjs-libraries/database/prisma/onb
 
 const pump = promisify(pipeline);
 
+// Subscription changes are accepted only from tokens signed with their own key,
+// never from a JWT signed with JWT_SECRET itself or minted for another purpose.
+export const MODIFY_SUBSCRIPTION_PURPOSE = 'modify_subscription';
+
 @ApiTags('Public')
 @Controller('/public')
 export class PublicController {
@@ -145,10 +149,10 @@ export class PublicController {
   @Post('/modify-subscription')
   async modifySubscription(@Body('params') params: string) {
     try {
-      const load = AuthService.verifyJWT(params) as {
+      const load = AuthService.verifyPurposeJWT<{
         orgId: string;
         billing: 'FREE' | 'STANDARD' | 'TEAM' | 'PRO' | 'ULTIMATE';
-      };
+      }>(MODIFY_SUBSCRIPTION_PURPOSE, params);
 
       if (!load || !load.orgId || !load.billing || !pricing[load.billing]) {
         return { success: false };

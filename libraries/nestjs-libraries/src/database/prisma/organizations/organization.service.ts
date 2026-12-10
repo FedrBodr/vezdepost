@@ -12,6 +12,10 @@ import { Organization, ShortLinkPreference, User } from '@prisma/client';
 import { AutopostService } from '@gitroom/nestjs-libraries/database/prisma/autopost/autopost.service';
 import { FirstTouch } from '@gitroom/helpers/utils/first.touch';
 
+// Team invite links are signed with their own key, so they are accepted only
+// as team invites and never by another token check.
+export const TEAM_INVITE_PURPOSE = 'team_invite';
+
 @Injectable()
 export class OrganizationService {
   constructor(
@@ -108,7 +112,13 @@ export class OrganizationService {
     const id = makeId(5);
     const url =
       process.env.FRONTEND_URL +
-      `/?org=${AuthService.signJWT({ ...body, orgId: org.id, timeLimit, id })}`;
+      `/?org=${AuthService.signPurposeJWT(TEAM_INVITE_PURPOSE, {
+        email: body.email,
+        role: body.role,
+        orgId: org.id,
+        timeLimit,
+        id,
+      })}`;
     if (body.sendEmail) {
       const inviter = user.name
         ? `${user.name} (${user.email})`
