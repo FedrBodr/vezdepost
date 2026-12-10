@@ -258,4 +258,30 @@ describe('MobilePostScreen', () => {
       screen.getByRole('button', { name: 'Мой VK' }).getAttribute('aria-pressed')
     ).toBe('false');
   });
+
+  it('selects the only channel so the channel hint never shows', () => {
+    list.data = [
+      channel({}),
+      channel({ id: 'off-1', name: 'Выключен', disabled: true }),
+    ];
+    render(<MobilePostScreen />);
+    expect(
+      screen.getByRole('button', { name: 'Мой VK' }).getAttribute('aria-pressed')
+    ).toBe('true');
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'Привет' },
+    });
+    expect(screen.queryByText('Выберите хотя бы один канал')).toBeNull();
+    expect(
+      (screen.getByRole('button', { name: 'Опубликовать' }) as HTMLButtonElement)
+        .disabled
+    ).toBe(false);
+  });
+
+  it('does not preselect anything when there are several channels', () => {
+    render(<MobilePostScreen />);
+    expect(
+      screen.getByRole('button', { name: 'Мой VK' }).getAttribute('aria-pressed')
+    ).toBe('false');
+  });
 });

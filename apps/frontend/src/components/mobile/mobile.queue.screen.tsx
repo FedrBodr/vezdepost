@@ -30,12 +30,15 @@ const excerpt = (html: string) => {
 };
 
 /**
- * One row per post group: a desktop post spans several channels under one
- * group, and DELETE /posts/:group removes all of them, so the row must show
- * every channel it would affect.
+ * One row per post: a desktop post spans several channels under one group,
+ * and a quick post (/posts/quick) creates one group per channel with the same
+ * text and the same date. Rows merge both, so the row lists every channel and
+ * every group a delete would affect. Merging happens only here, on display:
+ * the quick post service (shared with the chat assistant) stays as it is.
  */
 type QueueGroup = {
   group: string;
+  groups: string[];
   firstId: string;
   content: string;
   publishDate: string;
@@ -44,28 +47,46 @@ type QueueGroup = {
   channels: QueueItem['integration'][];
 };
 
+const sameMoment = (post: HistoryItem) =>
+  `${new Date(post.publishDate).getTime()}|${post.content}`;
+
 export const groupQueue = (posts: HistoryItem[]): QueueGroup[] => {
-  const groups = new Map<string, QueueGroup>();
+  const byGroup = new Map<string, QueueGroup>();
+  const byMoment = new Map<string, QueueGroup>();
+  const rows: QueueGroup[] = [];
   for (const post of posts) {
     const state = post.state || 'QUEUE';
-    const existing = groups.get(post.group);
+    const moment = sameMoment(post);
+    const existing = byGroup.get(post.group) || byMoment.get(moment);
     if (existing) {
-      existing.channels.push(post.integration);
+      // the same text sent twice to one channel at one moment is still one
+      // channel on the row; its group is kept so a delete removes both
+      if (!existing.channels.some((c) => c.id === post.integration.id)) {
+        existing.channels.push(post.integration);
+      }
       existing.states.push(state);
       existing.releaseURL = existing.releaseURL || post.releaseURL || '';
-    } else {
-      groups.set(post.group, {
-        group: post.group,
-        firstId: post.id,
-        content: post.content,
-        publishDate: post.publishDate,
-        releaseURL: post.releaseURL || '',
-        states: [state],
-        channels: [post.integration],
-      });
+      if (!existing.groups.includes(post.group)) {
+        existing.groups.push(post.group);
+      }
+      byGroup.set(post.group, existing);
+      continue;
     }
+    const row: QueueGroup = {
+      group: post.group,
+      groups: [post.group],
+      firstId: post.id,
+      content: post.content,
+      publishDate: post.publishDate,
+      releaseURL: post.releaseURL || '',
+      states: [state],
+      channels: [post.integration],
+    };
+    byGroup.set(post.group, row);
+    byMoment.set(moment, row);
+    rows.push(row);
   }
-  return [...groups.values()];
+  return rows;
 };
 
 type FeedStatus = 'scheduled' | 'publishing' | 'error' | 'published';
@@ -179,8 +200,8 @@ export const MobileQueueScreen: FC = () => {
   // A slot can pass between the two fetches; the past list wins then.
   const past = useMemo(() => groupQueue(history.posts), [history.posts]);
   const upcomingOnly = useMemo(() => {
-    const seen = new Set(past.map((group) => group.group));
-    return upcoming.filter((group) => !seen.has(group.group));
+    const seen = new Set(past.flatMap((group) => group.groups));
+    return upcoming.filter((group) => !group.groups.some((id) => seen.has(id)));
   }, [upcoming, past]);
 
   const remove = useCallback(
@@ -196,7 +217,9 @@ export const MobileQueueScreen: FC = () => {
       if (!yes) {
         return;
       }
-      await fetch(`/posts/${group.group}`, { method: 'DELETE' });
+      await Promise.all(
+        group.groups.map((id) => fetch(`/posts/${id}`, { method: 'DELETE' }))
+      );
       mutate();
       history.mutate();
     },

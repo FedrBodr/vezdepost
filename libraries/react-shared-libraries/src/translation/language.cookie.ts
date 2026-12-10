@@ -26,3 +26,21 @@ export const persistLanguageCookie = (language: string): void => {
     window.location.protocol === 'https:'
   );
 };
+
+export const readLanguageCookie = (cookies: string): string | undefined => {
+  const prefix = `${cookieName}=`;
+  const entry = cookies
+    .split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(prefix));
+
+  return entry ? decodeURIComponent(entry.slice(prefix.length)) : undefined;
+};
+
+// The server sets <html lang>. When a page falls back to client rendering
+// (for example after an SSR error) the attribute is empty, so the language
+// cookie is the next source of truth instead of silently dropping to English.
+export const resolveInitialLanguage = (
+  documentLanguage: string | null | undefined,
+  cookies: string
+): string => normalizeLanguage(documentLanguage || readLanguageCookie(cookies));

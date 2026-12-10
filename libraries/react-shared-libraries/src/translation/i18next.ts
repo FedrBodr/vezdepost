@@ -6,12 +6,12 @@ import {
   fallbackLng,
   languages,
   defaultNS,
-  normalizeLanguage,
 } from './i18n.config';
+import { resolveInitialLanguage } from './language.cookie';
 const runsOnServerSide = typeof window === 'undefined';
 const initialLanguage = runsOnServerSide
   ? undefined
-  : normalizeLanguage(document.documentElement.lang);
+  : resolveInitialLanguage(document.documentElement.lang, document.cookie);
 
 i18next
   .use(initReactI18next)

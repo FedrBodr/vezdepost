@@ -131,6 +131,69 @@ describe('MobileQueueScreen', () => {
     expect(fetchMock).toHaveBeenCalledWith('/posts/g1', { method: 'DELETE' });
   });
 
+  it('merges a quick post to several channels into one row and deletes every group', async () => {
+    const tg = {
+      ...item.integration,
+      id: 'tg-1',
+      name: 'Канал',
+      picture: '/tg.jpg',
+    };
+    queue.data = {
+      posts: [
+        item,
+        { ...item, id: 'p2', group: 'g2', integration: tg },
+        {
+          ...item,
+          id: 'p3',
+          group: 'g3',
+          content: '<p>Другой пост</p>',
+          integration: tg,
+        },
+      ],
+    };
+    confirm.mockResolvedValueOnce(true);
+    fetchMock.mockResolvedValue({ ok: true } as Response);
+    render(<MobileQueueScreen />);
+    expect(screen.getAllByRole('button', { name: 'Удалить' })).toHaveLength(2);
+    expect(screen.getByText('Мой VK, Канал')).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Удалить' })[0]);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(confirm.mock.calls[0][0]).toContain('Мой VK, Канал');
+    expect(fetchMock).toHaveBeenCalledWith('/posts/g1', { method: 'DELETE' });
+    expect(fetchMock).toHaveBeenCalledWith('/posts/g2', { method: 'DELETE' });
+    expect(fetchMock).not.toHaveBeenCalledWith('/posts/g3', {
+      method: 'DELETE',
+    });
+  });
+
+  it('names a channel once when the same post went to it twice', async () => {
+    queue.data = {
+      posts: [item, { ...item, id: 'p2', group: 'g2' }],
+    };
+    confirm.mockResolvedValueOnce(true);
+    fetchMock.mockResolvedValue({ ok: true } as Response);
+    render(<MobileQueueScreen />);
+    expect(screen.getByText('Мой VK')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  });
+
+  it('keeps same-text posts at different times apart', () => {
+    queue.data = {
+      posts: [
+        item,
+        {
+          ...item,
+          id: 'p2',
+          group: 'g2',
+          publishDate: '2026-10-21T08:30:00.000Z',
+        },
+      ],
+    };
+    render(<MobileQueueScreen />);
+    expect(screen.getAllByRole('button', { name: 'Удалить' })).toHaveLength(2);
+  });
+
   it('does nothing when deletion is declined', async () => {
     confirm.mockResolvedValueOnce(false);
     render(<MobileQueueScreen />);

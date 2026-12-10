@@ -305,7 +305,7 @@ export const Component: FC<{
               <div className="flex items-center">
                 <div
                   id={modal.title ? titleId : undefined}
-                  className="text-[24px] mobile:text-[20px] mobile:pe-[28px] font-[600] flex-1"
+                  className="text-[24px] mobile:text-[20px] mobile:pe-[40px] font-[600] flex-1"
                 >
                   {modal.title}
                 </div>
@@ -314,7 +314,7 @@ export const Component: FC<{
                   <div className="cursor-pointer">
                     <button
                       aria-label={modal.closeButtonAriaLabel || 'Close dialog'}
-                      className="outline-none absolute end-[20px] top-[20px] mobile:end-[12px] mobile:top-[12px] mantine-UnstyledButton-root mantine-ActionIcon-root hover:bg-tableBorder cursor-pointer mantine-Modal-close mantine-1dcetaa"
+                      className="outline-none absolute end-[20px] top-[20px] mobile:end-[4px] mobile:top-[4px] mobile:min-w-[44px] mobile:min-h-[44px] mobile:flex mobile:items-center mobile:justify-center mantine-UnstyledButton-root mantine-ActionIcon-root hover:bg-tableBorder cursor-pointer mantine-Modal-close mantine-1dcetaa"
                       type="button"
                       onClick={closeModalFunction}
                     >
@@ -468,7 +468,10 @@ export const DecisionModal: FC<{
       <div className="max-w-[600px]">{description}</div>
       <div className="flex gap-[12px] mt-[16px]">
         <Button
-          className={destructive ? '!bg-red-800' : undefined}
+          className={clsx(
+            'mobile:min-h-[44px] mobile:flex-1',
+            destructive && '!bg-red-800'
+          )}
           onClick={() => {
             resolution(true);
             closeCurrent();
@@ -478,6 +481,7 @@ export const DecisionModal: FC<{
         </Button>
         {!onlyApprove && (
           <Button
+            className="mobile:min-h-[44px] mobile:flex-1"
             onClick={() => {
               resolution(false);
               closeCurrent();
