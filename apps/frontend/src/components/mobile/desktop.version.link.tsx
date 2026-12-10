@@ -15,7 +15,7 @@ export const DesktopVersionLink: FC<{ className?: string }> = ({
     <a
       href="/launches"
       onClick={() => setCookie(DESKTOP_COOKIE, '1', 365)}
-      className={clsx('text-[13px] underline text-textItemBlur', className)}
+      className={clsx('py-[12px] text-[13px] underline text-textItemBlur', className)}
     >
       {t('mobile_full_version', 'Полная версия')}
     </a>

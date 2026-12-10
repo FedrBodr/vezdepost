@@ -6,12 +6,16 @@ const JPEG_QUALITY = 0.85;
 
 type FileLike = { type: string; size: number };
 
+/** Still images only: GIFs would lose their animation. */
+export const canCompress = (file: FileLike) =>
+  file.type.startsWith('image/') && file.type !== 'image/gif';
+
 export const shouldCompress = (
   file: FileLike,
   width?: number,
   height?: number
 ) => {
-  if (!file.type.startsWith('image/') || file.type === 'image/gif') {
+  if (!canCompress(file)) {
     return false;
   }
   if (file.size > COMPRESS_ABOVE_BYTES) {
@@ -83,9 +87,29 @@ const loadImage = (file: File) =>
     image.src = url;
   });
 
+/**
+ * Format of the scaled-down copy: JPEG unless the source can carry
+ * transparency and actually uses it, which a JPEG would paint black.
+ */
+export const outputType = (
+  sourceType: string,
+  rgba: Uint8ClampedArray
+): 'image/png' | 'image/jpeg' => {
+  if (sourceType === 'image/jpeg') {
+    return 'image/jpeg';
+  }
+  for (let alpha = 3; alpha < rgba.length; alpha += 4) {
+    if (rgba[alpha] < 255) {
+      return 'image/png';
+    }
+  }
+  return 'image/jpeg';
+};
+
 /** Browser only. Returns the original file when nothing needs doing or on any failure. */
 export const compressImage = async (file: File): Promise<File> => {
-  if (!shouldCompress(file)) {
+  // Decode every still image: a small file can still exceed MAX_SIDE.
+  if (!canCompress(file)) {
     return file;
   }
   try {
@@ -105,14 +129,19 @@ export const compressImage = async (file: File): Promise<File> => {
       return file;
     }
     context.drawImage(image, 0, 0, width, height);
+    const type = outputType(
+      file.type,
+      context.getImageData(0, 0, width, height).data
+    );
     const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, 'image/jpeg', JPEG_QUALITY)
+      canvas.toBlob(resolve, type, JPEG_QUALITY)
     );
     if (!blob || blob.size >= file.size) {
       return file;
     }
-    const name = file.name.replace(/\.[^.]+$/, '') + '.jpg';
-    return new File([blob], name, { type: 'image/jpeg' });
+    const extension = type === 'image/png' ? '.png' : '.jpg';
+    const name = file.name.replace(/\.[^.]+$/, '') + extension;
+    return new File([blob], name, { type });
   } catch {
     return file;
   }

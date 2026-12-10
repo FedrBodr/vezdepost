@@ -14,6 +14,9 @@ const rendered = vi.hoisted(() => ({ props: null as any }));
 vi.mock('@gitroom/helpers/utils/custom.fetch', () => ({
   useFetch: () => fetchMock,
 }));
+vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
+  useT: () => (_key: string, fallback: string) => fallback,
+}));
 vi.mock('@gitroom/frontend/components/layout/new-modal', () => ({
   useModals: () => ({ openModal }),
 }));
@@ -41,7 +44,8 @@ describe('useMobileAddProvider', () => {
     expect(options).toMatchObject({ fullScreen: true, removeLayout: true });
     // Render the children element to inspect the props it passes down.
     const { render } = await import('@testing-library/react');
-    render(options.children);
+    const close = vi.fn();
+    const view = render(options.children(close));
     expect(rendered.props).toMatchObject({
       compact: true,
       invite: false,
@@ -49,5 +53,8 @@ describe('useMobileAddProvider', () => {
     });
     expect(rendered.props.isMobile).toBeUndefined();
     expect(rendered.props.update).toBe(update);
+    // The full-screen layout has no built-in close button; a phone has no Esc.
+    view.getByRole('button', { name: 'Закрыть' }).click();
+    expect(close).toHaveBeenCalledTimes(1);
   });
 });

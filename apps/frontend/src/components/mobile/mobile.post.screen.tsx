@@ -296,7 +296,7 @@ export const MobilePostScreen: FC = () => {
       onClick={() => setSchedule(type)}
       aria-pressed={draft.schedule.type === type}
       className={clsx(
-        'flex-1 h-[40px] rounded-[10px] text-[14px] font-[600]',
+        'flex-1 h-[44px] rounded-[10px] text-[14px] font-[600]',
         draft.schedule.type === type
           ? 'bg-boxFocused text-textItemFocused'
           : 'bg-newBgColorInner text-textItemBlur'
@@ -339,7 +339,7 @@ export const MobilePostScreen: FC = () => {
               type="button"
               aria-label={t('mobile_remove_media', 'Убрать')}
               onClick={() => removeMedia(item.id)}
-              className="absolute -top-[6px] -end-[6px] w-[22px] h-[22px] rounded-full bg-newBgColor text-newTextColor text-[14px] leading-[22px] text-center"
+              className="absolute -top-[8px] -end-[8px] w-[32px] h-[32px] rounded-full bg-newBgColor text-newTextColor text-[18px] leading-[32px] text-center"
             >
               ×
             </button>
@@ -380,7 +380,8 @@ export const MobilePostScreen: FC = () => {
                   : t('mobile_channel_reconnect', 'Нужно переподключить')
               }
               className={clsx(
-                'flex items-center gap-[6px] shrink-0 h-[40px] ps-[6px] pe-[12px] rounded-full text-[14px] font-[600]',
+                // Capped so a long channel name leaves the next chips in view.
+                'flex items-center gap-[6px] shrink-0 max-w-[220px] h-[40px] ps-[6px] pe-[12px] rounded-full text-[14px] font-[600]',
                 selected
                   ? 'bg-boxFocused text-textItemFocused'
                   : 'bg-newBgColorInner text-textItemBlur',
@@ -390,9 +391,9 @@ export const MobilePostScreen: FC = () => {
               <img
                 src={channel.picture}
                 alt=""
-                className="w-[28px] h-[28px] rounded-full object-cover"
+                className="w-[28px] h-[28px] shrink-0 rounded-full object-cover"
               />
-              {channel.name}
+              <span className="truncate">{channel.name}</span>
             </button>
           );
         })}
