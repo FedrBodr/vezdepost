@@ -246,6 +246,35 @@ watchdog `.github/workflows/vezdepost-uptime-watchdog.yml` (secret
 https://t.me/FedrBodr и MAX (оговорка «в MAX захожу нечасто»); оба клика
 внутри #services → цель `services_click`.
 
+### Реквизиты продавца (с 2026-12-09)
+
+Все публичные реквизиты — ИП Рокина Татьяна Сергеевна (ИНН 433903178209,
+ОГРНИП 326430000074285), адрес «Кировская область, г. Яранск», телефон
++7 (996) 362-05-14, Telegram @Tatasi3D. Почему: на это ИП оформляется
+эквайринг в Альфа-Банке, реквизиты на сайте должны совпадать с продавцом.
+Прежнее ИП владельца убрано отовсюду, кроме исторических docs/superpowers.
+
+- Адрес — только регион и город («Кировская область, г. Яранск» /
+  «Yaransk, Kirov Region», город с 2026-12-09), без улицы и дома: домашний
+  адрес не публикуем. Менять адрес — во всех местах ниже.
+- Где живут: подвал и i18n-словари (`footer.legal`/`footer.body`,
+  `intro.operator`, `contacts.body`) в `deploy/landing/index.html`,
+  `privacy/index.html`, `terms/index.html`; константы `LEGAL_ADDRESS` /
+  `LEGAL_REQUISITES` в `deploy/blog/build.mjs` (после правки —
+  `node deploy/blog/build.mjs`); `LEGAL_REQUISITES` в
+  `docker-compose.override.yaml` (подвал самого приложения).
+- В английских версиях имя дано как «T. S. Rokina».
+- `deploy/landing/index.spec.ts` («public seller requisites») держит эталон
+  `LEGAL_FOOTER` и падает, если хоть одна страница расходится или на ней
+  остались старые реквизиты/улица; `deploy/production-config.spec.ts`
+  проверяет строку в compose.
+- Контакт поддержки и автор блога (@FedrBodr, «Дмитрий Федоренко») — это не
+  реквизиты продавца, их не меняли. В `contacts.body` политики и условий
+  (запросы о персональных данных, вопросы по условиям) с 2026-12-09 стоит
+  пометка «@FedrBodr — отвечает от имени ИП Рокиной Т. С.» (EN: «acting on
+  behalf of sole proprietor T. S. Rokina»): решение владельца — оператор и
+  продавец по-прежнему ИП Рокиной, а на запросы отвечает он.
+
 ## Блог vezdepost.ru/blog/
 
 SEO-гайды под реальные запросы (исследование и частотности Wordstat —

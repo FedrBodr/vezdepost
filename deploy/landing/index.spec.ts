@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 import sharp from 'sharp';
@@ -12,6 +12,48 @@ const privacyHtml = readFileSync(
   join(process.cwd(), 'deploy/landing/privacy/index.html'),
   'utf8'
 );
+
+// Public seller requisites. The address is the region and town only:
+// the seller's home address is never published.
+const LEGAL_ADDRESS = {
+  ru: 'Кировская область, г. Яранск',
+  en: 'Yaransk, Kirov Region',
+};
+const LEGAL_FOOTER = {
+  ru: `ИП Рокина Татьяна Сергеевна · ИНН 433903178209 · ОГРНИП 326430000074285<br>${LEGAL_ADDRESS.ru} · <a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/Tatasi3D">Telegram @Tatasi3D</a>`,
+  en: `Sole proprietor T. S. Rokina · INN 433903178209 · OGRNIP 326430000074285<br>${LEGAL_ADDRESS.en} · <a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/Tatasi3D">Telegram @Tatasi3D</a>`,
+};
+const PREVIOUS_REQUISITES = [
+  'Федоренко',
+  'Fedorenko',
+  '772373964340',
+  '326774600702237',
+  '79265803341',
+  'Люблинская',
+  'Lyublinskaya',
+];
+
+const publicPages = (): Record<string, string> => {
+  const pages: Record<string, string> = {
+    'index.html': landingHtml,
+    'privacy/index.html': privacyHtml,
+    'terms/index.html': readFileSync(
+      join(process.cwd(), 'deploy/landing/terms/index.html'),
+      'utf8'
+    ),
+  };
+  const blogDir = join(process.cwd(), 'deploy/landing/blog');
+  pages['blog/index.html'] = readFileSync(join(blogDir, 'index.html'), 'utf8');
+  for (const entry of readdirSync(blogDir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      pages[`blog/${entry.name}/index.html`] = readFileSync(
+        join(blogDir, entry.name, 'index.html'),
+        'utf8'
+      );
+    }
+  }
+  return pages;
+};
 
 type LandingOptions = {
   locale?: string;
@@ -560,16 +602,23 @@ describe('privacy policy', () => {
     ).toBe('https://vezdepost.ru/privacy/');
     window.__privacyI18n.applyLanguage('ru');
     const operator = document.querySelector('[data-i18n-html="intro.operator"]');
-    expect(operator?.textContent).toContain(
-      'Федоренко Дмитрий Александрович'
-    );
+    expect(operator?.textContent).toContain('Рокина Татьяна Сергеевна');
+    expect(operator?.textContent).toContain(LEGAL_ADDRESS.ru);
 
     window.__privacyI18n.applyLanguage('en');
-    expect(operator?.textContent).toContain('Dmitriy Fedorenko');
-    expect(operator?.textContent).not.toContain(
-      'Федоренко Дмитрий Александрович'
+    expect(operator?.textContent).toContain('T. S. Rokina');
+    expect(operator?.textContent).not.toContain('Рокина Татьяна Сергеевна');
+    expect(operator?.textContent).toContain(LEGAL_ADDRESS.en);
+    expect(operator?.textContent).toContain('433903178209');
+    expect(operator?.textContent).toContain('326430000074285');
+    const contacts = document.querySelector('[data-i18n-html="contacts.body"]');
+    expect(contacts?.textContent).toContain(
+      '@FedrBodr, acting on behalf of sole proprietor T. S. Rokina'
     );
-    expect(operator?.textContent).toContain('772373964340');
+    window.__privacyI18n.applyLanguage('ru');
+    expect(contacts?.textContent).toContain(
+      '@FedrBodr — отвечает от имени ИП Рокиной Т. С.'
+    );
     expect(
       document.querySelector('a[href="https://t.me/FedrBodr"]')?.textContent
     ).toContain('@FedrBodr');
@@ -596,6 +645,32 @@ declare global {
     ym?: (...args: unknown[]) => void;
   }
 }
+
+describe('public seller requisites', () => {
+  it('shows the same requisites footer on every public page', () => {
+    for (const [page, html] of Object.entries(publicPages())) {
+      expect(html, page).toContain(LEGAL_FOOTER.ru);
+    }
+  });
+
+  it('uses the English requisites in the landing, privacy and terms dictionaries', () => {
+    const pages = publicPages();
+    for (const page of ['index.html', 'privacy/index.html', 'terms/index.html']) {
+      expect(pages[page], page).toContain(LEGAL_FOOTER.en);
+    }
+  });
+
+  it('keeps no previous requisites or street address on public pages', () => {
+    for (const [page, html] of Object.entries(publicPages())) {
+      for (const previous of PREVIOUS_REQUISITES) {
+        // The blog author byline is authorship, not seller requisites.
+        const checked = html.replace(/Дмитрий Федоренко/g, '');
+        expect(checked, `${page}: ${previous}`).not.toContain(previous);
+      }
+      expect(html, page).not.toMatch(/ул\.|д\. \d|St\. \d/);
+    }
+  });
+});
 
 describe('landing first-touch cookie', () => {
   const run = (cookie: string, url: string, referrer: string) => {
