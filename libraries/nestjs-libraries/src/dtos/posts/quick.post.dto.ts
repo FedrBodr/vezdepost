@@ -4,11 +4,19 @@ import {
   IsDateString,
   IsDefined,
   IsIn,
+  IsOptional,
   IsString,
+  MaxLength,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+
+/**
+ * Upper bound for the phone editor's HTML. The longest channel limit is far
+ * below this even with markup; without it the 50 MB body limit applies.
+ */
+export const QUICK_POST_HTML_MAX_LENGTH = 100_000;
 
 export class QuickPostMediaDto {
   @IsDefined()
@@ -35,6 +43,16 @@ export class QuickPostDto {
   @IsDefined()
   @IsString()
   text: string;
+
+  /**
+   * Formatted body from the phone editor (the desktop editor's HTML). When
+   * present it is used instead of `text`, after server-side sanitizing;
+   * `text` stays required and carries the same post as plain text.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(QUICK_POST_HTML_MAX_LENGTH)
+  html?: string;
 
   @IsDefined()
   @IsArray()

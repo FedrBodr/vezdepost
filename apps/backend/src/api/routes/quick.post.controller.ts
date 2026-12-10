@@ -28,6 +28,9 @@ export class QuickPostController {
         org.id,
         {
           text: body.text,
+          // null and '' (allowed by @IsOptional / an empty editor) mean "no
+          // formatted body": the post is published from `text` as before.
+          ...(body.html ? { html: body.html } : {}),
           media: body.media,
           integrationIds: body.integrationIds,
           schedule:

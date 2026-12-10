@@ -103,6 +103,42 @@ export const sanitizePostContent = (value: unknown): string => {
   );
 };
 
+// Nesting deeper than any editor produces. Checked on the parse5 tree with
+// an explicit stack before any DOM work: DOMPurify and the recursive walks
+// in this file overflow the call stack at a few thousand levels.
+export const POST_CONTENT_MAX_DEPTH = 32;
+
+export const postContentDepth = (value: string): number => {
+  let max = 0;
+  const stack: Array<{ node: Node; depth: number }> = [
+    { node: parseFragment(value), depth: 0 },
+  ];
+  while (stack.length) {
+    const { node, depth } = stack.pop()!;
+    max = Math.max(max, depth);
+    if ('childNodes' in node) {
+      for (const child of node.childNodes) {
+        stack.push({ node: child, depth: depth + 1 });
+      }
+    }
+  }
+  return max;
+};
+
+// The phone quick post only has the mobile panel's markup: paragraphs, line
+// breaks, bold, italic, http(s) links and lists. Any other tag is dropped
+// with its text kept (script/style content goes too), every other attribute
+// is dropped.
+const QUICK_POST_TAGS = ['p', 'br', 'strong', 'em', 'a', 'ul', 'ol', 'li'];
+
+export const sanitizeQuickPostContent = (value: string): string =>
+  DOMPurify.sanitize(value, {
+    ALLOWED_TAGS: QUICK_POST_TAGS,
+    ALLOWED_ATTR: ['href'],
+    ALLOW_DATA_ATTR: false,
+    ALLOWED_URI_REGEXP: /^https?:\/\//i,
+  });
+
 // The plain text a reviewer sees for a post item: the text nodes of the
 // sanitised HTML, in order, entities decoded. This is what anchor offsets
 // index into on both the frontend (element.textContent) and the backend.

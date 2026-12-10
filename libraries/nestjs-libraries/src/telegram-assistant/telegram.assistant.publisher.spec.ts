@@ -143,6 +143,20 @@ describe('TelegramAssistantPublisher', () => {
     });
   });
 
+  it('never treats assistant text as html', async () => {
+    const { publisher, deps } = make();
+
+    await publisher.publish('org-1', {
+      text: '<b>tag</b> & <script>x</script>',
+      files: [],
+      selected: ['vk-1'],
+    });
+
+    expect(
+      deps.postsService.mapTypeToPost.mock.calls[0][0].posts[0].value[0].content
+    ).toBe('<p>&lt;b&gt;tag&lt;/b&gt; &amp; &lt;script&gt;x&lt;/script&gt;</p>');
+  });
+
   it('creates bot posts with the API creation method', async () => {
     const { publisher, deps } = make();
 

@@ -6,6 +6,12 @@ import {
 import type { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import type { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import type { CapabilityDiagnostic } from '@gitroom/helpers/utils/platform.capability.types';
+import {
+  POST_CONTENT_MAX_DEPTH,
+  postContentDepth,
+  postContentPlainText,
+  sanitizeQuickPostContent,
+} from '@gitroom/helpers/utils/sanitize.post.content';
 
 /** A problem the user can fix; its message is shown as is. */
 export class QuickPostError extends Error {
@@ -24,6 +30,11 @@ export type QuickPostMedia = { id: string; path: string };
 
 export type QuickPostInput = {
   text: string;
+  /**
+   * Editor HTML from the phone; optional, sanitized, wins over `text`.
+   * Missing, null or '' all mean plain `text`.
+   */
+  html?: string | null;
   media: QuickPostMedia[];
   integrationIds: string[];
   schedule: QuickPostSchedule;
@@ -55,6 +66,36 @@ export type QuickPostDeps = {
 // Verbatim from telegram.assistant.draft.ts: only these three characters.
 const escapeHtml = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/**
+ * The phone's formatted body after sanitizing, or '' when there is none to
+ * use: missing, null, '', or nothing visible left once cleaned (spaces,
+ * &nbsp;, invisible format characters such as U+200B/U+2060/U+FEFF, <p></p>,
+ * <p><br></p>, only stripped tags). The check only answers "anything
+ * visible?"; the kept html is never altered by it. Markup nested deeper than
+ * any editor produces is refused.
+ */
+export const formattedQuickPostContent = (html?: string | null) => {
+  if (!html) {
+    return '';
+  }
+  if (postContentDepth(html) > POST_CONTENT_MAX_DEPTH) {
+    throw new QuickPostError('Слишком сложное оформление текста');
+  }
+  const clean = sanitizeQuickPostContent(html);
+  return postContentPlainText(clean).replace(/[\s\p{Z}\p{Cf}]/gu, '')
+    ? clean
+    : '';
+};
+
+/**
+ * The post body as editor HTML: the formatted body when it has visible text,
+ * otherwise the plain-text conversion, exactly as for callers that never send
+ * html (the chat assistant, older clients).
+ */
+export const quickPostContent = (
+  input: Pick<QuickPostInput, 'text' | 'html'>
+) => formattedQuickPostContent(input.html) || plainTextToHtml(input.text);
 
 /** Plain text to the editor's HTML: one paragraph per non-empty line. */
 export const plainTextToHtml = (text: string) =>
@@ -194,7 +235,11 @@ export class QuickPostService {
     if (!ids.length) {
       throw new QuickPostError('Выберите хотя бы один канал');
     }
-    if (!input.text.trim() && !input.media.length) {
+    // A formatted body is only used when it has visible text, so the empty
+    // post rule is the one from before html existed, on `text` and media.
+    const formatted = formattedQuickPostContent(input.html);
+    const content = formatted || plainTextToHtml(input.text);
+    if (!formatted && !input.text.trim() && !input.media.length) {
       throw new QuickPostError('Пустой пост');
     }
     if (
@@ -214,7 +259,6 @@ export class QuickPostService {
     }
 
     const when = await this.resolveSchedule(organizationId, input.schedule);
-    const content = plainTextToHtml(input.text);
     const image = input.media.map(({ id, path }) => ({ id, path }));
 
     const result: QuickPostResult = { published: [], failed: [] };

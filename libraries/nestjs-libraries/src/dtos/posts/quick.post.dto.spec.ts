@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { describe, expect, it } from 'vitest';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { QuickPostDto } from './quick.post.dto';
+import { QUICK_POST_HTML_MAX_LENGTH, QuickPostDto } from './quick.post.dto';
 
 const check = async (body: unknown) =>
   validate(plainToInstance(QuickPostDto, body), {
@@ -51,5 +51,47 @@ describe('QuickPostDto', () => {
         schedule: { type: 'date', date: '2026-10-20T08:00:00.000Z' },
       })
     ).toEqual([]);
+  });
+
+  it('accepts an optional html body and rejects a non-string one', async () => {
+    expect(await check({ ...valid, html: '<p><strong>Hi</strong></p>' })).toEqual(
+      []
+    );
+    const errors = await check({ ...valid, html: 42 });
+    expect(errors.map((e) => e.property)).toEqual(['html']);
+  });
+
+  it('accepts html null or empty and rejects any other non-string', async () => {
+    expect(await check({ ...valid, html: null })).toEqual([]);
+    expect(await check({ ...valid, html: '' })).toEqual([]);
+    for (const html of [0, false, {}, ['<p>x</p>']]) {
+      const errors = await check({ ...valid, html });
+      expect(errors.map((e) => e.property)).toEqual(['html']);
+    }
+  });
+
+  it('requires a date only for a dated schedule, and rejects a null one', async () => {
+    expect(
+      await check({ ...valid, schedule: { type: 'now', date: null } })
+    ).toEqual([]);
+    const errors = await check({
+      ...valid,
+      schedule: { type: 'date', date: null },
+    });
+    expect(errors.map((e) => e.property)).toEqual(['schedule']);
+  });
+
+  it('rejects html longer than the limit', async () => {
+    const atLimit = '<p>' + 'a'.repeat(QUICK_POST_HTML_MAX_LENGTH - 7) + '</p>';
+    expect(await check({ ...valid, html: atLimit })).toEqual([]);
+    const errors = await check({ ...valid, html: atLimit + 'a' });
+    expect(errors.map((e) => e.property)).toEqual(['html']);
+    expect(Object.keys(errors[0].constraints!)).toEqual(['maxLength']);
+  });
+
+  it('still requires text when html is sent', async () => {
+    const { text, ...withoutText } = valid;
+    const errors = await check({ ...withoutText, html: '<p>Hi</p>' });
+    expect(errors.map((e) => e.property)).toEqual(['text']);
   });
 });

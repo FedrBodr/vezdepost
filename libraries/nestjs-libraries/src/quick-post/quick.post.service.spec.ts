@@ -4,6 +4,7 @@ import {
   QuickPostService,
   validationMessage,
 } from './quick.post.service';
+import { sanitizePostContent } from '@gitroom/helpers/utils/sanitize.post.content';
 
 const integrations = [
   {
@@ -133,6 +134,244 @@ describe('QuickPostService', () => {
       ],
       failed: [{ id: 'pin-1', name: 'Boards', error: 'Board is required' }],
     });
+  });
+
+  describe('formatted html', () => {
+    const publishHtml = async (html: string, extra: object = {}) => {
+      const { service, deps } = make();
+      await service.publish(
+        'org-1',
+        {
+          text: 'Plain fallback',
+          html,
+          media: [],
+          integrationIds: ['vk-1'],
+          schedule: { type: 'now' },
+          ...extra,
+        },
+        'WEB'
+      );
+      return deps.postsService.mapTypeToPost.mock.calls[0][0].posts[0]
+        .value[0].content as string;
+    };
+
+    it('uses the editor html instead of the plain text', async () => {
+      const html =
+        '<p><strong>Bold</strong> and <em>italic</em> <a href="https://vezdepost.ru" target="_blank" rel="noopener noreferrer nofollow">link</a></p><ul><li><p>one</p></li></ul><ol><li><p>two</p></li></ol>';
+      // Same stored markup as the desktop post for this input: formatting
+      // kept, the link's target/rel dropped.
+      expect(await publishHtml(html)).toBe(sanitizePostContent(html));
+      expect(await publishHtml(html)).toBe(
+        '<p><strong>Bold</strong> and <em>italic</em> <a href="https://vezdepost.ru">link</a></p><ul><li><p>one</p></li></ul><ol><li><p>two</p></li></ol>'
+      );
+    });
+
+    it('drops a remote image (tracking pixel) and keeps the text', async () => {
+      expect(
+        await publishHtml('<p>x</p><img src="https://evil.test/p.gif">')
+      ).toBe('<p>x</p>');
+    });
+
+    it('refuses deeply nested html with a user error instead of crashing', async () => {
+      const { service, deps } = make();
+      const deep = '<span>'.repeat(5000) + 'x' + '</span>'.repeat(5000);
+      await expect(
+        service.publish(
+          'org-1',
+          {
+            text: 'x',
+            html: deep,
+            media: [],
+            integrationIds: ['vk-1'],
+            schedule: { type: 'now' },
+          },
+          'WEB'
+        )
+      ).rejects.toThrow(new QuickPostError('Слишком сложное оформление текста'));
+      expect(deps.postsService.createPost).not.toHaveBeenCalled();
+    });
+
+    it('sanitizes it with the mobile allowlist', async () => {
+      const content = await publishHtml(
+        '<p onclick="steal()">Hi<script>alert(1)</script> <a href="javascript:alert(1)">x</a></p><iframe src="https://evil.test"></iframe>'
+      );
+      expect(content).toBe('<p>Hi <a>x</a></p>');
+    });
+
+    it('refuses html with no visible text and no media', async () => {
+      const { service } = make();
+      await expect(
+        service.publish(
+          'org-1',
+          {
+            text: '',
+            html: '<p></p><p><script>x</script></p>',
+            media: [],
+            integrationIds: ['vk-1'],
+            schedule: { type: 'now' },
+          },
+          'WEB'
+        )
+      ).rejects.toThrow(new QuickPostError('Пустой пост'));
+    });
+
+    it('publishes the plain text when html is null or empty', async () => {
+      for (const html of [null, '']) {
+        const { service, deps } = make();
+        const result = await service.publish(
+          'org-1',
+          {
+            text: 'a <b>x</b>',
+            html,
+            media: [],
+            integrationIds: ['vk-1'],
+            schedule: { type: 'now' },
+          },
+          'WEB'
+        );
+        expect(result.failed).toEqual([]);
+        expect(
+          deps.postsService.mapTypeToPost.mock.calls[0][0].posts[0].value[0]
+            .content
+        ).toBe('<p>a &lt;b&gt;x&lt;/b&gt;</p>');
+      }
+    });
+
+    describe('every html × text × media combination', () => {
+      const media = [{ id: 'm1', path: 'https://app.test/uploads/a.jpg' }];
+      const blankHtml: Array<[string, string | null | undefined]> = [
+        ['absent', undefined],
+        ['null', null],
+        ['empty', ''],
+        ['spaces', '   '],
+        ['empty paragraph', '<p></p>'],
+        ['paragraph with a break', '<p><br></p>'],
+        ['nbsp only', '<p>&nbsp;</p>'],
+        ['only stripped tags', '<img src="https://evil.test/p.gif"><iframe></iframe>'],
+        ['empty link', '<p><a href="https://vezdepost.ru"></a></p>'],
+        ['invisible format characters', '<p>\u200B\u2060\u200D\uFEFF</p><p>\u00A0\u200B</p>'],
+      ];
+      const run = async (
+        html: string | null | undefined,
+        text: string,
+        withMedia: boolean
+      ) => {
+        const { service, deps } = make();
+        await service.publish(
+          'org-1',
+          {
+            text,
+            ...(html === undefined ? {} : { html }),
+            media: withMedia ? media : [],
+            integrationIds: ['vk-1'],
+            schedule: { type: 'now' },
+          },
+          'WEB'
+        );
+        const value =
+          deps.postsService.mapTypeToPost.mock.calls[0][0].posts[0].value[0];
+        return { content: value.content, images: value.image.length };
+      };
+
+      for (const [name, html] of blankHtml) {
+        for (const withMedia of [false, true]) {
+          it(`html ${name}, text set, media ${withMedia}: publishes the text`, async () => {
+            expect(await run(html, 'Plain <b>x</b>', withMedia)).toEqual({
+              content: '<p>Plain &lt;b&gt;x&lt;/b&gt;</p>',
+              images: withMedia ? 1 : 0,
+            });
+          });
+        }
+        it(`html ${name}, text empty, media: publishes the media alone as before`, async () => {
+          expect(await run(html, '  ', true)).toEqual({ content: '', images: 1 });
+        });
+        it(`html ${name}, text empty, no media: empty post`, async () => {
+          await expect(run(html, '  ', false)).rejects.toThrow(
+            new QuickPostError('Пустой пост')
+          );
+        });
+      }
+
+      it('keeps an emoji family (ZWJ inside) as visible text, byte for byte', async () => {
+        const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+        for (const html of [`<p>${family}</p>`, `<p><strong>${family}</strong> семья</p>`]) {
+          expect(await run(html, 'Plain', false)).toEqual({
+            content: html,
+            images: 0,
+          });
+        }
+      });
+
+      for (const [text, withMedia] of [
+        ['Plain', false],
+        ['Plain', true],
+        ['', false],
+        ['', true],
+      ] as const) {
+        it(`formatted html wins (text "${text}", media ${withMedia})`, async () => {
+          expect(
+            await run('<p><strong>Hi</strong><img src="https://e.test/p.gif"></p>', text, withMedia)
+          ).toEqual({
+            content: '<p><strong>Hi</strong></p>',
+            images: withMedia ? 1 : 0,
+          });
+        });
+      }
+    });
+
+    it('keeps the plain-text conversion when html is absent', async () => {
+      const { service, deps } = make();
+      await service.publish(
+        'org-1',
+        {
+          text: 'a <b>not bold</b>\n\nb & c',
+          media: [],
+          integrationIds: ['vk-1'],
+          schedule: { type: 'now' },
+        },
+        'WEB'
+      );
+      expect(
+        deps.postsService.mapTypeToPost.mock.calls[0][0].posts[0].value[0]
+          .content
+      ).toBe('<p>a &lt;b&gt;not bold&lt;/b&gt;</p><p>b &amp; c</p>');
+    });
+  });
+
+  it('without html, content is byte-for-byte the pre-html conversion', async () => {
+    // Verbatim copy of the conversion publish() used before the html field.
+    const before = (text: string) =>
+      text
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map(
+          (line) =>
+            `<p>${line
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;')}</p>`
+        )
+        .join('');
+    const texts = [
+      'Hi',
+      'a <b>not bold</b>\n\nb & c',
+      '  padded  \n\n\n<script>alert(1)</script>\n"quotes" \'single\' &amp;',
+      'Эмодзи 🎉\r\nвторая строка\t\n<img src="https://evil.test/p.gif">',
+      '<span>'.repeat(5000),
+    ];
+    for (const text of texts) {
+      const { service, deps } = make();
+      await service.publish(
+        'org-1',
+        { text, media: [], integrationIds: ['vk-1'], schedule: { type: 'now' } },
+        'WEB'
+      );
+      expect(
+        deps.postsService.mapTypeToPost.mock.calls[0][0].posts[0].value[0]
+          .content
+      ).toBe(before(text));
+    }
   });
 
   it('uses one organization-wide free slot for every channel in queue', async () => {
