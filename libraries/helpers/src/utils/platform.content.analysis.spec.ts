@@ -61,9 +61,39 @@ describe('analyzePlatformContentV2', () => {
         measured: sentLength,
         limit: 4_000,
         unit: 'utf16-code-units',
-        message: `Пост длиннее лимита MAX: ${sentLength} из 4000 знаков с учётом форматирования. Сократите текст или разбейте на несколько постов.`,
+        message: `Пост длиннее лимита MAX: ${sentLength} из 4000 знаков с учётом форматирования. MAX считает не только видимый текст, но и адреса ссылок и выделение жирным. Сократите текст, уберите часть ссылок или выделений либо разбейте пост на несколько.`,
       },
     ]);
+    expect(result.blocking).toBe(true);
+  });
+
+  // WOK-884: a photo with an events list (~2300 visible characters, a bold
+  // link per line) passed the editor but MAX rejected the 4800-character HTML.
+  it('blocks a MAX photo post whose links and bold push the sent HTML over the limit', () => {
+    const line =
+      '🔴<strong>19:00 | </strong><a href="https://t.me/channel_name/1479"><strong>Лекция в клубе</strong></a><strong>.</strong> Бар. <strong>Бесплатно</strong><br>';
+    const canonicalHtml = `<p>${line.repeat(45)}</p>`;
+    const media = [{ type: 'image' as const }];
+    const result = analyze({
+      canonicalHtml,
+      media,
+      resolved: capability('max', media),
+    });
+    const visible = canonicalHtml
+      .replace(/<br>/g, '\n')
+      .replace(/<[^>]+>/g, '');
+
+    expect(visible.length).toBeLessThan(4_000);
+    expect(result.diagnostics).toEqual([
+      expect.objectContaining({
+        code: 'text-too-long',
+        severity: 'error',
+        destination: 'max',
+        limit: 4_000,
+        measured: expect.any(Number),
+      }),
+    ]);
+    expect(result.diagnostics[0].measured).toBeGreaterThan(4_000);
     expect(result.blocking).toBe(true);
   });
 

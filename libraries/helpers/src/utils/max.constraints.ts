@@ -20,4 +20,4 @@ export const toMaxMessageHtml = (message: string): string =>
     .replace(/<p>(.*?)<\/p>/g, '$1\n');
 
 export const maxTextTooLongMessage = (measured: number, limit: number) =>
-  `Пост длиннее лимита MAX: ${measured} из ${limit} знаков с учётом форматирования. Сократите текст или разбейте на несколько постов.`;
+  `Пост длиннее лимита MAX: ${measured} из ${limit} знаков с учётом форматирования. MAX считает не только видимый текст, но и адреса ссылок и выделение жирным. Сократите текст, уберите часть ссылок или выделений либо разбейте пост на несколько.`;
