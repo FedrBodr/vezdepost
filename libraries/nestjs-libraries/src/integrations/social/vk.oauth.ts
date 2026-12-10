@@ -75,7 +75,11 @@ const badResponse = (method: string, detail: string): never => {
   );
 };
 
-const unwrapPayload = <T>(payload: unknown, method: string): T => {
+const unwrapPayload = <T>(
+  payload: unknown,
+  method: string,
+  status?: number
+): T => {
   // VK ID OAuth endpoints report failures as {"error": "invalid_grant", ...}
   // rather than the VK API envelope; keep only the error code.
   const oauthError =
@@ -90,7 +94,8 @@ const unwrapPayload = <T>(payload: unknown, method: string): T => {
       'vk',
       JSON.stringify({ error: code }),
       {} as BodyInit,
-      `VK ${method} failed with ${code}`
+      `VK ${method} failed with ${code}`,
+      status
     );
   }
 
@@ -219,15 +224,45 @@ export const generateVkAuthUrl = (input: {
 const requestTokens = async (input: {
   body: FormData;
   fetcher: VkFetcher;
-}): Promise<VkOAuthTokens> =>
-  parseOAuthTokens(
-    unwrapPayload<unknown>(
-      await (
-        await input.fetcher(oauthEndpoint, { method: 'POST', body: input.body })
-      ).json(),
-      'oauth2/auth'
+}): Promise<VkOAuthTokens> => {
+  const res = await input.fetcher(oauthEndpoint, {
+    method: 'POST',
+    body: input.body,
+  });
+  // A fetcher that hands back a non-2xx response must not lose its status:
+  // the refresh failure is classified by it before the OAuth error code
+  const status =
+    typeof res.status === 'number' && (res.status < 200 || res.status > 299)
+      ? res.status
+      : undefined;
+  const httpFailure = () =>
+    new BadBody(
+      'vk',
+      '{}',
+      {} as BodyInit,
+      `VK oauth2/auth failed with HTTP ${status}`,
+      status
+    );
+  let payload: unknown;
+  try {
+    payload = await res.json();
+  } catch (error) {
+    throw status ? httpFailure() : error;
+  }
+  if (
+    status &&
+    !(
+      payload &&
+      typeof payload === 'object' &&
+      typeof (payload as { error?: unknown }).error === 'string'
     )
+  ) {
+    throw httpFailure();
+  }
+  return parseOAuthTokens(
+    unwrapPayload<unknown>(payload, 'oauth2/auth', status)
   );
+};
 
 const requestUser = async (input: {
   accessToken: string;
@@ -269,11 +304,11 @@ const refreshAheadExpiresIn = (expiresIn: number) =>
     ? expiresIn - REFRESH_AHEAD_SECONDS
     : expiresIn;
 
-// Classified by the HTTP status first: 429, 5xx and network failures leave
-// the refresh token usable (transient); any other 4xx is a rejection. A
-// response without a status (VK ID answers OAuth errors with HTTP 200)
-// is definitive when it carries an OAuth error code that is not one of the
-// explicitly temporary ones.
+// Classified by the HTTP status first, whatever OAuth code the body carries:
+// 429, 5xx and network failures leave the refresh token usable (transient);
+// any other 4xx is a rejection. Only a response without a status (VK ID
+// answers OAuth errors with HTTP 200) falls back to the OAuth error code: it
+// is definitive unless the code is one of the explicitly temporary ones.
 const isDefinitiveRefreshFailure = (error: unknown) => {
   if (error instanceof RefreshToken || error instanceof Disconnect) {
     return true;
@@ -281,16 +316,13 @@ const isDefinitiveRefreshFailure = (error: unknown) => {
   if (!(error instanceof BadBody)) {
     return false;
   }
-  const code = vkOAuthErrorCode(error);
-  if (code && TRANSIENT_OAUTH_ERRORS.has(code)) {
-    return false;
-  }
   const status = (error.details?.[0] as { status?: unknown } | undefined)
     ?.status;
   if (typeof status === 'number') {
     return status >= 400 && status < 500 && status !== 429;
   }
-  return !!code;
+  const code = vkOAuthErrorCode(error);
+  return !!code && !TRANSIENT_OAUTH_ERRORS.has(code);
 };
 
 const vkOAuthErrorCode = (error: BadBody) =>

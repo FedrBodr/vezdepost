@@ -58,16 +58,19 @@ export async function refreshTokenWorkflowV2({
   organizationId,
   integrationId,
   retrying = false,
+  plannedExpiration,
 }: {
   integrationId: string;
   organizationId: string;
   // set when continuing as new in the middle of transient-failure retries
   retrying?: boolean;
+  // the expiration those retries are for: a pair stored while the run was
+  // continuing as new must end the retries, not be refreshed right away
+  plannedExpiration?: number;
 }): Promise<boolean> {
   // The refresh time is planned per tokenExpiration value: when a post (or a
   // reconnect) stored a new pair while we slept, the new expiration is
   // planned instead of refreshing a token that was just issued.
-  let plannedExpiration: number | undefined;
   let refreshAt = 0;
   // the expiration already waited out once (EXPIRED_TOKEN_GRACE_MS)
   let graceWaitedFor: number | undefined;
@@ -135,7 +138,8 @@ export async function refreshTokenWorkflowV2({
       return await continueAsNew<typeof refreshTokenWorkflowV2>({
         organizationId,
         integrationId,
-        ...(retrying ? { retrying } : {}),
+        // without retries the next run plans the expiration afresh
+        ...(retrying ? { retrying, plannedExpiration } : {}),
       });
     }
   }

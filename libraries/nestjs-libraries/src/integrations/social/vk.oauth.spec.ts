@@ -385,6 +385,9 @@ describe('VK ID OAuth helpers', () => {
       [400, '{"error":"unsupported_grant_type"}'],
       [403, '<html>Forbidden</html>'],
       [404, '{}'],
+      // the status decides before a temporary OAuth code in the body
+      [400, '{"error":"temporarily_unavailable"}'],
+      [401, '{"error":"server_error"}'],
     ])(
       'reports an HTTP %s from VK ID as definitive after the retries',
       async (status, body) => {
@@ -406,7 +409,7 @@ describe('VK ID OAuth helpers', () => {
       [429, '{"error":"invalid_request"}'],
       [500, '{"error":"invalid_grant"}'],
       [502, '<html>Bad Gateway</html>'],
-      [400, '{"error":"temporarily_unavailable"}'],
+      [503, '{"error":"invalid_grant"}'],
     ])(
       'reports an HTTP %s (%s) from VK ID as transient',
       async (status, body) => {
@@ -419,6 +422,53 @@ describe('VK ID OAuth helpers', () => {
         await expect(refresh(fetcher)).rejects.toBeInstanceOf(
           VkTransientRefreshError
         );
+      }
+    );
+
+    const statusResponse = (status: number, body: unknown) =>
+      ({
+        status,
+        ok: false,
+        json: async () => {
+          if (typeof body === 'string') {
+            throw new SyntaxError('Unexpected token <');
+          }
+          return body;
+        },
+      } as Response);
+
+    it.each([
+      [400, { error: 'temporarily_unavailable' }],
+      [403, '<html>Forbidden</html>'],
+      [404, {}],
+    ])(
+      'keeps the HTTP %s of a response the fetcher returns and reports it as definitive',
+      async (status, body) => {
+        const fetcher = vi.fn().mockResolvedValue(statusResponse(status, body));
+
+        const error = await refresh(fetcher).catch((e) => e);
+
+        expect(error).toBeInstanceOf(BadBody);
+        expect(error).not.toBeInstanceOf(VkTransientRefreshError);
+        expect(error.details[0].status).toBe(status);
+        expect(fetcher).toHaveBeenCalledTimes(4);
+      }
+    );
+
+    it.each([
+      [503, { error: 'invalid_grant' }],
+      [429, {}],
+      [502, '<html>Bad Gateway</html>'],
+    ])(
+      'reports an HTTP %s response the fetcher returns as transient',
+      async (status, body) => {
+        const fetcher = vi.fn().mockResolvedValue(statusResponse(status, body));
+
+        const error = await refresh(fetcher).catch((e) => e);
+
+        expect(error).toBeInstanceOf(VkTransientRefreshError);
+        expect(error.message).toContain(`HTTP ${status}`);
+        expect(fetcher).toHaveBeenCalledTimes(4);
       }
     );
 

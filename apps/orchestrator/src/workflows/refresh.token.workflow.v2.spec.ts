@@ -36,7 +36,7 @@ const args = { organizationId: 'org-1', integrationId: 'int-1' };
 // tokenExpiration is absolute: T0 + the given offset
 const active = (expiresAtFromT0: number) => ({
   id: 'int-1',
-  deletedAt: null,
+  deletedAt: null as Date | null,
   inBetweenSteps: false,
   refreshNeeded: false,
   tokenExpiration: new Date(T0 + expiresAtFromT0),
@@ -178,10 +178,10 @@ describe('refreshTokenWorkflowV2', () => {
     ['deleted', () => ({ ...active(MINUTE), deletedAt: new Date() })],
     ['between steps', () => ({ ...active(MINUTE), inBetweenSteps: true })],
     ['disconnected', () => disconnected],
-    ['missing', () => null],
+    ['missing', (): null => null],
     [
       'without expiration',
-      () => ({ ...active(MINUTE), tokenExpiration: null }),
+      () => ({ ...active(MINUTE), tokenExpiration: null as Date | null }),
     ],
   ])('ends without refreshing a %s channel', async (_name, integration) => {
     lookupActivities.getIntegrationsById.mockResolvedValueOnce(integration());
@@ -260,6 +260,39 @@ describe('refreshTokenWorkflowV2', () => {
     expect(sleep).not.toHaveBeenCalled();
   });
 
+  it('keeps retrying the carried expiration when continued in the middle of retries', async () => {
+    lookupActivities.getIntegrationsById
+      .mockResolvedValueOnce(active(50 * MINUTE))
+      .mockResolvedValueOnce(disconnected);
+    refreshActivities.scheduledRefreshToken.mockResolvedValue({});
+
+    await refreshTokenWorkflowV2({
+      ...args,
+      retrying: true,
+      plannedExpiration: T0 + 50 * MINUTE,
+    });
+
+    expect(refreshActivities.scheduledRefreshToken).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it('plans a pair stored while continuing as new instead of refreshing it', async () => {
+    lookupActivities.getIntegrationsById
+      // a post stored a fresh pair after the last failed attempt
+      .mockResolvedValueOnce(active(120 * MINUTE))
+      .mockResolvedValueOnce(disconnected);
+
+    await refreshTokenWorkflowV2({
+      ...args,
+      retrying: true,
+      plannedExpiration: T0 + 50 * MINUTE,
+    });
+
+    expect(refreshActivities.scheduledRefreshToken).not.toHaveBeenCalled();
+    // planned for 120 - 2.5
+    expect(sleep).toHaveBeenCalledWith(117.5 * MINUTE);
+  });
+
   it('continues as new when Temporal suggests it, to keep the history small', async () => {
     lookupActivities.getIntegrationsById.mockResolvedValue(active(50 * MINUTE));
     refreshActivities.scheduledRefreshToken.mockImplementation(async () => {
@@ -285,7 +318,11 @@ describe('refreshTokenWorkflowV2', () => {
     expect(
       refreshActivities.scheduledRefreshToken.mock.calls.length
     ).toBeLessThan(200);
-    expect(continueAsNew).toHaveBeenCalledWith({ ...args, retrying: true });
+    expect(continueAsNew).toHaveBeenCalledWith({
+      ...args,
+      retrying: true,
+      plannedExpiration: T0 + 50 * MINUTE,
+    });
   });
 
   it('continues as new on Temporal suggestion during the 15 minute retries', async () => {
@@ -298,6 +335,10 @@ describe('refreshTokenWorkflowV2', () => {
 
     await expect(refreshTokenWorkflowV2(args)).resolves.toBe('continued');
     expect(refreshActivities.scheduledRefreshToken).toHaveBeenCalledTimes(1);
-    expect(continueAsNew).toHaveBeenCalledWith({ ...args, retrying: true });
+    expect(continueAsNew).toHaveBeenCalledWith({
+      ...args,
+      retrying: true,
+      plannedExpiration: T0 + 50 * MINUTE,
+    });
   });
 });
