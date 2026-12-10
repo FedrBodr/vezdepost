@@ -5,6 +5,8 @@ export type QuickPostSchedule =
   | { type: 'date'; date: string };
 export type QuickPostDraft = {
   text: string;
+  /** Formatted body from the phone editor; '' when there is none. */
+  html?: string;
   media: QuickPostMedia[];
   selected: string[];
   schedule: QuickPostSchedule;
@@ -12,6 +14,7 @@ export type QuickPostDraft = {
 
 export const emptyDraft = (): QuickPostDraft => ({
   text: '',
+  html: '',
   media: [],
   selected: [],
   schedule: { type: 'now' },
@@ -33,6 +36,7 @@ export const draftProblem = (draft: QuickPostDraft): string | null => {
 
 export const toQuickPostBody = (draft: QuickPostDraft) => ({
   text: draft.text,
+  ...(draft.html ? { html: draft.html } : {}),
   media: draft.media.map(({ id, path }) => ({ id, path })),
   integrationIds: draft.selected,
   schedule:

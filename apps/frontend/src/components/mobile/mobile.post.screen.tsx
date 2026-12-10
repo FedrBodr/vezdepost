@@ -26,6 +26,10 @@ import {
   QuickPostMedia,
   toQuickPostBody,
 } from '@gitroom/frontend/components/mobile/quick.post.request';
+import {
+  MobileEditor,
+  textToEditorHtml,
+} from '@gitroom/frontend/components/mobile/mobile.editor';
 
 const CHANNELS_KEY = 'vz-mobile-channels';
 
@@ -100,6 +104,7 @@ export const MobilePostScreen: FC = () => {
     setDraft((current) => ({
       ...current,
       text: shared?.text || current.text,
+      html: shared?.text ? textToEditorHtml(shared.text) : current.html,
       media: shared?.media || current.media,
       selected: stored,
     }));
@@ -316,14 +321,11 @@ export const MobilePostScreen: FC = () => {
       {shareNotice && (
         <div className="text-[13px] text-amber-400">{shareNotice}</div>
       )}
-      <textarea
-        value={draft.text}
-        onChange={(event) =>
-          setDraft((current) => ({ ...current, text: event.target.value }))
+      <MobileEditor
+        html={draft.html || ''}
+        onChange={({ html, text }) =>
+          setDraft((current) => ({ ...current, html, text }))
         }
-        placeholder={t('mobile_text_placeholder', 'Текст поста')}
-        rows={5}
-        className="w-full rounded-[12px] bg-newBgColorInner p-[12px] text-[16px] text-newTextColor outline-none"
       />
 
       <div className="flex gap-[8px] overflow-x-auto">

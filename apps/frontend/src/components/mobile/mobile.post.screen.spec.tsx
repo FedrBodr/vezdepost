@@ -33,6 +33,22 @@ vi.mock('@gitroom/frontend/components/mobile/use.mobile.upload', () => ({
 vi.mock('@gitroom/frontend/components/mobile/use.mobile.goal', () => ({
   useMobileGoal: () => goal,
 }));
+// The rich editor has its own spec; here a textarea stands in for it and
+// reports what the editor would: one paragraph of HTML plus its plain text.
+vi.mock('@gitroom/frontend/components/mobile/mobile.editor', () => ({
+  MobileEditor: ({ html, onChange }: any) => (
+    <textarea
+      value={html.replace(/<[^>]+>/g, '')}
+      onChange={(event) =>
+        onChange({
+          html: event.target.value ? `<p>${event.target.value}</p>` : '',
+          text: event.target.value,
+        })
+      }
+    />
+  ),
+  textToEditorHtml: (text: string) => (text ? `<p>${text}</p>` : ''),
+}));
 vi.mock('next/navigation', () => ({
   useSearchParams: () => search.params,
 }));
@@ -129,6 +145,7 @@ describe('MobilePostScreen', () => {
       method: 'POST',
       body: JSON.stringify({
         text: 'Привет',
+        html: '<p>Привет</p>',
         media: [],
         integrationIds: ['vk-1'],
         schedule: { type: 'queue' },
