@@ -68,22 +68,30 @@ const escapeHtml = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /**
- * The post body as editor HTML. Formatted input from the phone keeps only the
- * mobile panel's markup (sanitizeQuickPostContent) and is refused when nested
- * deeper than any editor produces; callers without it (the chat assistant,
- * older clients) keep the plain-text conversion unchanged.
+ * The phone's formatted body after sanitizing, or '' when there is none to
+ * use: missing, null, '', or nothing visible left once cleaned (spaces,
+ * <p></p>, <p><br></p>, only stripped tags). Markup nested deeper than any
+ * editor produces is refused.
+ */
+export const formattedQuickPostContent = (html?: string | null) => {
+  if (!html) {
+    return '';
+  }
+  if (postContentDepth(html) > POST_CONTENT_MAX_DEPTH) {
+    throw new QuickPostError('Слишком сложное оформление текста');
+  }
+  const clean = sanitizeQuickPostContent(html);
+  return postContentPlainText(clean).trim() ? clean : '';
+};
+
+/**
+ * The post body as editor HTML: the formatted body when it has visible text,
+ * otherwise the plain-text conversion, exactly as for callers that never send
+ * html (the chat assistant, older clients).
  */
 export const quickPostContent = (
   input: Pick<QuickPostInput, 'text' | 'html'>
-) => {
-  if (!input.html) {
-    return plainTextToHtml(input.text);
-  }
-  if (postContentDepth(input.html) > POST_CONTENT_MAX_DEPTH) {
-    throw new QuickPostError('Слишком сложное оформление текста');
-  }
-  return sanitizeQuickPostContent(input.html);
-};
+) => formattedQuickPostContent(input.html) || plainTextToHtml(input.text);
 
 /** Plain text to the editor's HTML: one paragraph per non-empty line. */
 export const plainTextToHtml = (text: string) =>
@@ -223,10 +231,11 @@ export class QuickPostService {
     if (!ids.length) {
       throw new QuickPostError('Выберите хотя бы один канал');
     }
-    const content = quickPostContent(input);
-    const visibleText =
-      input.html ? postContentPlainText(content) : input.text;
-    if (!visibleText.trim() && !input.media.length) {
+    // A formatted body is only used when it has visible text, so the empty
+    // post rule is the one from before html existed, on `text` and media.
+    const formatted = formattedQuickPostContent(input.html);
+    const content = formatted || plainTextToHtml(input.text);
+    if (!formatted && !input.text.trim() && !input.media.length) {
       throw new QuickPostError('Пустой пост');
     }
     if (

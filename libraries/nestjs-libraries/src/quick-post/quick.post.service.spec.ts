@@ -237,6 +237,77 @@ describe('QuickPostService', () => {
       }
     });
 
+    describe('every html × text × media combination', () => {
+      const media = [{ id: 'm1', path: 'https://app.test/uploads/a.jpg' }];
+      const blankHtml: Array<[string, string | null | undefined]> = [
+        ['absent', undefined],
+        ['null', null],
+        ['empty', ''],
+        ['spaces', '   '],
+        ['empty paragraph', '<p></p>'],
+        ['paragraph with a break', '<p><br></p>'],
+        ['nbsp only', '<p>&nbsp;</p>'],
+        ['only stripped tags', '<img src="https://evil.test/p.gif"><iframe></iframe>'],
+        ['empty link', '<p><a href="https://vezdepost.ru"></a></p>'],
+      ];
+      const run = async (
+        html: string | null | undefined,
+        text: string,
+        withMedia: boolean
+      ) => {
+        const { service, deps } = make();
+        await service.publish(
+          'org-1',
+          {
+            text,
+            ...(html === undefined ? {} : { html }),
+            media: withMedia ? media : [],
+            integrationIds: ['vk-1'],
+            schedule: { type: 'now' },
+          },
+          'WEB'
+        );
+        const value =
+          deps.postsService.mapTypeToPost.mock.calls[0][0].posts[0].value[0];
+        return { content: value.content, images: value.image.length };
+      };
+
+      for (const [name, html] of blankHtml) {
+        for (const withMedia of [false, true]) {
+          it(`html ${name}, text set, media ${withMedia}: publishes the text`, async () => {
+            expect(await run(html, 'Plain <b>x</b>', withMedia)).toEqual({
+              content: '<p>Plain &lt;b&gt;x&lt;/b&gt;</p>',
+              images: withMedia ? 1 : 0,
+            });
+          });
+        }
+        it(`html ${name}, text empty, media: publishes the media alone as before`, async () => {
+          expect(await run(html, '  ', true)).toEqual({ content: '', images: 1 });
+        });
+        it(`html ${name}, text empty, no media: empty post`, async () => {
+          await expect(run(html, '  ', false)).rejects.toThrow(
+            new QuickPostError('Пустой пост')
+          );
+        });
+      }
+
+      for (const [text, withMedia] of [
+        ['Plain', false],
+        ['Plain', true],
+        ['', false],
+        ['', true],
+      ] as const) {
+        it(`formatted html wins (text "${text}", media ${withMedia})`, async () => {
+          expect(
+            await run('<p><strong>Hi</strong><img src="https://e.test/p.gif"></p>', text, withMedia)
+          ).toEqual({
+            content: '<p><strong>Hi</strong></p>',
+            images: withMedia ? 1 : 0,
+          });
+        });
+      }
+    });
+
     it('keeps the plain-text conversion when html is absent', async () => {
       const { service, deps } = make();
       await service.publish(
