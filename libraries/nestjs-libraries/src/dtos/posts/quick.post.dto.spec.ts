@@ -61,6 +61,26 @@ describe('QuickPostDto', () => {
     expect(errors.map((e) => e.property)).toEqual(['html']);
   });
 
+  it('accepts html null or empty and rejects any other non-string', async () => {
+    expect(await check({ ...valid, html: null })).toEqual([]);
+    expect(await check({ ...valid, html: '' })).toEqual([]);
+    for (const html of [0, false, {}, ['<p>x</p>']]) {
+      const errors = await check({ ...valid, html });
+      expect(errors.map((e) => e.property)).toEqual(['html']);
+    }
+  });
+
+  it('requires a date only for a dated schedule, and rejects a null one', async () => {
+    expect(
+      await check({ ...valid, schedule: { type: 'now', date: null } })
+    ).toEqual([]);
+    const errors = await check({
+      ...valid,
+      schedule: { type: 'date', date: null },
+    });
+    expect(errors.map((e) => e.property)).toEqual(['schedule']);
+  });
+
   it('rejects html longer than the limit', async () => {
     const atLimit = '<p>' + 'a'.repeat(QUICK_POST_HTML_MAX_LENGTH - 7) + '</p>';
     expect(await check({ ...valid, html: atLimit })).toEqual([]);

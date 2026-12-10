@@ -215,6 +215,28 @@ describe('QuickPostService', () => {
       ).rejects.toThrow(new QuickPostError('Пустой пост'));
     });
 
+    it('publishes the plain text when html is null or empty', async () => {
+      for (const html of [null, '']) {
+        const { service, deps } = make();
+        const result = await service.publish(
+          'org-1',
+          {
+            text: 'a <b>x</b>',
+            html,
+            media: [],
+            integrationIds: ['vk-1'],
+            schedule: { type: 'now' },
+          },
+          'WEB'
+        );
+        expect(result.failed).toEqual([]);
+        expect(
+          deps.postsService.mapTypeToPost.mock.calls[0][0].posts[0].value[0]
+            .content
+        ).toBe('<p>a &lt;b&gt;x&lt;/b&gt;</p>');
+      }
+    });
+
     it('keeps the plain-text conversion when html is absent', async () => {
       const { service, deps } = make();
       await service.publish(

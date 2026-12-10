@@ -30,8 +30,11 @@ export type QuickPostMedia = { id: string; path: string };
 
 export type QuickPostInput = {
   text: string;
-  /** Editor HTML from the phone; optional, sanitized, wins over `text`. */
-  html?: string;
+  /**
+   * Editor HTML from the phone; optional, sanitized, wins over `text`.
+   * Missing, null or '' all mean plain `text`.
+   */
+  html?: string | null;
   media: QuickPostMedia[];
   integrationIds: string[];
   schedule: QuickPostSchedule;
@@ -73,7 +76,7 @@ const escapeHtml = (value: string) =>
 export const quickPostContent = (
   input: Pick<QuickPostInput, 'text' | 'html'>
 ) => {
-  if (input.html === undefined) {
+  if (!input.html) {
     return plainTextToHtml(input.text);
   }
   if (postContentDepth(input.html) > POST_CONTENT_MAX_DEPTH) {
@@ -222,7 +225,7 @@ export class QuickPostService {
     }
     const content = quickPostContent(input);
     const visibleText =
-      input.html !== undefined ? postContentPlainText(content) : input.text;
+      input.html ? postContentPlainText(content) : input.text;
     if (!visibleText.trim() && !input.media.length) {
       throw new QuickPostError('Пустой пост');
     }

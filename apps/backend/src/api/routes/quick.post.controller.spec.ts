@@ -40,6 +40,19 @@ describe('QuickPostController', () => {
     expect('html' in service.publish.mock.calls[1][1]).toBe(false);
   });
 
+  it('treats html null or empty as absent', async () => {
+    const service = {
+      publish: vi.fn().mockResolvedValue({ published: [], failed: [] }),
+    };
+    const controller = new QuickPostController(service as any);
+
+    await controller.publish(org, { ...body, html: null as any });
+    await controller.publish(org, { ...body, html: '' });
+
+    expect(service.publish.mock.calls[0][1]).toEqual(body);
+    expect(service.publish.mock.calls[1][1]).toEqual(body);
+  });
+
   it('passes a dated schedule through with its date', async () => {
     const service = {
       publish: vi.fn().mockResolvedValue({ published: [], failed: [] }),
