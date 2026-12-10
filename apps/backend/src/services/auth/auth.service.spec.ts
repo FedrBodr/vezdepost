@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import dayjs from 'dayjs';
 import { AuthService as AuthChecker } from '@gitroom/helpers/auth/auth.service';
 import { CreateOrgUserDto } from '@gitroom/nestjs-libraries/dtos/auth/create.org.user.dto';
 import { LoginUserDto } from '@gitroom/nestjs-libraries/dtos/auth/login.user.dto';
@@ -147,5 +148,77 @@ describe('AuthService tokens', () => {
     });
     expect(await service.activate(invite, '')).toBe(false);
     expect(users.activateUser).not.toHaveBeenCalled();
+  });
+
+  it('accepts a team invite link and keeps only its invite fields', () => {
+    const { service } = setup();
+    const token = AuthChecker.signPurposeJWT('team_invite', {
+      email: 'new@example.test',
+      role: 'ADMIN',
+      orgId: 'org-1',
+      id: 'invite-1',
+      timeLimit: dayjs().add(2, 'day').format('YYYY-MM-DD HH:mm:ss'),
+    });
+    expect(service.getOrgFromCookie(token)).toEqual({
+      email: 'new@example.test',
+      role: 'ADMIN',
+      orgId: 'org-1',
+      id: 'invite-1',
+    });
+  });
+
+  it('an invite link sent before the change still works until it expires', () => {
+    const { service } = setup();
+    const invite = (timeLimit: string) =>
+      AuthChecker.signJWT({
+        email: 'new@example.test',
+        role: 'USER',
+        sendEmail: true,
+        orgId: 'org-1',
+        id: 'invite-1',
+        timeLimit,
+      });
+    expect(
+      service.getOrgFromCookie(
+        invite(dayjs().add(1, 'day').format('YYYY-MM-DD HH:mm:ss'))
+      )
+    ).toMatchObject({ orgId: 'org-1', id: 'invite-1', role: 'USER' });
+    expect(
+      service.getOrgFromCookie(
+        invite(dayjs().subtract(1, 'minute').format('YYYY-MM-DD HH:mm:ss'))
+      )
+    ).toBe(false);
+  });
+
+  it('rejects tokens that are not team invites', () => {
+    const { service } = setup();
+    const future = dayjs().add(1, 'day').format('YYYY-MM-DD HH:mm:ss');
+    const tokens = [
+      // no expiry
+      AuthChecker.signJWT({ orgId: 'org-1', id: 'invite-1', role: 'ADMIN' }),
+      // unknown role
+      AuthChecker.signJWT({
+        orgId: 'org-1',
+        id: 'invite-1',
+        role: 'SUPERADMIN',
+        timeLimit: future,
+      }),
+      AuthChecker.signPurposeJWT('modify_subscription', {
+        orgId: 'org-1',
+        id: 'invite-1',
+        role: 'ADMIN',
+        timeLimit: future,
+      }),
+      AuthChecker.signSessionJWT({
+        orgId: 'org-1',
+        id: 'invite-1',
+        role: 'ADMIN',
+        timeLimit: future,
+      }),
+      'garbage',
+    ];
+    for (const token of tokens) {
+      expect(service.getOrgFromCookie(token)).toBe(false);
+    }
   });
 });
