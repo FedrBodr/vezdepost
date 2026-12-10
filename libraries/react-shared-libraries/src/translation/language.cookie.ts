@@ -34,7 +34,15 @@ export const readLanguageCookie = (cookies: string): string | undefined => {
     .map((part) => part.trim())
     .find((part) => part.startsWith(prefix));
 
-  return entry ? decodeURIComponent(entry.slice(prefix.length)) : undefined;
+  if (!entry) {
+    return undefined;
+  }
+  try {
+    return decodeURIComponent(entry.slice(prefix.length));
+  } catch {
+    // a malformed value must not stop i18n from starting
+    return undefined;
+  }
 };
 
 // The server sets <html lang>. When a page falls back to client rendering

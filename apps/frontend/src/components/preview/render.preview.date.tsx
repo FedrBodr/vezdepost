@@ -2,6 +2,7 @@
 
 import { FC } from 'react';
 import dayjs from 'dayjs';
+// Same locale list as launches/calendar.tsx: keep both in sync with i18n.config.
 import 'dayjs/locale/en';
 import 'dayjs/locale/he';
 import 'dayjs/locale/ru';

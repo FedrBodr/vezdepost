@@ -54,6 +54,7 @@ describe('language contract', () => {
   it('reads the language cookie among other cookies', () => {
     expect(readLanguageCookie('a=1; i18next=ru; b=2')).toBe('ru');
     expect(readLanguageCookie('a=1')).toBeUndefined();
+    expect(readLanguageCookie('i18next=%E0%A4%A')).toBeUndefined();
   });
 
   it('prefers <html lang> and falls back to the cookie when it is empty', () => {

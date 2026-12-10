@@ -166,16 +166,29 @@ describe('MobileQueueScreen', () => {
     });
   });
 
-  it('names a channel once when the same post went to it twice', async () => {
+  it('keeps two same-moment posts in one channel as separate rows', () => {
     queue.data = {
       posts: [item, { ...item, id: 'p2', group: 'g2' }],
     };
-    confirm.mockResolvedValueOnce(true);
-    fetchMock.mockResolvedValue({ ok: true } as Response);
     render(<MobileQueueScreen />);
-    expect(screen.getByText('Мой VK')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Удалить' }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(screen.getAllByRole('button', { name: 'Удалить' })).toHaveLength(2);
+  });
+
+  it('does not merge media-only posts that share a slot', () => {
+    queue.data = {
+      posts: [
+        { ...item, content: '' },
+        {
+          ...item,
+          id: 'p2',
+          group: 'g2',
+          content: '',
+          integration: { ...item.integration, id: 'tg-1', name: 'Канал' },
+        },
+      ],
+    };
+    render(<MobileQueueScreen />);
+    expect(screen.getAllByRole('button', { name: 'Удалить' })).toHaveLength(2);
   });
 
   it('keeps same-text posts at different times apart', () => {

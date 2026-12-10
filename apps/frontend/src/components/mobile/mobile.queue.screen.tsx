@@ -37,6 +37,7 @@ const excerpt = (html: string) => {
  * the quick post service (shared with the chat assistant) stays as it is.
  */
 type QueueGroup = {
+  /** First group of the row, used as the React key; delete uses `groups`. */
   group: string;
   groups: string[];
   firstId: string;
@@ -57,13 +58,19 @@ export const groupQueue = (posts: HistoryItem[]): QueueGroup[] => {
   for (const post of posts) {
     const state = post.state || 'QUEUE';
     const moment = sameMoment(post);
-    const existing = byGroup.get(post.group) || byMoment.get(moment);
+    // Merge by moment only for a post with text going to a channel the row
+    // does not have yet: two posts in one channel, or two media-only posts,
+    // are separate posts and must stay separate rows (and separate deletes).
+    const sibling = byMoment.get(moment);
+    const existing =
+      byGroup.get(post.group) ||
+      (stripHtml(post.content) &&
+      sibling &&
+      !sibling.channels.some((c) => c.id === post.integration.id)
+        ? sibling
+        : undefined);
     if (existing) {
-      // the same text sent twice to one channel at one moment is still one
-      // channel on the row; its group is kept so a delete removes both
-      if (!existing.channels.some((c) => c.id === post.integration.id)) {
-        existing.channels.push(post.integration);
-      }
+      existing.channels.push(post.integration);
       existing.states.push(state);
       existing.releaseURL = existing.releaseURL || post.releaseURL || '';
       if (!existing.groups.includes(post.group)) {
@@ -83,7 +90,9 @@ export const groupQueue = (posts: HistoryItem[]): QueueGroup[] => {
       channels: [post.integration],
     };
     byGroup.set(post.group, row);
-    byMoment.set(moment, row);
+    if (!byMoment.has(moment)) {
+      byMoment.set(moment, row);
+    }
     rows.push(row);
   }
   return rows;
