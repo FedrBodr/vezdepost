@@ -1066,5 +1066,7 @@
   "onboarding_done_title": "Almost done",
   "onboarding_done_description": "Create a post in the calendar: pick a day, write the text and choose the channels. It will be published at the set time.",
   "onboarding_assistant_hint": "You can also post straight from a messenger: send the text to our bot and it becomes a post.",
-  "onboarding_help_hint": "Something not working? Write to the author, I will help:"
+  "onboarding_help_hint": "Something not working? Write to the author, I will help:",
+  "delete_account_enter_password": "Enter your password to confirm",
+  "delete_account_enter_email": "Type your email address to confirm: {{email}}"
 }

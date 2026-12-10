@@ -2,9 +2,22 @@ import { AuthService as AuthChecker } from '@gitroom/helpers/auth/auth.service';
 
 const PURPOSE = 'onboarding_unsubscribe';
 
-/** Never expires: an unsubscribe link in an old email must keep working. */
+/**
+ * Never expires: an unsubscribe link in an old email must keep working.
+ * Signed with its own key, so it is useless anywhere but the unsubscribe page.
+ */
 export const signOnboardingUnsubscribeToken = (userId: string) =>
-  AuthChecker.signJWT({ id: userId, purpose: PURPOSE });
+  AuthChecker.signPurposeJWT(PURPOSE, { id: userId });
+
+const readToken = (token: string) => {
+  try {
+    return AuthChecker.verifyPurposeJWT<{ id?: unknown }>(PURPOSE, token);
+  } catch {
+    // links already sent were signed with JWT_SECRET itself; they still
+    // unsubscribe, while the session check no longer accepts them
+    return AuthChecker.verifyJWT(token) as { id?: unknown; purpose?: unknown };
+  }
+};
 
 /** The user id of a valid unsubscribe token, or null for anything else. */
 export const verifyOnboardingUnsubscribeToken = (token?: string) => {
@@ -12,10 +25,7 @@ export const verifyOnboardingUnsubscribeToken = (token?: string) => {
     return null;
   }
   try {
-    const payload = AuthChecker.verifyJWT(token) as {
-      id?: unknown;
-      purpose?: unknown;
-    };
+    const payload = readToken(token);
     return payload?.purpose === PURPOSE && typeof payload.id === 'string'
       ? payload.id
       : null;

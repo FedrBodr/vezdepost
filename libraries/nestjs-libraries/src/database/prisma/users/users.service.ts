@@ -7,6 +7,8 @@ import {
 import { UsersRepository } from '@gitroom/nestjs-libraries/database/prisma/users/users.repository';
 import { Provider, Role } from '@prisma/client';
 import { UserDetailDto } from '@gitroom/nestjs-libraries/dtos/users/user.details.dto';
+import { DeleteAccountDto } from '@gitroom/nestjs-libraries/dtos/users/delete-account.dto';
+import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { EmailNotificationsDto } from '@gitroom/nestjs-libraries/dtos/users/email-notifications.dto';
 import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
 import { resolveUserCalendarZone } from '@gitroom/nestjs-libraries/database/prisma/users/user-timezone';
@@ -112,6 +114,26 @@ export class UsersService {
     }
 
     return ownedOrgs;
+  }
+
+  async confirmAccountDeletion(userId: string, body: DeleteAccountDto) {
+    const user = await this._usersRepository.getUserById(userId);
+    const confirmed = !user
+      ? false
+      : user.password
+      ? !!body?.password &&
+        AuthService.comparePassword(body.password, user.password)
+      : !!body?.email &&
+        body.email.trim().toLowerCase() === user.email.toLowerCase();
+
+    if (!confirmed) {
+      throw new HttpException(
+        user?.password
+          ? 'Wrong password, the account was not deleted'
+          : 'The email does not match, the account was not deleted',
+        400
+      );
+    }
   }
 
   async deleteAccount(userId: string) {

@@ -41,6 +41,25 @@ describe('onboarding unsubscribe token', () => {
     ).toBeNull();
   });
 
+  it('keeps unsubscribing with links already sent (legacy JWT_SECRET tokens)', () => {
+    expect(
+      verifyOnboardingUnsubscribeToken(
+        AuthChecker.signJWT({ id: 'user-1', purpose: 'onboarding_unsubscribe' })
+      )
+    ).toBe('user-1');
+  });
+
+  it('is signed apart from JWT_SECRET and session tokens', () => {
+    const token = signOnboardingUnsubscribeToken('user-1');
+    expect(() => AuthChecker.verifyJWT(token)).toThrow();
+    expect(() => AuthChecker.verifySessionJWT(token)).toThrow();
+    expect(
+      verifyOnboardingUnsubscribeToken(
+        AuthChecker.signSessionJWT({ id: 'user-1' })
+      )
+    ).toBeNull();
+  });
+
   it('rejects garbage and missing tokens', () => {
     expect(verifyOnboardingUnsubscribeToken('not-a-jwt')).toBeNull();
     expect(verifyOnboardingUnsubscribeToken(undefined)).toBeNull();
