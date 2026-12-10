@@ -147,6 +147,18 @@ describe('MobileEditor panel', () => {
   const lastHtml = (onChange: ReturnType<typeof vi.fn>) =>
     onChange.mock.calls[onChange.mock.calls.length - 1][0].html;
 
+  it('asks for the address in a url field', async () => {
+    const { editor } = await setup();
+    act(() => {
+      editor.commands.setTextSelection({ from: 8, to: 11 });
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Ссылка' }));
+    const input = screen.getByLabelText('Адрес ссылки') as HTMLInputElement;
+    expect(input.type).toBe('url');
+    expect(input.inputMode).toBe('url');
+    expect(input.form?.noValidate).toBe(true);
+  });
+
   it('shows five buttons of at least 44px', async () => {
     await setup();
     const toolbar = screen.getByRole('toolbar', { name: 'Оформление текста' });
@@ -241,7 +253,7 @@ describe('MobileEditor panel', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it('accepts a bare domain like the desktop editor', async () => {
+  it('accepts a bare domain and links it over https', async () => {
     const { editor, onChange } = await setup();
     act(() => {
       editor.commands.setTextSelection({ from: 8, to: 11 });
@@ -251,7 +263,10 @@ describe('MobileEditor panel', () => {
       target: { value: 'vezdepost.ru' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Готово' }));
-    expect(lastHtml(onChange)).toContain('href="vezdepost.ru">мир</a>');
+    expect(lastHtml(onChange)).toContain('href="https://vezdepost.ru">мир</a>');
+    expect(
+      (document.querySelector('form input') as HTMLInputElement | null)
+    ).toBeNull();
   });
 
   it('turns lines into bulleted and numbered lists', async () => {

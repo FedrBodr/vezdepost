@@ -159,7 +159,7 @@ const LinkSheet: FC<{
     >
       <input
         autoFocus
-        type="text"
+        type="url"
         inputMode="url"
         autoCapitalize="none"
         autoCorrect="off"
@@ -267,10 +267,16 @@ export const MobileEditor: FC<{
   }, [editor]);
 
   const applyLink = useCallback(
-    (url: string) => {
+    (typed: string) => {
       if (!editor || !linkRange) {
         return;
       }
+      // A bare domain ("vk.com") gets https://: the server keeps only
+      // http(s) links, so a scheme-less href would be dropped on save.
+      const url =
+        typed && !/^[a-z][a-z0-9+.-]*:/i.test(typed)
+          ? `https://${typed}`
+          : typed;
       // The address goes through the desktop link rules (setLink's
       // isAllowedUri) before anything is inserted; a rejected one keeps the
       // sheet open instead of leaving an empty or unsafe link behind.
