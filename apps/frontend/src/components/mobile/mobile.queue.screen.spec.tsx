@@ -23,6 +23,11 @@ const history = vi.hoisted(() => ({
 }));
 const fetchMock = vi.hoisted(() => vi.fn());
 const confirm = vi.hoisted(() => vi.fn());
+// Renders whatever the screen opens in a modal, so its buttons can be tapped.
+const modal = vi.hoisted(() => ({
+  current: null as null | { children: any; onClose?: () => void },
+  openModal: vi.fn(),
+}));
 
 vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
   useT: () => (_key: string, fallback: string) => fallback,
@@ -39,8 +44,35 @@ vi.mock('@gitroom/helpers/utils/custom.fetch', () => ({
 vi.mock('@gitroom/react/helpers/delete.dialog', () => ({
   deleteDialog: confirm,
 }));
+vi.mock('@gitroom/frontend/components/layout/new-modal', () => ({
+  useModals: () => modal,
+}));
 
 import { MobileQueueScreen } from './mobile.queue.screen';
+
+const ModalHost = () => {
+  const [, rerender] = React.useState(0);
+  modal.openModal.mockImplementation((params: any) => {
+    modal.current = params;
+    rerender((n) => n + 1);
+  });
+  const close = () => {
+    modal.current?.onClose?.();
+    modal.current = null;
+    rerender((n) => n + 1);
+  };
+  return modal.current ? (
+    <div role="dialog">{modal.current.children(close)}</div>
+  ) : null;
+};
+
+const renderWithModal = () =>
+  render(
+    <>
+      <MobileQueueScreen />
+      <ModalHost />
+    </>
+  );
 
 const item = {
   id: 'p1',
@@ -67,6 +99,8 @@ beforeEach(() => {
   history.mutate.mockClear();
   fetchMock.mockReset();
   confirm.mockReset();
+  modal.current = null;
+  modal.openModal.mockReset();
   window.open = vi.fn();
 });
 
@@ -129,6 +163,115 @@ describe('MobileQueueScreen', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(confirm.mock.calls[0][0]).toContain('Мой VK, Канал');
     expect(fetchMock).toHaveBeenCalledWith('/posts/g1', { method: 'DELETE' });
+  });
+
+  const tg = {
+    ...item.integration,
+    id: 'tg-1',
+    name: 'Канал',
+    picture: '/tg.jpg',
+  };
+  // Two independent posts: same text and time, different channels.
+  const twoPosts = () => {
+    queue.data = {
+      posts: [
+        item,
+        { ...item, id: 'p2', group: 'g2', integration: tg },
+        {
+          ...item,
+          id: 'p3',
+          group: 'g3',
+          content: '<p>Другой пост</p>',
+          integration: tg,
+        },
+      ],
+    };
+    fetchMock.mockResolvedValue({ ok: true } as Response);
+  };
+
+  it('shows same-text, same-time posts in different channels as one row', () => {
+    twoPosts();
+    render(<MobileQueueScreen />);
+    expect(screen.getAllByRole('button', { name: 'Удалить' })).toHaveLength(2);
+    expect(screen.getByText('Мой VK, Канал')).toBeTruthy();
+  });
+
+  it('deleting one of two same-text, same-time posts leaves the other alone', async () => {
+    twoPosts();
+    renderWithModal();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Удалить' })[0]);
+    expect(confirm).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Только: Канал' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(fetchMock).toHaveBeenCalledWith('/posts/g2', { method: 'DELETE' });
+    expect(fetchMock).not.toHaveBeenCalledWith('/posts/g1', {
+      method: 'DELETE',
+    });
+    expect(fetchMock).not.toHaveBeenCalledWith('/posts/g3', {
+      method: 'DELETE',
+    });
+  });
+
+  it('deletes every channel of a merged row only when asked to, naming them', async () => {
+    twoPosts();
+    renderWithModal();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Удалить' })[0]);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Удалить в 2 каналах: Мой VK, Канал' })
+    );
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(fetchMock).toHaveBeenCalledWith('/posts/g1', { method: 'DELETE' });
+    expect(fetchMock).toHaveBeenCalledWith('/posts/g2', { method: 'DELETE' });
+  });
+
+  it('deletes nothing when the merged-row choice is cancelled', async () => {
+    twoPosts();
+    renderWithModal();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Удалить' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+    await waitFor(() => expect(modal.current).toBeNull());
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps two same-moment posts in one channel as separate rows', () => {
+    queue.data = {
+      posts: [item, { ...item, id: 'p2', group: 'g2' }],
+    };
+    render(<MobileQueueScreen />);
+    expect(screen.getAllByRole('button', { name: 'Удалить' })).toHaveLength(2);
+  });
+
+  it('does not merge media-only posts that share a slot', () => {
+    queue.data = {
+      posts: [
+        { ...item, content: '' },
+        {
+          ...item,
+          id: 'p2',
+          group: 'g2',
+          content: '',
+          integration: { ...item.integration, id: 'tg-1', name: 'Канал' },
+        },
+      ],
+    };
+    render(<MobileQueueScreen />);
+    expect(screen.getAllByRole('button', { name: 'Удалить' })).toHaveLength(2);
+  });
+
+  it('keeps same-text posts at different times apart', () => {
+    queue.data = {
+      posts: [
+        item,
+        {
+          ...item,
+          id: 'p2',
+          group: 'g2',
+          publishDate: '2026-10-21T08:30:00.000Z',
+        },
+      ],
+    };
+    render(<MobileQueueScreen />);
+    expect(screen.getAllByRole('button', { name: 'Удалить' })).toHaveLength(2);
   });
 
   it('does nothing when deletion is declined', async () => {

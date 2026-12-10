@@ -9,6 +9,8 @@ import {
 } from './i18n.config';
 import {
   persistLanguageCookie,
+  readLanguageCookie,
+  resolveInitialLanguage,
   serializeLanguageCookie,
 } from './language.cookie';
 
@@ -47,5 +49,18 @@ describe('language contract', () => {
   it('persists a client-readable language cookie', () => {
     persistLanguageCookie('ru');
     expect(document.cookie).toContain('i18next=ru');
+  });
+
+  it('reads the language cookie among other cookies', () => {
+    expect(readLanguageCookie('a=1; i18next=ru; b=2')).toBe('ru');
+    expect(readLanguageCookie('a=1')).toBeUndefined();
+    expect(readLanguageCookie('i18next=%E0%A4%A')).toBeUndefined();
+  });
+
+  it('prefers <html lang> and falls back to the cookie when it is empty', () => {
+    expect(resolveInitialLanguage('de', 'i18next=ru')).toBe('de');
+    expect(resolveInitialLanguage('', 'i18next=ru')).toBe('ru');
+    expect(resolveInitialLanguage('', 'i18next=bogus')).toBe(fallbackLng);
+    expect(resolveInitialLanguage('', '')).toBe(fallbackLng);
   });
 });

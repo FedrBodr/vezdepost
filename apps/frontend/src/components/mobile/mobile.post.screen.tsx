@@ -126,6 +126,8 @@ export const MobilePostScreen: FC = () => {
   }, [searchParams, t]);
 
   // Drop remembered ids that no longer exist or are inactive once channels load.
+  // With exactly one active channel and nothing selected, select it: there is
+  // nothing to choose, so "pick at least one channel" would only be noise.
   const activeIds = useMemo(
     () => new Set(channels.filter(isActive).map((c) => c.id)),
     [channels]
@@ -136,6 +138,9 @@ export const MobilePostScreen: FC = () => {
     }
     setDraft((current) => {
       const selected = current.selected.filter((id) => activeIds.has(id));
+      if (!selected.length && activeIds.size === 1) {
+        return { ...current, selected: [...activeIds] };
+      }
       return selected.length === current.selected.length
         ? current
         : { ...current, selected };
