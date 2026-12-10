@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { QuickPostError, QuickPostService } from './quick.post.service';
+import {
+  QuickPostError,
+  QuickPostService,
+  validationMessage,
+} from './quick.post.service';
 
 const integrations = [
   {
@@ -328,6 +332,35 @@ describe('QuickPostService', () => {
 
     await expect(service.publish('org-1', input as any, 'WEB')).rejects.toThrow(
       new QuickPostError(message)
+    );
+  });
+});
+
+describe('validationMessage', () => {
+  const failing = (code: string, limit?: number) => ({
+    ...validResult('MAX'),
+    contentError: 'Body exceeds the 4000-grapheme limit.',
+    contentMessages: [
+      { code, severity: 'error', limit, message: 'English text' },
+    ],
+  });
+
+  // Verified adapters report limits as English diagnostics, not tooLong.
+  it('words the shared content diagnostics in Russian', () => {
+    expect(validationMessage(failing('text-too-long', 4000))).toBe(
+      'слишком длинный текст (максимум 4000)'
+    );
+    expect(validationMessage(failing('too-many-media', 10))).toBe(
+      'слишком много вложений (максимум 10)'
+    );
+    expect(validationMessage(failing('unsupported-media'))).toBe(
+      'канал не принимает такие вложения'
+    );
+  });
+
+  it('keeps the diagnostic text for codes it does not know', () => {
+    expect(validationMessage(failing('something-new'))).toBe(
+      'Body exceeds the 4000-grapheme limit.'
     );
   });
 });

@@ -5,6 +5,7 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/posts/post.validation';
 import type { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import type { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
+import type { CapabilityDiagnostic } from '@gitroom/helpers/utils/platform.capability.types';
 
 /** A problem the user can fix; its message is shown as is. */
 export class QuickPostError extends Error {
@@ -64,7 +65,34 @@ export const plainTextToHtml = (text: string) =>
     .map((line) => `<p>${escapeHtml(line)}</p>`)
     .join('');
 
-export const validationMessage = (item: PostValidationResult) => {
+/**
+ * The shared content check words its errors in English for the dashboard;
+ * the phone and the assistant show them as is, so the common ones are
+ * reworded by diagnostic code. Unknown codes keep the original text.
+ */
+const contentErrorMessage = (
+  item: PostValidationResult & {
+    contentMessages?: Pick<CapabilityDiagnostic, 'code' | 'severity' | 'limit'>[];
+  }
+) => {
+  const diagnostic = item.contentMessages?.find(
+    ({ severity }) => severity === 'error'
+  );
+  switch (diagnostic?.code) {
+    case 'text-too-long':
+      return `слишком длинный текст (максимум ${diagnostic.limit})`;
+    case 'too-many-media':
+      return `слишком много вложений (максимум ${diagnostic.limit})`;
+    case 'unsupported-media':
+      return 'канал не принимает такие вложения';
+    default:
+      return item.contentError || 'контент не подходит для канала';
+  }
+};
+
+export const validationMessage = (
+  item: Parameters<typeof contentErrorMessage>[0]
+) => {
   const failure = selectPostValidationFailure([item], false);
   switch (failure?.category) {
     case 'empty-content':
@@ -79,7 +107,7 @@ export const validationMessage = (item: PostValidationResult) => {
     case 'too-long':
       return `слишком длинный текст (максимум ${item.maximumCharacters})`;
     case 'content-error':
-      return item.contentError || 'контент не подходит для канала';
+      return contentErrorMessage(item);
     default:
       return undefined;
   }
