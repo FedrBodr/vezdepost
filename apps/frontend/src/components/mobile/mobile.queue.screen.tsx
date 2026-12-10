@@ -5,6 +5,7 @@ import dayjs from 'dayjs';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
+import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import {
   QueueItem,
   useMobileQueue,
@@ -32,14 +33,17 @@ const excerpt = (html: string) => {
 /**
  * One row per post: a desktop post spans several channels under one group,
  * and a quick post (/posts/quick) creates one group per channel with the same
- * text and the same date. Rows merge both, so the row lists every channel and
- * every group a delete would affect. Merging happens only here, on display:
- * the quick post service (shared with the chat assistant) stays as it is.
+ * text and the same date. Rows merge both for display only: nothing in the
+ * data proves that same-text, same-time groups came from one quick post (the
+ * quick post service, shared with the chat assistant, stays as it is), so a
+ * merged row never deletes on a guess — see `MergedDeleteChoice`.
  */
+type QueuePart = { group: string; channels: QueueItem['integration'][] };
 type QueueGroup = {
-  /** First group of the row, used as the React key; delete uses `groups`. */
+  /** First group of the row, used as the React key; delete uses `parts`. */
   group: string;
-  groups: string[];
+  /** Post groups in the row, each with its channels; one per real post. */
+  parts: QueuePart[];
   firstId: string;
   content: string;
   publishDate: string;
@@ -73,15 +77,18 @@ export const groupQueue = (posts: HistoryItem[]): QueueGroup[] => {
       existing.channels.push(post.integration);
       existing.states.push(state);
       existing.releaseURL = existing.releaseURL || post.releaseURL || '';
-      if (!existing.groups.includes(post.group)) {
-        existing.groups.push(post.group);
+      const part = existing.parts.find((p) => p.group === post.group);
+      if (part) {
+        part.channels.push(post.integration);
+      } else {
+        existing.parts.push({ group: post.group, channels: [post.integration] });
       }
       byGroup.set(post.group, existing);
       continue;
     }
     const row: QueueGroup = {
       group: post.group,
-      groups: [post.group],
+      parts: [{ group: post.group, channels: [post.integration] }],
       firstId: post.id,
       content: post.content,
       publishDate: post.publishDate,
@@ -196,6 +203,61 @@ const FeedRow: FC<{
   );
 };
 
+const channelNames = (channels: QueueItem['integration'][]) =>
+  channels.map((c) => c.name).join(', ');
+
+/**
+ * Delete choice for a row that merges several post groups. The merge is only
+ * a display guess (same text, same time), so the person picks explicitly:
+ * every listed channel, or a single one; nothing is deleted on cancel.
+ */
+export const MergedDeleteChoice: FC<{
+  parts: QueuePart[];
+  onChoose: (groups: string[]) => void;
+}> = ({ parts, onChoose }) => {
+  const t = useT();
+  const all = parts.flatMap((part) => part.channels);
+  return (
+    <div className="flex flex-col gap-[12px]">
+      <p className="text-[15px]">
+        {t(
+          'mobile_feed_delete_merged',
+          'Это одинаковые посты в нескольких каналах. Что удалить?'
+        )}
+      </p>
+      <button
+        type="button"
+        onClick={() => onChoose(parts.map((part) => part.group))}
+        className="min-h-[44px] px-[12px] rounded-[10px] bg-red-800 text-white text-[14px] font-[600]"
+      >
+        {`${t('mobile_feed_delete_in', 'Удалить в')} ${all.length} ${t(
+          'mobile_feed_delete_channels_count',
+          'каналах'
+        )}: ${channelNames(all)}`}
+      </button>
+      {parts.map((part) => (
+        <button
+          key={part.group}
+          type="button"
+          onClick={() => onChoose([part.group])}
+          className="min-h-[44px] px-[12px] rounded-[10px] bg-btnSimple text-amber-400 text-[14px] font-[600]"
+        >
+          {`${t('mobile_feed_delete_only', 'Только')}: ${channelNames(
+            part.channels
+          )}`}
+        </button>
+      ))}
+      <button
+        type="button"
+        onClick={() => onChoose([])}
+        className="min-h-[44px] px-[12px] rounded-[10px] bg-btnSimple text-btnText text-[14px] font-[600]"
+      >
+        {t('mobile_feed_delete_cancel', 'Отмена')}
+      </button>
+    </div>
+  );
+};
+
 /**
  * One feed for every post: upcoming ones first (soonest on top), then sent,
  * failed and overdue ones, newest first.
@@ -203,36 +265,66 @@ const FeedRow: FC<{
 export const MobileQueueScreen: FC = () => {
   const t = useT();
   const fetch = useFetch();
+  const modal = useModals();
   const { data, isLoading, mutate } = useMobileQueue();
   const history = useMobileHistory();
   const upcoming = useMemo(() => groupQueue(data?.posts || []), [data]);
   // A slot can pass between the two fetches; the past list wins then.
   const past = useMemo(() => groupQueue(history.posts), [history.posts]);
   const upcomingOnly = useMemo(() => {
-    const seen = new Set(past.flatMap((group) => group.groups));
-    return upcoming.filter((group) => !group.groups.some((id) => seen.has(id)));
+    const seen = new Set(
+      past.flatMap((group) => group.parts.map((part) => part.group))
+    );
+    return upcoming.filter(
+      (group) => !group.parts.some((part) => seen.has(part.group))
+    );
   }, [upcoming, past]);
+
+  const askMerged = useCallback(
+    (parts: QueuePart[]) =>
+      new Promise<string[]>((resolve) => {
+        modal.openModal({
+          title: t('mobile_feed_delete_title', 'Удалить пост?'),
+          onClose: () => resolve([]),
+          children: (close: () => void) => (
+            <MergedDeleteChoice
+              parts={parts}
+              onChoose={(groups) => {
+                resolve(groups);
+                close();
+              }}
+            />
+          ),
+        });
+      }),
+    [modal, t]
+  );
 
   const remove = useCallback(
     async (group: QueueGroup) => {
-      const names = group.channels.map((c) => c.name).join(', ');
-      const yes = await deleteDialog(
-        `${t('mobile_feed_delete_confirm', 'Удалить этот пост?')} ${t(
-          'mobile_queue_delete_channels',
-          'Каналы: '
-        )}${names}`,
-        t('mobile_queue_delete_yes', 'Удалить')
-      );
-      if (!yes) {
+      let groups: string[];
+      if (group.parts.length > 1) {
+        groups = await askMerged(group.parts);
+      } else {
+        const yes = await deleteDialog(
+          `${t('mobile_feed_delete_confirm', 'Удалить этот пост?')} ${t(
+            'mobile_queue_delete_channels',
+            'Каналы: '
+          )}${channelNames(group.channels)}`,
+          t('mobile_queue_delete_yes', 'Удалить')
+        );
+        groups = yes ? [group.group] : [];
+      }
+      if (!groups.length) {
         return;
       }
       await Promise.all(
-        group.groups.map((id) => fetch(`/posts/${id}`, { method: 'DELETE' }))
+        groups.map((id) => fetch(`/posts/${id}`, { method: 'DELETE' }))
       );
       mutate();
       history.mutate();
     },
-    [fetch, mutate, history.mutate, t]
+    [askMerged, fetch, mutate, history.mutate, t]
   );
 
   const empty =
