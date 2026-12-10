@@ -7,8 +7,10 @@ import type { PostsService } from '@gitroom/nestjs-libraries/database/prisma/pos
 import type { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import type { CapabilityDiagnostic } from '@gitroom/helpers/utils/platform.capability.types';
 import {
+  POST_CONTENT_MAX_DEPTH,
+  postContentDepth,
   postContentPlainText,
-  sanitizePostContent,
+  sanitizeQuickPostContent,
 } from '@gitroom/helpers/utils/sanitize.post.content';
 
 /** A problem the user can fix; its message is shown as is. */
@@ -63,14 +65,22 @@ const escapeHtml = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /**
- * The post body as editor HTML. Formatted input goes through the same
- * sanitizer as the desktop editor's posts (CreatePostDto); callers without
- * it (the chat assistant, older clients) keep the plain-text conversion.
+ * The post body as editor HTML. Formatted input from the phone keeps only the
+ * mobile panel's markup (sanitizeQuickPostContent) and is refused when nested
+ * deeper than any editor produces; callers without it (the chat assistant,
+ * older clients) keep the plain-text conversion unchanged.
  */
-export const quickPostContent = (input: Pick<QuickPostInput, 'text' | 'html'>) =>
-  input.html !== undefined
-    ? sanitizePostContent(input.html)
-    : plainTextToHtml(input.text);
+export const quickPostContent = (
+  input: Pick<QuickPostInput, 'text' | 'html'>
+) => {
+  if (input.html === undefined) {
+    return plainTextToHtml(input.text);
+  }
+  if (postContentDepth(input.html) > POST_CONTENT_MAX_DEPTH) {
+    throw new QuickPostError('Слишком сложное оформление текста');
+  }
+  return sanitizeQuickPostContent(input.html);
+};
 
 /** Plain text to the editor's HTML: one paragraph per non-empty line. */
 export const plainTextToHtml = (text: string) =>

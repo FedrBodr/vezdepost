@@ -158,15 +158,40 @@ describe('QuickPostService', () => {
     it('uses the editor html instead of the plain text', async () => {
       const html =
         '<p><strong>Bold</strong> and <em>italic</em> <a href="https://vezdepost.ru" target="_blank" rel="noopener noreferrer nofollow">link</a></p><ul><li><p>one</p></li></ul><ol><li><p>two</p></li></ol>';
-      // Same result as a desktop post through CreatePostDto: formatting kept,
-      // the link's target/rel dropped by the shared sanitizer.
+      // Same stored markup as the desktop post for this input: formatting
+      // kept, the link's target/rel dropped.
       expect(await publishHtml(html)).toBe(sanitizePostContent(html));
       expect(await publishHtml(html)).toBe(
         '<p><strong>Bold</strong> and <em>italic</em> <a href="https://vezdepost.ru">link</a></p><ul><li><p>one</p></li></ul><ol><li><p>two</p></li></ol>'
       );
     });
 
-    it('sanitizes it with the desktop allowlist', async () => {
+    it('drops a remote image (tracking pixel) and keeps the text', async () => {
+      expect(
+        await publishHtml('<p>x</p><img src="https://evil.test/p.gif">')
+      ).toBe('<p>x</p>');
+    });
+
+    it('refuses deeply nested html with a user error instead of crashing', async () => {
+      const { service, deps } = make();
+      const deep = '<span>'.repeat(5000) + 'x' + '</span>'.repeat(5000);
+      await expect(
+        service.publish(
+          'org-1',
+          {
+            text: 'x',
+            html: deep,
+            media: [],
+            integrationIds: ['vk-1'],
+            schedule: { type: 'now' },
+          },
+          'WEB'
+        )
+      ).rejects.toThrow(new QuickPostError('Слишком сложное оформление текста'));
+      expect(deps.postsService.createPost).not.toHaveBeenCalled();
+    });
+
+    it('sanitizes it with the mobile allowlist', async () => {
       const content = await publishHtml(
         '<p onclick="steal()">Hi<script>alert(1)</script> <a href="javascript:alert(1)">x</a></p><iframe src="https://evil.test"></iframe>'
       );
@@ -207,6 +232,42 @@ describe('QuickPostService', () => {
           .content
       ).toBe('<p>a &lt;b&gt;not bold&lt;/b&gt;</p><p>b &amp; c</p>');
     });
+  });
+
+  it('without html, content is byte-for-byte the pre-html conversion', async () => {
+    // Verbatim copy of the conversion publish() used before the html field.
+    const before = (text: string) =>
+      text
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map(
+          (line) =>
+            `<p>${line
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;')}</p>`
+        )
+        .join('');
+    const texts = [
+      'Hi',
+      'a <b>not bold</b>\n\nb & c',
+      '  padded  \n\n\n<script>alert(1)</script>\n"quotes" \'single\' &amp;',
+      'Эмодзи 🎉\r\nвторая строка\t\n<img src="https://evil.test/p.gif">',
+      '<span>'.repeat(5000),
+    ];
+    for (const text of texts) {
+      const { service, deps } = make();
+      await service.publish(
+        'org-1',
+        { text, media: [], integrationIds: ['vk-1'], schedule: { type: 'now' } },
+        'WEB'
+      );
+      expect(
+        deps.postsService.mapTypeToPost.mock.calls[0][0].posts[0].value[0]
+          .content
+      ).toBe(before(text));
+    }
   });
 
   it('uses one organization-wide free slot for every channel in queue', async () => {

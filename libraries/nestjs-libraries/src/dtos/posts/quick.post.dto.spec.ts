@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { describe, expect, it } from 'vitest';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { QuickPostDto } from './quick.post.dto';
+import { QUICK_POST_HTML_MAX_LENGTH, QuickPostDto } from './quick.post.dto';
 
 const check = async (body: unknown) =>
   validate(plainToInstance(QuickPostDto, body), {
@@ -59,6 +59,14 @@ describe('QuickPostDto', () => {
     );
     const errors = await check({ ...valid, html: 42 });
     expect(errors.map((e) => e.property)).toEqual(['html']);
+  });
+
+  it('rejects html longer than the limit', async () => {
+    const atLimit = '<p>' + 'a'.repeat(QUICK_POST_HTML_MAX_LENGTH - 7) + '</p>';
+    expect(await check({ ...valid, html: atLimit })).toEqual([]);
+    const errors = await check({ ...valid, html: atLimit + 'a' });
+    expect(errors.map((e) => e.property)).toEqual(['html']);
+    expect(Object.keys(errors[0].constraints!)).toEqual(['maxLength']);
   });
 
   it('still requires text when html is sent', async () => {

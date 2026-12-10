@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { sanitizePostContent } from './sanitize.post.content';
+import {
+  postContentDepth,
+  sanitizePostContent,
+  sanitizeQuickPostContent,
+} from './sanitize.post.content';
 
 describe('sanitizePostContent', () => {
   it('keeps inline italic and strikethrough marks', () => {
@@ -38,5 +42,37 @@ describe('sanitizePostContent', () => {
     expect(sanitizePostContent('<a href="javascript:alert(1)">x</a>')).toBe(
       '<a>x</a>'
     );
+  });
+});
+
+describe('sanitizeQuickPostContent', () => {
+  it('keeps the mobile panel markup', () => {
+    const html =
+      '<p><strong>b</strong> <em>i</em><br><a href="https://vezdepost.ru">l</a></p><ul><li><p>one</p></li></ul><ol><li><p>two</p></li></ol>';
+    expect(sanitizeQuickPostContent(html)).toBe(html);
+  });
+
+  it('drops a remote image and every tag the panel cannot make, keeping text', () => {
+    expect(
+      sanitizeQuickPostContent(
+        '<p>x</p><img src="https://evil.test/p.gif"><h1>T</h1><span class="font-bold">s</span><u>u</u><mark data-thread-ids="1">m</mark>'
+      )
+    ).toBe('<p>x</p>Tsum');
+  });
+
+  it('keeps only http(s) links and drops other attributes', () => {
+    expect(
+      sanitizeQuickPostContent(
+        '<a href="mailto:a@b.ru">m</a><a href="javascript:alert(1)">j</a><a href="/x">r</a><a href="https://a.ru" target="_blank" class="c" onclick="x()">h</a><p onclick="x()">t<script>alert(1)</script></p>'
+      )
+    ).toBe('<a>m</a><a>j</a><a>r</a><a href="https://a.ru">h</a><p>t</p>');
+  });
+});
+
+describe('postContentDepth', () => {
+  it('measures nesting without recursion, even 5000 levels deep', () => {
+    expect(postContentDepth('<p>a <strong>b</strong></p>')).toBe(3);
+    const deep = '<span>'.repeat(5000) + 'x' + '</span>'.repeat(5000);
+    expect(postContentDepth(deep)).toBe(5001);
   });
 });
