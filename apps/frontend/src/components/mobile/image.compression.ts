@@ -6,12 +6,16 @@ const JPEG_QUALITY = 0.85;
 
 type FileLike = { type: string; size: number };
 
+/** Still images only: GIFs would lose their animation. */
+export const canCompress = (file: FileLike) =>
+  file.type.startsWith('image/') && file.type !== 'image/gif';
+
 export const shouldCompress = (
   file: FileLike,
   width?: number,
   height?: number
 ) => {
-  if (!file.type.startsWith('image/') || file.type === 'image/gif') {
+  if (!canCompress(file)) {
     return false;
   }
   if (file.size > COMPRESS_ABOVE_BYTES) {
@@ -85,7 +89,8 @@ const loadImage = (file: File) =>
 
 /** Browser only. Returns the original file when nothing needs doing or on any failure. */
 export const compressImage = async (file: File): Promise<File> => {
-  if (!shouldCompress(file)) {
+  // Decode every still image: a small file can still exceed MAX_SIDE.
+  if (!canCompress(file)) {
     return file;
   }
   try {

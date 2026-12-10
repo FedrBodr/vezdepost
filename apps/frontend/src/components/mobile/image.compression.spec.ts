@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canCompress,
   shouldCompress,
   sizeProblem,
   targetSize,
@@ -22,6 +23,16 @@ describe('shouldCompress', () => {
     ).toBe(false);
     expect(shouldCompress({ type: 'image/gif', size: 8 * MB })).toBe(false);
     expect(shouldCompress({ type: 'video/mp4', size: 50 * MB })).toBe(false);
+  });
+});
+
+describe('canCompress', () => {
+  // compressImage decodes any such image to read its size: a small file
+  // can still be wider than 2048 px.
+  it('accepts a small still image, rejects GIFs and videos', () => {
+    expect(canCompress({ type: 'image/jpeg', size: 700 * 1024 })).toBe(true);
+    expect(canCompress({ type: 'image/gif', size: 100 })).toBe(false);
+    expect(canCompress({ type: 'video/mp4', size: 100 })).toBe(false);
   });
 });
 

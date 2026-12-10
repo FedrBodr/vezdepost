@@ -148,7 +148,7 @@ const FeedRow: FC<{
           href={href}
           target="_blank"
           rel="noreferrer"
-          className="flex-1 flex items-center justify-center h-[36px] rounded-[10px] bg-btnSimple text-btnText text-[13px] font-[600]"
+          className="flex-1 flex items-center justify-center h-[44px] rounded-[10px] bg-btnSimple text-btnText text-[13px] font-[600]"
         >
           {t('mobile_queue_open', 'Открыть')}
         </a>
@@ -156,7 +156,7 @@ const FeedRow: FC<{
           <button
             type="button"
             onClick={() => onDelete(group)}
-            className="flex-1 h-[36px] rounded-[10px] bg-btnSimple text-amber-400 text-[13px] font-[600]"
+            className="flex-1 h-[44px] rounded-[10px] bg-btnSimple text-amber-400 text-[13px] font-[600]"
           >
             {t('mobile_queue_delete', 'Удалить')}
           </button>
@@ -242,7 +242,7 @@ export const MobileQueueScreen: FC = () => {
         <button
           type="button"
           onClick={history.loadMore}
-          className="h-[40px] rounded-[10px] bg-btnSimple text-btnText text-[14px] font-[600]"
+          className="h-[44px] rounded-[10px] bg-btnSimple text-btnText text-[14px] font-[600]"
         >
           {t('mobile_history_more', 'Показать ещё')}
         </button>
