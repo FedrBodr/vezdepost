@@ -12,6 +12,10 @@ const privacyHtml = readFileSync(
   join(process.cwd(), 'deploy/landing/privacy/index.html'),
   'utf8'
 );
+const termsHtml = readFileSync(
+  join(process.cwd(), 'deploy/landing/terms/index.html'),
+  'utf8'
+);
 
 // Public seller requisites. The address is the region and town only:
 // the seller's home address is never published.
@@ -37,10 +41,7 @@ const publicPages = (): Record<string, string> => {
   const pages: Record<string, string> = {
     'index.html': landingHtml,
     'privacy/index.html': privacyHtml,
-    'terms/index.html': readFileSync(
-      join(process.cwd(), 'deploy/landing/terms/index.html'),
-      'utf8'
-    ),
+    'terms/index.html': termsHtml,
   };
   const blogDir = join(process.cwd(), 'deploy/landing/blog');
   pages['blog/index.html'] = readFileSync(join(blogDir, 'index.html'), 'utf8');
@@ -100,10 +101,15 @@ const createLanding = (options: LandingOptions = {}) => {
   return { dom, window, document: window.document };
 };
 
-const createPrivacy = (options: LandingOptions = {}) => {
-  const dom = new JSDOM(privacyHtml, {
+const createLegalPage = (
+  html: string,
+  url: string,
+  scriptId: string,
+  options: LandingOptions = {}
+) => {
+  const dom = new JSDOM(html, {
     runScripts: 'outside-only',
-    url: 'https://vezdepost.ru/privacy/',
+    url,
   });
   const { window } = dom;
 
@@ -128,13 +134,29 @@ const createPrivacy = (options: LandingOptions = {}) => {
   }
 
   const script = window.document.querySelector<HTMLScriptElement>(
-    'script#privacy-i18n'
+    `script#${scriptId}`
   );
   expect(script).not.toBeNull();
   window.eval(script!.textContent || '');
 
   return { dom, window, document: window.document };
 };
+
+const createPrivacy = (options: LandingOptions = {}) =>
+  createLegalPage(
+    privacyHtml,
+    'https://vezdepost.ru/privacy/',
+    'privacy-i18n',
+    options
+  );
+
+const createTerms = (options: LandingOptions = {}) =>
+  createLegalPage(
+    termsHtml,
+    'https://vezdepost.ru/terms/',
+    'terms-i18n',
+    options
+  );
 
 describe('landing locale detection', () => {
   it.each(['ru', 'ru-RU', 'ru-KZ', 'RU_ru'])(
@@ -242,7 +264,7 @@ describe('landing translations', () => {
       expect(document.querySelector('#pricing h2')?.textContent).toBe(pricing);
       expect(document.querySelector('#faq h2')?.textContent).toBe(faq);
       expect(document.querySelector('#services h2')?.textContent).toContain(
-        language === 'ru' ? 'до 7 дней' : 'in up to 7 days'
+        language === 'ru' ? 'под ключ' : 'set up for you'
       );
     }
   );
@@ -642,6 +664,13 @@ declare global {
       applyLanguage: (language: 'ru' | 'en', persist?: boolean) => void;
       translations: Record<'ru' | 'en', Record<string, string>>;
     };
+    __termsI18n: {
+      languageFromLocale: (locale?: string) => 'ru' | 'en';
+      detectLanguage: () => 'ru' | 'en';
+      getCurrentLanguage: () => 'ru' | 'en';
+      applyLanguage: (language: 'ru' | 'en', persist?: boolean) => void;
+      translations: Record<'ru' | 'en', Record<string, string>>;
+    };
     ym?: (...args: unknown[]) => void;
   }
 }
@@ -669,6 +698,109 @@ describe('public seller requisites', () => {
       }
       expect(html, page).not.toMatch(/ул\.|д\. \d|St\. \d/);
     }
+  });
+});
+
+describe('terms of service and public offer', () => {
+  it('has matching, non-empty Russian and English dictionaries', () => {
+    const { window } = createTerms();
+    const { ru, en } = window.__termsI18n.translations;
+
+    expect(Object.keys(ru).sort()).toEqual(Object.keys(en).sort());
+    expect(Object.values(ru).every(Boolean)).toBe(true);
+    expect(Object.values(en).every(Boolean)).toBe(true);
+  });
+
+  it('binds every terms translation key in both dictionaries', () => {
+    const { document, window } = createTerms();
+    const boundKeys = Array.from(
+      document.querySelectorAll(
+        '[data-i18n], [data-i18n-html], [data-i18n-content], [data-i18n-aria-label]'
+      )
+    ).flatMap((element) =>
+      [
+        element.getAttribute('data-i18n'),
+        element.getAttribute('data-i18n-html'),
+        element.getAttribute('data-i18n-content'),
+        element.getAttribute('data-i18n-aria-label'),
+      ].filter((key): key is string => Boolean(key))
+    );
+
+    expect(boundKeys.length).toBeGreaterThan(50);
+    for (const key of boundKeys) {
+      expect(window.__termsI18n.translations.ru[key], `ru.${key}`).toBeTruthy();
+      expect(window.__termsI18n.translations.en[key], `en.${key}`).toBeTruthy();
+    }
+  });
+
+  it('renders the acquiring offer sections in Russian', () => {
+    const { document } = createTerms({ locale: 'ru-RU' });
+    const section = (id: string) =>
+      document.querySelector(`#${id}`)?.textContent || '';
+
+    expect(document.title).toBe('Публичная оферта и условия использования — Vezdepost');
+    expect(document.querySelector('#offer h2')?.textContent).toBe('Акцепт оферты и заключение договора');
+    expect(document.querySelector('#payment h2')?.textContent).toBe('Порядок оплаты');
+    expect(document.querySelector('#delivery h2')?.textContent).toBe('Порядок оказания услуги');
+    expect(document.querySelector('#refund h2')?.textContent).toBe('Отказ от услуги и возврат денег');
+    expect(document.querySelector('#security h2')?.textContent).toBe('Безопасность платежей');
+    expect(document.querySelector('#disputes h2')?.textContent).toBe('Споры и применимое право');
+    expect(document.querySelector('.lead')?.textContent).toContain('пункт 2 статьи 437');
+    expect(section('offer')).toContain('пункт 3 статьи 438');
+    expect(section('payment')).toContain('АО «Альфа-Банк»');
+    expect(section('payment')).toContain('СБП');
+    expect(section('payment')).toContain('кассовый чек');
+    expect(section('delivery')).toContain('электронная услуга');
+    expect(section('refund')).toContain('10 календарных дней');
+    expect(section('refund')).toContain('Наличными деньги за оплату картой не возвращаются');
+    expect(section('security')).toContain('PCI DSS');
+    expect(section('responsibility')).toContain('за пределами России');
+  });
+
+  it('renders the acquiring offer sections in English', () => {
+    const { document } = createTerms({ locale: 'en-US' });
+
+    expect(document.documentElement.lang).toBe('en');
+    expect(document.title).toBe('Public Offer and Terms of Service — Vezdepost');
+    expect(document.querySelector('#payment h2')?.textContent).toBe('How to pay');
+    expect(document.querySelector('#delivery h2')?.textContent).toBe('How the service is provided');
+    expect(document.querySelector('#refund h2')?.textContent).toBe('Cancellation and refunds');
+    expect(document.querySelector('#security h2')?.textContent).toBe('Payment security');
+    expect(document.querySelector('#refund')?.textContent).toContain('within 10 calendar days');
+    expect(document.querySelector('#price a')?.getAttribute('href')).toBe('/#pricing');
+  });
+
+  it('publishes no prices of its own: plans are priced only where users see them', () => {
+    // Paid plans are not on sale yet; a price may appear here only together
+    // with the same price on the landing #pricing section.
+    const { window } = createTerms();
+    for (const language of ['ru', 'en'] as const) {
+      const { translations } = window.__termsI18n;
+      expect(translations[language]['price.paid']).not.toMatch(/\d\s*(₽|руб|RUB)/);
+    }
+  });
+
+  it('names the seller once in the English contacts', () => {
+    const { document } = createTerms({ locale: 'en-US' });
+    const contacts = document.querySelector('[data-i18n-html="contacts.body"]')?.textContent || '';
+
+    expect(contacts.match(/T\. S\. Rokina/g)).toHaveLength(1);
+    expect(contacts).toContain('@FedrBodr, acting on behalf of sole proprietor T. S. Rokina');
+    expect(contacts).toContain('433903178209');
+  });
+
+  it('is linked from the footer of every other public page and from the sitemap', () => {
+    for (const [page, html] of Object.entries(publicPages())) {
+      if (page === 'terms/index.html') continue;
+      expect(html, page).toContain('href="/terms/"');
+    }
+    const { window } = createPrivacy({ locale: 'en-US' });
+    expect(window.document.querySelector('footer a[href="/terms/"]')?.textContent).toBe(
+      'Public Offer and Terms of Service'
+    );
+    expect(
+      readFileSync(join(process.cwd(), 'deploy/landing/sitemap.xml'), 'utf8')
+    ).toContain('<loc>https://vezdepost.ru/terms/</loc>');
   });
 });
 

@@ -34,3 +34,4 @@
 
 - [Блог](https://vezdepost.ru/blog/): все гайды
 - [Политика конфиденциальности](https://vezdepost.ru/privacy/)
+- [Публичная оферта и условия использования](https://vezdepost.ru/terms/)
