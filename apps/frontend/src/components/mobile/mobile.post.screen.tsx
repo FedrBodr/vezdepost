@@ -30,13 +30,12 @@ import {
   MobileEditor,
   textToEditorHtml,
 } from '@gitroom/frontend/components/mobile/mobile.editor';
+import { MobilePreview } from '@gitroom/frontend/components/mobile/mobile.preview';
+import type { PreviewChannel } from '@gitroom/frontend/components/mobile/quick.post.preview';
 
 const CHANNELS_KEY = 'vz-mobile-channels';
 
-type Channel = {
-  id: string;
-  name: string;
-  identifier: string;
+type Channel = PreviewChannel & {
   picture: string;
   disabled: boolean;
   refreshNeeded: boolean;
@@ -83,6 +82,7 @@ export const MobilePostScreen: FC = () => {
   const channels: Channel[] = data || [];
 
   const [draft, setDraft] = useState<QuickPostDraft>(() => emptyDraft());
+  const [preview, setPreview] = useState(false);
   const [dateValue, setDateValue] = useState('');
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(0);
@@ -254,6 +254,7 @@ export const MobilePostScreen: FC = () => {
       goal('mobile_quick_post_sent');
       if (outcome.failed.length === 0) {
         setDraft((current) => ({ ...emptyDraft(), selected: current.selected }));
+        setPreview(false);
         setDateValue('');
         setUploadErrors([]);
       } else {
@@ -316,17 +317,47 @@ export const MobilePostScreen: FC = () => {
     </button>
   );
 
+  const viewButton = (value: boolean, label: string) => (
+    <button
+      type="button"
+      onClick={() => setPreview(value)}
+      aria-pressed={preview === value}
+      className={clsx(
+        'flex-1 h-[44px] rounded-[10px] text-[14px] font-[600]',
+        preview === value
+          ? 'bg-boxFocused text-textItemFocused'
+          : 'bg-newBgColorInner text-textItemBlur'
+      )}
+    >
+      {label}
+    </button>
+  );
+
   return (
     <div className="flex flex-col gap-[16px] pt-[16px]">
       {shareNotice && (
         <div className="text-[13px] text-amber-400">{shareNotice}</div>
       )}
-      <MobileEditor
-        html={draft.html || ''}
-        onChange={({ html, text }) =>
-          setDraft((current) => ({ ...current, html, text }))
-        }
-      />
+      <div className="flex gap-[8px]">
+        {viewButton(false, t('mobile_view_text', 'Текст'))}
+        {viewButton(true, t('mobile_view_preview', 'Как будет'))}
+      </div>
+      {/* Hidden, not unmounted: the undo history survives a look at the preview. */}
+      <div className={clsx(preview && 'hidden')}>
+        <MobileEditor
+          html={draft.html || ''}
+          onChange={({ html, text }) =>
+            setDraft((current) => ({ ...current, html, text }))
+          }
+        />
+      </div>
+      {preview && (
+        <MobilePreview
+          html={draft.html}
+          media={draft.media}
+          channels={channels.filter(({ id }) => draft.selected.includes(id))}
+        />
+      )}
 
       <div className="flex gap-[8px] overflow-x-auto">
         {draft.media.map((item: QuickPostMedia) => (
@@ -370,7 +401,10 @@ export const MobilePostScreen: FC = () => {
         </div>
       ))}
 
-      <div className="flex gap-[8px] overflow-x-auto">
+      <div
+        data-testid="channel-strip"
+        className="flex gap-[8px] overflow-x-auto -mx-[16px] px-[16px]"
+      >
         {channels.map((channel) => {
           const active = isActive(channel);
           const selected = draft.selected.includes(channel.id);

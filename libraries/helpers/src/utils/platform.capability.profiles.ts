@@ -225,6 +225,7 @@ const withLinkText = (variant: PostVariantCapability): PostVariantCapability => 
   fields: variant.fields.map((field) => ({
     ...field,
     plainLinks: 'text-and-url',
+    unicodeBold: 'outside-links',
   })),
 });
 

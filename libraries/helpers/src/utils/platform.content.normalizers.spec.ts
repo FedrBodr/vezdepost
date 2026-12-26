@@ -6,6 +6,7 @@ import {
   normalizedFieldMeasurementValue,
 } from './platform.content.normalizers';
 import { toMaxMessageHtml } from './max.constraints';
+import { measureContent } from './platform.content.measurement';
 
 const capability = (
   identifier: string,
@@ -108,6 +109,81 @@ describe('normalizePlatformFields', () => {
     ).toBe(expected);
   });
 
+  describe.each(['vk', 'vk-group'])('bold in %s', (identifier) => {
+    const text = (canonicalHtml: string) =>
+      normalizePlatformFields({
+        canonicalHtml,
+        settings: {},
+        capability: capability(identifier),
+      }).body.value;
+
+    it.each([
+      [
+        'mixed Russian, Latin, digits, signs and emoji',
+        '<p>До <strong>Скидка Sale 50% 🎉👍🏽 &amp; ещё, ok!</strong> после Sale 5</p>',
+        'До Скидка 𝗦𝗮𝗹𝗲 𝟱𝟬% 🎉👍🏽 & ещё, 𝗼𝗸! после Sale 5',
+      ],
+      [
+        'a link inside bold',
+        '<p><strong>Buy <a href="https://e.com/Ab1?x=1&amp;y=2">Site 1</a> now</strong></p>',
+        '𝗕𝘂𝘆 Site 1 — https://e.com/Ab1?x=1&y=2 𝗻𝗼𝘄',
+      ],
+      [
+        'bold inside a link',
+        '<p><a href="https://e.com/Ab1"><strong>Site 1</strong></a></p>',
+        'Site 1 — https://e.com/Ab1',
+      ],
+      [
+        'typed addresses',
+        '<p><strong>See https://e.com/путь/Ab1 vk.com/club1 example.pro?a=1 me@mail.ru ok</strong></p>',
+        '𝗦𝗲𝗲 https://e.com/путь/Ab1 vk.com/club1 example.pro?a=1 me@mail.ru 𝗼𝗸',
+      ],
+      [
+        'hashtags',
+        '<p><strong>New #Sale2026 #скидкаA1 #news@club_1 go</strong></p>',
+        '𝗡𝗲𝘄 #Sale2026 #скидкаA1 #news@club_1 𝗴𝗼',
+      ],
+      [
+        'mentions',
+        '<p><strong>Hi @durov_1 [id1|Pavel D] [club1|Team], hi</strong></p>',
+        '𝗛𝗶 @durov_1 [id1|Pavel D] [club1|Team], 𝗵𝗶',
+      ],
+      [
+        'a token bold only in part',
+        '<p>#<strong>Sale</strong> https://<strong>e.com</strong>/a x<strong>y</strong></p>',
+        '#Sale https://e.com/a x𝘆',
+      ],
+      [
+        'italic inside bold, line breaks, lists and paragraphs',
+        '<p><strong>Big <em>news</em><br>two</strong></p><ul><li><p><strong>a</strong></p></li></ul><p><em>it</em></p>',
+        '𝗕𝗶𝗴 𝗻𝗲𝘄𝘀\n𝘁𝘄𝗼\n\n- 𝗮\n\nit',
+      ],
+    ])('%s', (_name, html, expected) => {
+      expect(text(html)).toBe(expected);
+    });
+
+    it('counts a unicode letter as one character of the limit', () => {
+      const resolved = capability(identifier);
+      const [field] = resolved.fields;
+      expect(
+        measureContent(
+          normalizedFieldLimitValue(text('<p><strong>Sale</strong></p>'), field),
+          field.limit!
+        ).measured
+      ).toBe(4);
+    });
+  });
+
+  it('keeps bold on other unicode platforms as before', () => {
+    expect(
+      normalizePlatformFields({
+        canonicalHtml: '<p><strong>Sale #A1</strong></p>',
+        settings: {},
+        capability: capability('linkedin'),
+      }).body.value
+    ).toBe('𝗦𝗮𝗹𝗲 #𝗔𝟭');
+  });
+
   it.each(['vk', 'vk-group'])(
     '%s writes a link with its text as "text — address"',
     (identifier) => {
@@ -123,7 +199,7 @@ describe('normalizePlatformFields', () => {
         }).body.value
       ).toBe(
         'Read our guide — https://example.com/a?x=1&y=2 and ' +
-          'https://vezdepost.ru/, 𝗯𝗼𝗹𝗱 link — https://t.me/x, mailto:hi@vezdepost.ru'
+          'https://vezdepost.ru/, bold link — https://t.me/x, mailto:hi@vezdepost.ru'
       );
     }
   );
