@@ -70,6 +70,8 @@ const RULES = {
   },
 };
 
+const FULL_HD = { width: 1920, height: 1080 };
+
 const ffmpeg = (...args: string[]) =>
   execFileSync('ffmpeg', ['-v', 'error', '-y', ...args]);
 
@@ -122,7 +124,10 @@ afterAll(() => {
 
 describe('buildMp4Args', () => {
   it('reads local MOV files only, drops metadata and tone maps HDR only', () => {
-    const args = buildMp4Args('/in.mov', '/out.mp4', RULES, false);
+    const args = buildMp4Args('/in.mov', '/out.mp4', RULES, {
+      ...FULL_HD,
+      hdr: false,
+    });
     const input = args.indexOf('-i');
     expect(args.slice(input - 4, input)).toEqual([
       '-protocol_whitelist',
@@ -134,7 +139,10 @@ describe('buildMp4Args', () => {
     expect(args.join(' ')).toContain('+faststart');
     expect(args.join(' ')).not.toContain('tonemap');
     expect(
-      buildMp4Args('/in.mov', '/out.mp4', RULES, true).join(' ')
+      buildMp4Args('/in.mov', '/out.mp4', RULES, {
+        ...FULL_HD,
+        hdr: true,
+      }).join(' ')
     ).toContain('tonemap');
   });
 });

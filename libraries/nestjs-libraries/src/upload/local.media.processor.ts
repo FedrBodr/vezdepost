@@ -26,9 +26,10 @@ const PROBE_TIMEOUT_MS = 30 * 1000;
 const MAX_WAIT_MS = 20 * 60 * 1000;
 const MAX_QUEUED = 10;
 const KEEP_FINISHED_MS = 2 * 60 * 60 * 1000;
-// Decoder, filters and encoder run side by side: one thread for each of the
-// first two and two for x264 keep the whole job at 2-2.5 cores out of
-// the 4 of the production box
+// Decoder, filters and encoder run side by side. One thread for each of the
+// first two and two for x264 keep the job at 2-2.5 cores out of the 4 of the
+// production box; above 1080p the lone decoder starves the rest, and a second
+// thread there still makes two cores
 const ENCODER_THREADS = '2';
 // 8K: a frame bigger than this only exists to eat memory
 const MAX_PIXELS = 7680 * 4320;
@@ -86,7 +87,7 @@ export const buildMp4Args = (
   input: string,
   output: string,
   { short_side_max, long_side_max, video }: MediaProcessorJob['rules'],
-  hdr: boolean
+  { width, height, hdr }: Pick<Probe, 'width' | 'height' | 'hdr'>
 ) => {
   const ratio = `min(1,min(${short_side_max}/min(iw,ih),${long_side_max}/max(iw,ih)))`;
   return [
@@ -94,7 +95,7 @@ export const buildMp4Args = (
     'error',
     '-y',
     '-threads',
-    '1',
+    width * height > 1920 * 1080 ? '2' : '1',
     '-max_pixels',
     String(MAX_PIXELS),
     ...SAFE_INPUT,
@@ -280,7 +281,7 @@ export class LocalMediaProcessor implements IMediaProcessor {
           '-n',
           '19',
           'ffmpeg',
-          ...buildMp4Args(source, output, job.rules, input.hdr),
+          ...buildMp4Args(source, output, job.rules, input),
         ],
         ENCODE_TIMEOUT_MS
       );
