@@ -91,6 +91,16 @@ const keepOnPage = (event: MouseEvent) => {
   }
 };
 
+// Brings the whole tapped tab into view with its neighbours peeking out on
+// both sides. Moves the tab strip only: scrollIntoView could move the page.
+const centerTab = (tab: HTMLElement) => {
+  const strip = tab.parentElement;
+  if (strip) {
+    strip.scrollLeft =
+      tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2;
+  }
+};
+
 /** The quick post as each selected channel will publish it. */
 export const MobilePreview: FC<{
   html?: string;
@@ -134,7 +144,8 @@ export const MobilePreview: FC<{
       <div
         role="tablist"
         aria-label={t('mobile_preview_channels', 'Каналы')}
-        className="flex gap-[8px] overflow-x-auto"
+        // Reaches the screen edges, so a cut-off tab reads as "scrolls".
+        className="relative flex gap-[8px] overflow-x-auto scroll-smooth -mx-[16px] px-[16px]"
       >
         {channels.map((item) => (
           <button
@@ -142,7 +153,10 @@ export const MobilePreview: FC<{
             type="button"
             role="tab"
             aria-selected={item.id === channel.id}
-            onClick={() => setChosen(item.id)}
+            onClick={(event) => {
+              setChosen(item.id);
+              centerTab(event.currentTarget);
+            }}
             className={clsx(
               'flex items-center gap-[6px] shrink-0 max-w-[220px] h-[44px] px-[12px] rounded-[10px] text-[14px] font-[600]',
               item.id === channel.id

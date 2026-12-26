@@ -52,6 +52,28 @@ describe('MobilePreview', () => {
     expect(screen.getByText('Ссылка выйдет так: текст — адрес.')).toBeTruthy();
   });
 
+  it('scrolls only the tab strip to the chosen tab', () => {
+    render(
+      <MobilePreview
+        html={HTML}
+        media={[]}
+        channels={[channel('telegram'), channel('vk'), channel('max')]}
+      />
+    );
+    const strip = screen.getByRole('tablist');
+    const tab = screen.getByRole('tab', { name: 'Канал max' });
+    const scrollIntoView = vi.fn();
+    tab.scrollIntoView = scrollIntoView;
+    Object.defineProperty(strip, 'clientWidth', { value: 360 });
+    Object.defineProperty(tab, 'offsetLeft', { value: 400 });
+    Object.defineProperty(tab, 'offsetWidth', { value: 120 });
+    fireEvent.click(tab);
+    expect(strip.scrollLeft).toBe(280);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(document.documentElement.scrollLeft).toBe(0);
+    expect(document.body.scrollLeft).toBe(0);
+  });
+
   it('does not leave the page on a link tap', () => {
     render(
       <MobilePreview html={HTML} media={[]} channels={[channel('max')]} />

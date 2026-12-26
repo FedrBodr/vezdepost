@@ -401,7 +401,10 @@ export const MobilePostScreen: FC = () => {
         </div>
       ))}
 
-      <div className="flex gap-[8px] overflow-x-auto">
+      <div
+        data-testid="channel-strip"
+        className="flex gap-[8px] overflow-x-auto -mx-[16px] px-[16px]"
+      >
         {channels.map((channel) => {
           const active = isActive(channel);
           const selected = draft.selected.includes(channel.id);
