@@ -77,15 +77,21 @@ const ffmpeg = (...args: string[]) =>
 
 // A phone held upright: landscape frames plus a rotation flag
 const phoneMov = (name: string, codec: string, ...encode: string[]) => {
-  const flat = join(root, `flat-${name}`);
+  const file = join(uploads, name);
   ffmpeg(
     ...['-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=30:duration=2'],
     ...['-f', 'lavfi', '-i', 'sine=duration=2'],
     ...['-c:v', codec, ...encode, '-c:a', 'aac'],
-    ...['-metadata', 'location=+55.7558+037.6173/', flat]
+    ...['-metadata', 'location=+55.7558+037.6173/', file]
   );
-  const file = join(uploads, name);
-  ffmpeg('-display_rotation:v', '90', '-i', flat, '-c', 'copy', file);
+  // ffmpeg versions disagree on the option that sets the flag, so the 90
+  // degree matrix goes straight into the header of the first (video) track
+  const bytes = readFileSync(file);
+  const matrix = bytes.indexOf('tkhd') + 44;
+  [0, 0x10000, 0, -0x10000, 0, 0, 0, 0, 0x40000000].forEach((value, index) =>
+    bytes.writeInt32BE(value, matrix + index * 4)
+  );
+  writeFileSync(file, bytes);
   return file;
 };
 
