@@ -12,11 +12,55 @@ import { useMobileUpload } from './use.mobile.upload';
 beforeEach(() => fetchMock.mockReset());
 
 describe('useMobileUpload', () => {
-  it('refuses an iPhone MOV before uploading', async () => {
+  const mov = () => new File(['v'], 'clip.mov', { type: 'video/quicktime' });
+  const answer = (body: unknown) => ({
+    ok: true,
+    status: 200,
+    json: async () => body,
+  });
+
+  it('waits until the server has turned an iPhone MOV into MP4', async () => {
+    vi.useFakeTimers();
+    fetchMock
+      .mockResolvedValueOnce(
+        answer({ id: 'm1', path: '/u/a.mov', status: 'processing' })
+      )
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValueOnce(
+        answer({ id: 'm1', path: '/u/a.mov', status: 'processing' })
+      )
+      .mockResolvedValueOnce(
+        answer({ id: 'm1', path: '/u/a.mp4', status: 'ready' })
+      );
+    const onProcessing = vi.fn();
     const { result } = renderHook(() => useMobileUpload());
-    await expect(
-      result.current(new File(['v'], 'clip.mov', { type: 'video/quicktime' }))
-    ).rejects.toThrow('Видео: только MP4');
+    const done = result.current(mov(), onProcessing);
+    await vi.advanceTimersByTimeAsync(10_000);
+    vi.useRealTimers();
+    await expect(done).resolves.toEqual({ id: 'm1', path: '/u/a.mp4' });
+    expect(onProcessing).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenLastCalledWith('/media/m1/status');
+  });
+
+  it('explains in Russian why the MOV was not converted', async () => {
+    const { result } = renderHook(() => useMobileUpload());
+    for (const [processingError, message] of [
+      ['TOO_LONG: The video is too long', 'длиннее 5 минут'],
+      ['INVALID: The video file is damaged', 'файл повреждён'],
+      ['whatever', 'Не удалось обработать видео'],
+    ]) {
+      fetchMock.mockResolvedValueOnce(
+        answer({ id: 'm1', path: '/a.mov', status: 'failed', processingError })
+      );
+      await expect(result.current(mov())).rejects.toThrow(message);
+    }
+  });
+
+  it('refuses a MOV over 500 MB before uploading', async () => {
+    const big = mov();
+    Object.defineProperty(big, 'size', { value: 501 * 1024 * 1024 });
+    const { result } = renderHook(() => useMobileUpload());
+    await expect(result.current(big)).rejects.toThrow('больше 500 МБ');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

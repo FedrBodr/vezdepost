@@ -86,6 +86,7 @@ export const MobilePostScreen: FC = () => {
   const [dateValue, setDateValue] = useState('');
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(0);
+  const [converting, setConverting] = useState(0);
   const [uploadErrors, setUploadErrors] = useState<string[]>([]);
   const [result, setResult] = useState<Result | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -193,8 +194,12 @@ export const MobilePostScreen: FC = () => {
       event.target.value = '';
       for (const file of files) {
         setUploading((n) => n + 1);
+        let isConverted = false;
         try {
-          const media = await upload(file);
+          const media = await upload(file, () => {
+            isConverted = true;
+            setConverting((n) => n + 1);
+          });
           setDraft((current) => ({
             ...current,
             media: [...current.media, media],
@@ -205,6 +210,9 @@ export const MobilePostScreen: FC = () => {
             `${file.name}: ${(error as Error).message}`,
           ]);
         } finally {
+          if (isConverted) {
+            setConverting((n) => n - 1);
+          }
           setUploading((n) => n - 1);
         }
       }
@@ -364,6 +372,14 @@ export const MobilePostScreen: FC = () => {
           />
         </label>
       </div>
+      {converting > 0 && (
+        <div role="status" className="text-[13px] text-textItemBlur">
+          {t(
+            'mobile_video_processing',
+            'Видео обрабатывается, это может занять несколько минут. Не закрывайте страницу.'
+          )}
+        </div>
+      )}
       {uploadErrors.map((message) => (
         <div key={message} className="text-[13px] text-amber-400">
           {message}

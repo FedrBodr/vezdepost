@@ -17,6 +17,7 @@ import { TemporalService } from 'nestjs-temporal-core';
 import { TypedSearchAttributes } from '@temporalio/common';
 import { organizationId } from '@gitroom/nestjs-libraries/temporal/temporal.search.attribute';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
+import { QUICKTIME_MIME } from '@gitroom/helpers/utils/quicktime.constants';
 import { MediaProcessorJob } from '@gitroom/nestjs-libraries/upload/media.processor.interface';
 import { extname } from 'path';
 import { randomBytes } from 'crypto';
@@ -179,6 +180,28 @@ export class MediaService {
     );
   }
 
+  // Saves a file that came through multer. Only a MOV goes to the processor
+  // from here: the rest is usable as uploaded and its sender is not waiting
+  saveDirectUpload(org: string, file: Express.Multer.File) {
+    return file.mimetype === QUICKTIME_MIME
+      ? this.saveUploadedFile(
+          org,
+          file.filename,
+          file.path,
+          file.originalname
+        )
+      : this.saveFile(org, file.filename, file.path, file.originalname);
+  }
+
+  // The processing rules for a file, when there is a processor that takes it
+  private processable(fileName: string) {
+    const ext = extname(fileName).toLowerCase();
+    if (!this.processor || this.processor.accepts?.(ext) === false) {
+      return undefined;
+    }
+    return PROCESSABLE[ext];
+  }
+
   // Saves an upload and, when a normalizer is configured, hands it to the
   // processing workflow; the caller polls getMediaStatus until it is ready
   async saveUploadedFile(
@@ -189,12 +212,11 @@ export class MediaService {
   ) {
     const media = await this.saveFile(org, fileName, filePath, originalName);
     const client = this._temporalService.client.getRawClient();
-    if (
-      !this.processor ||
-      !PROCESSABLE[extname(fileName).toLowerCase()] ||
-      !client
-    ) {
+    if (!this.processable(fileName)) {
       return media;
+    }
+    if (!client) {
+      return this.releaseUnprocessed(org, media);
     }
 
     await this._mediaRepository.startProcessing(org, media.id);
@@ -212,7 +234,7 @@ export class MediaService {
       });
     } catch (err) {
       // no workflow means nothing will ever flip the status
-      return this.releaseUnprocessed(org, media.id, media.name);
+      return this.releaseUnprocessed(org, media);
     }
 
     return { ...media, status: 'processing' };
@@ -221,14 +243,42 @@ export class MediaService {
   // Lets go of a media the normalizer will not touch. A source the platforms
   // accept as-is (mp4, png, ...) becomes ready; one that only exists to be
   // converted (mov) is failed, since nothing downstream can use it
-  private async releaseUnprocessed(org: string, id: string, name: string) {
-    const convertOnly = !USABLE_AS_IS.has(extname(name).toLowerCase());
-    await this._mediaRepository.finishProcessing(org, id, {
-      ...(convertOnly
-        ? { error: 'No media processor is available to convert this file' }
-        : {}),
-    });
-    return this._mediaRepository.getMediaStatus(org, id);
+  private async releaseUnprocessed(
+    org: string,
+    media: { id: string; name: string; path: string }
+  ) {
+    if (USABLE_AS_IS.has(extname(media.name).toLowerCase())) {
+      await this._mediaRepository.finishProcessing(org, media.id, {});
+    } else {
+      await this.failMedia(
+        org,
+        media,
+        'No media processor is available to convert this file'
+      );
+    }
+    return this._mediaRepository.getMediaStatus(org, media.id);
+  }
+
+  // Marks the media failed. A source that only existed to be converted is of
+  // no use to anyone after that, so it does not stay on the disk
+  private async failMedia(
+    org: string,
+    media: { id: string; name: string; path: string },
+    error: string
+  ) {
+    await this._mediaRepository.finishProcessing(org, media.id, { error });
+    if (!USABLE_AS_IS.has(extname(media.name).toLowerCase())) {
+      await this.removeSource(media);
+    }
+  }
+
+  // A stray file is harmless, so a failed delete never fails the media
+  private async removeSource(media: { name: string; path: string }) {
+    try {
+      await this.storage.removeFile(media.path);
+    } catch (err) {
+      console.error(`Could not remove original media ${media.name}:`, err);
+    }
   }
 
   // Upload widget (MCP Apps): the session id is what the model sees and polls,
@@ -320,6 +370,13 @@ export class MediaService {
     return `${name.slice(0, -ext.length)}.${PROCESSABLE[ext].ext}`;
   }
 
+  private normalizedPath(media: { name: string; path: string }) {
+    return (
+      media.path.slice(0, media.path.lastIndexOf('/') + 1) +
+      this.normalizedName(media.name)
+    );
+  }
+
   // Returns the processor job id; when this process has nothing to run the
   // media (already marked processing by the upload) is released as ready, so
   // a worker without the processor configured never leaves an upload hanging
@@ -329,28 +386,31 @@ export class MediaService {
       return null;
     }
 
-    const processable = PROCESSABLE[extname(media.name).toLowerCase()];
-    if (
-      !this.processor ||
-      !processable ||
-      !this.storage.signDownloadUrl ||
-      !this.storage.signUploadUrl
-    ) {
-      await this.releaseUnprocessed(media.organizationId, media.id, media.name);
+    const processable = this.processable(media.name);
+    if (!this.processor || !processable) {
+      await this.releaseUnprocessed(media.organizationId, media);
       return null;
     }
 
+    // Storage that cannot sign is the local disk, whose processor resolves the
+    // public URL itself
     const outputName = this.normalizedName(media.name);
     return this.processor.submit({
       version: 1,
       type: processable.type,
       reference: media.id,
-      source: { url: await this.storage.signDownloadUrl(media.name) },
+      source: {
+        url: this.storage.signDownloadUrl
+          ? await this.storage.signDownloadUrl(media.name)
+          : media.path,
+      },
       output: {
-        url: await this.storage.signUploadUrl(
-          outputName,
-          processable.contentType
-        ),
+        url: this.storage.signUploadUrl
+          ? await this.storage.signUploadUrl(
+              outputName,
+              processable.contentType
+            )
+          : this.normalizedPath(media),
         content_type: processable.contentType,
       },
       rules: processable.type === 'video' ? VIDEO_RULES : IMAGE_RULES,
@@ -375,7 +435,7 @@ export class MediaService {
 
     const org = media.organizationId;
     if (!this.processor) {
-      await this.releaseUnprocessed(org, mediaId, media.name);
+      await this.releaseUnprocessed(org, media);
       return true;
     }
 
@@ -385,9 +445,7 @@ export class MediaService {
     }
 
     if (job.status === 'failed') {
-      await this._mediaRepository.finishProcessing(org, mediaId, {
-        error: job.error,
-      });
+      await this.failMedia(org, media, job.error);
       return true;
     }
 
@@ -396,19 +454,20 @@ export class MediaService {
       !result ||
       !['completed', 'unchanged', 'failed'].includes(result.status)
     ) {
-      await this._mediaRepository.finishProcessing(org, mediaId, {
-        error: `Unexpected processor result: ${JSON.stringify(result).slice(
-          0,
-          500
-        )}`,
-      });
+      await this.failMedia(
+        org,
+        media,
+        `Unexpected processor result: ${JSON.stringify(result).slice(0, 500)}`
+      );
       return true;
     }
 
     if (result.status === 'failed') {
       // the stderr tail is the only way to know what ffmpeg objected to
-      await this._mediaRepository.finishProcessing(org, mediaId, {
-        error: [
+      await this.failMedia(
+        org,
+        media,
+        [
           `${result.failure?.code || 'FAILED'}: ${
             result.failure?.message || ''
           }`,
@@ -416,8 +475,8 @@ export class MediaService {
         ]
           .filter(Boolean)
           .join('\n')
-          .slice(0, 4000),
-      });
+          .slice(0, 4000)
+      );
       return true;
     }
 
@@ -429,18 +488,13 @@ export class MediaService {
     const outputName = this.normalizedName(media.name);
     await this._mediaRepository.finishProcessing(org, mediaId, {
       name: outputName,
-      path: media.path.slice(0, media.path.lastIndexOf('/') + 1) + outputName,
+      path: this.normalizedPath(media),
       fileSize: result.output?.bytes,
     });
 
-    // a same-key output already replaced the original; a stray object after a
-    // container change is harmless, so a failed delete never fails the media
+    // a same-key output already replaced the original
     if (outputName !== media.name) {
-      try {
-        await this.storage.removeFile(media.name);
-      } catch (err) {
-        console.error(`Could not remove original media ${media.name}:`, err);
-      }
+      await this.removeSource(media);
     }
     return true;
   }
@@ -451,13 +505,7 @@ export class MediaService {
       return;
     }
 
-    return this._mediaRepository.finishProcessing(
-      media.organizationId,
-      mediaId,
-      {
-        error,
-      }
-    );
+    await this.failMedia(media.organizationId, media, error);
   }
 
   getMedia(org: string, page: number, search?: string) {

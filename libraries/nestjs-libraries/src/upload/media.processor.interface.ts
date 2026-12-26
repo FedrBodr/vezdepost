@@ -67,6 +67,8 @@ export interface IMediaProcessor<
   Job = MediaProcessorJob,
   Result = MediaProcessorResult
 > {
+  // Limits what is handed over (extension with the dot); absent means anything
+  accepts?(extension: string): boolean;
   submit(job: Job): Promise<string>;
   status(jobId: string): Promise<MediaProcessorStatus<Result>>;
 }

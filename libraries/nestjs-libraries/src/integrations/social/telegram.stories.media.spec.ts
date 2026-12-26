@@ -6,8 +6,8 @@ import {
   buildStoryVideoArgs,
   prepareStoryPhoto,
   prepareStoryVideo,
-  runSerially,
 } from './telegram.stories.media';
+import { runSerially } from '@gitroom/nestjs-libraries/upload/ffmpeg';
 
 const hasFfmpeg = (() => {
   try {

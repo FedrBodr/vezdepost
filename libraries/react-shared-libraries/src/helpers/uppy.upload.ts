@@ -3,8 +3,7 @@ import AwsS3Multipart from '@uppy/aws-s3';
 import sha256 from 'sha256';
 import Transloadit from '@uppy/transloadit';
 import { BasePlugin } from '@uppy/core';
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+import { waitForMedia } from '@gitroom/react/helpers/wait.for.media';
 
 // Keeps a file in the "processing" state after it reached the bucket until the
 // media normalization workflow marks the record ready, the same way
@@ -19,6 +18,8 @@ export class WaitForMediaProcessing extends BasePlugin<any, any, any> {
       fetch: any;
       processingMessage: string;
       fallbackMessage: string;
+      // what to tell about a file that could not be converted
+      failureMessage: (error?: string | null) => string;
       interval?: number;
       maxWait?: number;
     }
@@ -42,7 +43,9 @@ export class WaitForMediaProcessing extends BasePlugin<any, any, any> {
 
   waitForFile = async (id: string) => {
     const file: any = this.uppy.getFile(id);
-    const saved = file?.response?.body?.saved;
+    // multipart uploads wrap the record, direct ones answer with it
+    const wrapped = !!file?.response?.body?.saved;
+    const saved = wrapped ? file.response.body.saved : file?.response?.body;
     if (saved?.status !== 'processing') {
       return;
     }
@@ -52,33 +55,12 @@ export class WaitForMediaProcessing extends BasePlugin<any, any, any> {
       message: this.opts.processingMessage,
     });
 
-    const interval = this.opts.interval || 2000;
-    const deadline = Date.now() + (this.opts.maxWait || 20 * 60 * 1000);
-    let failures = 0;
-    let media: any = saved;
     // the file disappears when the user cancels, so stop polling with it
-    while (this.uppy.getFile(id) && Date.now() < deadline && failures < 5) {
-      await sleep(interval);
-
-      try {
-        const response = await (
-          await this.opts.fetch(`/media/${saved.id}/status`)
-        ).json();
-        // a 4xx body has no status; treat it like a failed poll
-        if (!response?.status) {
-          throw new Error(response?.message || 'Media not found');
-        }
-        media = response;
-        failures = 0;
-      } catch (err) {
-        failures++;
-        continue;
-      }
-
-      if (media.status !== 'processing') {
-        break;
-      }
-    }
+    const media = await waitForMedia<any>(this.opts.fetch, saved, {
+      interval: this.opts.interval,
+      maxWait: this.opts.maxWait,
+      isActive: () => !!this.uppy.getFile(id),
+    });
 
     const current: any = this.uppy.getFile(id);
     if (!current) {
@@ -89,8 +71,12 @@ export class WaitForMediaProcessing extends BasePlugin<any, any, any> {
       // a file that only existed to be converted has nothing to fall back to
       const usable = /\.(png|jpe?g|gif|webp|mp4)$/i.test(media.name || '');
       if (!usable) {
-        this.uppy.info(media.processingError || this.opts.fallbackMessage, 'error', 5000);
-        this.uppy.setFileState(id, { error: media.processingError || 'failed' } as any);
+        const message = this.opts.failureMessage(media.processingError);
+        this.uppy.info(message, 'error', 5000);
+        this.uppy.setFileState(id, {
+          error: message,
+          processingFailed: true,
+        } as any);
         this.uppy.emit('postprocess-complete', this.uppy.getFile(id));
         return;
       }
@@ -100,7 +86,7 @@ export class WaitForMediaProcessing extends BasePlugin<any, any, any> {
     this.uppy.setFileState(id, {
       response: {
         ...current.response,
-        body: { ...current.response.body, saved: media },
+        body: wrapped ? { ...current.response.body, saved: media } : media,
       },
     } as any);
     this.uppy.emit('postprocess-complete', this.uppy.getFile(id));
