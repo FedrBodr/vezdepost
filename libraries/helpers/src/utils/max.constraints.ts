@@ -1,5 +1,6 @@
 import striptags from 'striptags';
 import type { ContentLimit } from './platform.capability.types';
+import { convertHtmlStructureToText } from './html.structure';
 
 // MAX checks its text limit on the HTML string it receives (tags, link
 // addresses and entities included), not on the visible text: a post with
@@ -12,12 +13,20 @@ export const MAX_TEXT_LIMIT = {
   measuredOn: 'max-message-html',
 } as const satisfies ContentLimit;
 
-// The exact `text` the MAX provider sends with format: 'html'.
+// The exact `text` the MAX provider sends with format: 'html'. Paragraphs are
+// separated by a blank line, like in Telegram: normalized content already has
+// them as text and stays as is, block markup follows the same shared rule.
 export const toMaxMessageHtml = (message: string): string =>
-  striptags(message || '', ['b', 'strong', 'i', 's', 'u', 'a', 'p'])
+  striptags(convertHtmlStructureToText(message || ''), [
+    'b',
+    'strong',
+    'i',
+    's',
+    'u',
+    'a',
+  ])
     .replace(/<strong>/g, '<b>')
-    .replace(/<\/strong>/g, '</b>')
-    .replace(/<p>(.*?)<\/p>/g, '$1\n');
+    .replace(/<\/strong>/g, '</b>');
 
 export const maxTextTooLongMessage = (measured: number, limit: number) =>
   `Пост длиннее лимита MAX: ${measured} из ${limit} знаков с учётом форматирования. MAX считает не только видимый текст, но и адреса ссылок и выделение жирным. Сократите текст, уберите часть ссылок или выделений либо разбейте пост на несколько.`;

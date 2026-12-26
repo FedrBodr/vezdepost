@@ -355,7 +355,7 @@ describe('MAX video publishing', () => {
     expect(api.raw.post).toHaveBeenCalledWith('messages', {
       query: { chat_id: 321 },
       body: {
-        text: 'Hello MAX\n',
+        text: 'Hello MAX',
         format: 'html',
         attachments: [{ type: 'video', payload: { token: 'video-token' } }],
       },
@@ -446,7 +446,7 @@ describe('MAX text formatting', () => {
     expect(api.raw.post).toHaveBeenCalledWith('messages', {
       query: { chat_id: 321 },
       body: {
-        text: '<b>bold</b> <i>italic</i> <s>struck</s> <u>under</u>\n',
+        text: '<b>bold</b> <i>italic</i> <s>struck</s> <u>under</u>',
         format: 'html',
       },
     });

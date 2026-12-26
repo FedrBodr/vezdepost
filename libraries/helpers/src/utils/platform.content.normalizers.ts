@@ -10,6 +10,7 @@ import { normalizeVerifiedHtml } from './verified.html.normalization';
 import {
   renderTelegramRichHtml,
   telegramRichMeasurementValue,
+  telegramRichMediaEligible,
   type TelegramRichMedia,
 } from './telegram.rich.normalization';
 import { toMaxMessageHtml } from './max.constraints';
@@ -806,6 +807,26 @@ export const normalizedFieldLimitValue = (
   field.limit?.measuredOn === 'max-message-html'
     ? toMaxMessageHtml(value)
     : normalizedFieldMeasurementValue(value, field);
+
+// The text a provider hands to its platform for a normalized field: MAX
+// re-tags the message, Telegram falls back from a rich message to its classic
+// HTML when an attachment cannot be a part of the rich message.
+export const publishedFieldValue = (
+  value: string,
+  field: TextFieldCapability,
+  media: ReadonlyArray<TelegramRichMedia> = []
+): string => {
+  if (field.limit?.measuredOn === 'max-message-html') {
+    return toMaxMessageHtml(value);
+  }
+  if (
+    field.dialect === 'telegram-rich-html' &&
+    !telegramRichMediaEligible(media)
+  ) {
+    return normalizeVerifiedHtml(value, 'telegram').normalized;
+  }
+  return value;
+};
 
 export const containsVisibleRawUrl = (value: string): boolean => {
   const visibleText = /<\/?[a-z][\s\S]*>/i.test(value)

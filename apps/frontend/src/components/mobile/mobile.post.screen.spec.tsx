@@ -126,6 +126,26 @@ describe('MobilePostScreen', () => {
     expect(publish.disabled).toBe(false);
   });
 
+  it('shows the preview of the selected channels and keeps the text', () => {
+    render(<MobilePostScreen />);
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'Привет' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Как будет' }));
+    expect(
+      screen.getByText('Выберите канал ниже, чтобы увидеть пост.')
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Мой VK' }));
+    expect(screen.getByRole('tab', { name: 'Мой VK' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Канал' })).toBeNull();
+    expect(screen.getByTestId('preview-text').textContent).toBe('Привет');
+    fireEvent.click(screen.getByRole('button', { name: 'Текст' }));
+    expect(screen.queryByTestId('preview-text')).toBeNull();
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(
+      'Привет'
+    );
+  });
+
   it('sends the draft to /posts/quick and reports success', async () => {
     fetchMock.mockResolvedValueOnce(
       okResponse({ published: [{ id: 'vk-1', name: 'Мой VK' }], failed: [] })
