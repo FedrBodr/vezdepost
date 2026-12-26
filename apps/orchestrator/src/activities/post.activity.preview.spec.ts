@@ -134,6 +134,11 @@ describe('phone preview against the published text', () => {
     ['telegram', long, [VIDEO]],
     ['max', POST, []],
     ['vk', POST, []],
+    [
+      'vk',
+      '<p><strong>Скидка Sale 50% 🎉 #Sale @durov <a href="https://e.com/Ab1">Site 1</a> vk.com/a1</strong></p>',
+      [],
+    ],
     ['telegram', '<p>Один</p><p></p><p>Два</p>', []],
     ['max', '<p>Один</p><p></p><p>Два</p>', []],
     ['vk', '<p>Один</p><p></p><p>Два</p>', []],

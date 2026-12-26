@@ -5,7 +5,11 @@ import type {
 } from './platform.capability.types';
 import { convertHtmlStructureToText } from './html.structure';
 import { getHttpUrlRanges, stripLinks, type HttpUrlRange } from './strip.links';
-import { convertMention, stripHtmlValidation } from './strip.html.validation';
+import {
+  convertMention,
+  stripHtmlValidation,
+  toUnicodeBold,
+} from './strip.html.validation';
 import { normalizeVerifiedHtml } from './verified.html.normalization';
 import {
   renderTelegramRichHtml,
@@ -331,15 +335,18 @@ const normalizePlain = (
   canonicalHtml: string,
   convertMentionFunction?: NormalizePlatformFieldsInput['convertMentionFunction'],
   unicodeFallback = true,
-  plainLinks: TextFieldCapability['plainLinks'] = 'url'
+  plainLinks: TextFieldCapability['plainLinks'] = 'url',
+  unicodeBold: TextFieldCapability['unicodeBold'] = 'all'
 ): string => {
   if (!/<\/?[a-z][\s\S]*>/i.test(canonicalHtml)) {
     return canonicalHtml;
   }
+  const html =
+    unicodeFallback && unicodeBold === 'outside-links'
+      ? writeUnicodeBoldOutsideLinks(canonicalHtml)
+      : canonicalHtml;
   const structured = convertHtmlStructureToText(
-    plainLinks === 'text-and-url'
-      ? writeLinkTextAndUrl(canonicalHtml)
-      : canonicalHtml
+    plainLinks === 'text-and-url' ? writeLinkTextAndUrl(html) : html
   );
   if (!unicodeFallback) {
     return stripHtmlValidation(
@@ -551,7 +558,8 @@ const normalizeCanonicalField = (
         convertMentionFunction,
         field.formatting.bold === 'unicode' ||
           field.formatting.underline === 'unicode',
-        field.plainLinks
+        field.plainLinks,
+        field.unicodeBold
       );
       if (capability.profileIdentifier === 'linkedin') {
         value = protectBlankLinesForLinkedIn(value);
@@ -739,6 +747,75 @@ const stripVisibleRawUrls = (value: string): string => {
     surviving.textNodes.forEach(({ node }) => {
       node.value = '';
     });
+  }
+  return serialize(parsedFragment);
+};
+
+// What a platform turns into a link by itself: [id1|Name], web addresses,
+// emails, bare domains, hashtags (#tag@community included) and @mentions.
+const LINKED_TOKENS =
+  /\[[^[\]|\s]+\|[^\]]*\]|https?:\/\/\S+|(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<![\w-])(?:[\w-]+\.)+[a-z]{2,}(?:[/?#:]\S*)?|#[\p{L}\p{N}_]+(?:@[\w.]+)?|@[\w.-]+/giu;
+
+// Bold as unicode letters, written into the text before the tags are dropped.
+// Tokens are searched in the whole visible text: bold may cover only a part.
+const writeUnicodeBoldOutsideLinks = (html: string): string => {
+  if (!/<(?:strong|b)\b/i.test(html)) {
+    return html;
+  }
+  const parsedFragment = parseFragment(html);
+  const fragment = parsedFragment as unknown as HtmlNode;
+  const { textNodes, visibleText } = collectVisibleText(fragment);
+  const tokens = Array.from(visibleText.matchAll(LINKED_TOKENS)).map(
+    (match) => ({ start: match.index, end: match.index + match[0].length })
+  );
+
+  const boldTextNodes = new Set<HtmlNode>();
+  const unwrapBold = (
+    node: HtmlNode,
+    insideBold: boolean,
+    insideLink: boolean
+  ): HtmlNode[] => {
+    if (node.nodeName === '#text') {
+      if (insideBold && !insideLink) {
+        boldTextNodes.add(node);
+      }
+      return [node];
+    }
+    const isBoldTag = node.tagName === 'strong' || node.tagName === 'b';
+    const isLink =
+      insideLink ||
+      (node.tagName === 'a' && !!getAttribute(node, 'href')) ||
+      getAttribute(node, 'data-mention-id') !== undefined;
+    const children = getChildNodes(node).flatMap((child) =>
+      unwrapBold(child, insideBold || isBoldTag, isLink)
+    );
+    if (isBoldTag) {
+      return children;
+    }
+    if (node.childNodes) {
+      node.childNodes = children;
+    }
+    return [node];
+  };
+  unwrapBold(fragment, false, false);
+
+  for (const { node, start, end } of textNodes) {
+    if (!boldTextNodes.has(node)) {
+      continue;
+    }
+    let cursor = start;
+    let value = '';
+    for (const token of tokens) {
+      const from = Math.max(token.start, start);
+      const to = Math.min(token.end, end);
+      if (from < to) {
+        value +=
+          toUnicodeBold(visibleText.slice(cursor, from)) +
+          visibleText.slice(from, to);
+        cursor = to;
+      }
+    }
+    node.value = value + toUnicodeBold(visibleText.slice(cursor, end));
   }
   return serialize(parsedFragment);
 };
