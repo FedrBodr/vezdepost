@@ -76,6 +76,34 @@ JPEG 0.85, GIF не трогаем). Вкладка «Посты» (`/m/queue`) 
 `mobile_channel_added` и `mobile_quick_post_sent` уходят в PostHog и в
 `dataLayer` (для GTM/Метрики).
 
+### Видео с iPhone: MOV → MP4 (WOK-903)
+
+`/media/upload-simple` (`/m`) и `/media/upload-server` (обычный редактор,
+медиатека) принимают MOV при `STORAGE_PROVIDER=local`. Файл ложится в
+`/uploads`, запись `Media` получает `status=processing`, существующий
+`processMediaWorkflow` вызывает `LocalMediaProcessor`
+(`libraries/nestjs-libraries/src/upload/local.media.processor.ts`), и ffmpeg в
+процессе orchestrator делает MP4: H.264 до 1080p, AAC, faststart, поворот
+применён к кадрам, HDR сведён в SDR, геометка удалена. Клиент опрашивает
+`GET /media/:id/status` (`wait.for.media.ts`). Исходный MOV удаляется и после
+успеха, и после ошибки; неудавшиеся ролики в медиатеке не показываются.
+
+Пределы (`quicktime.constants.ts` и сам процессор): 500 МБ, 5 минут, таймаут
+кодирования 20 минут, ожидание в очереди 20 минут, не больше 10 роликов в
+очереди. Кодируется один ролик за раз, очередь общая с Telegram Stories, 2–2,5
+ядра из 4, `nice 19`. Коды ошибок (`TOO_LONG`, `INVALID`, …) лежат в
+`Media.processingError`, русские тексты на фронтенде.
+
+MOV по-прежнему не принимают: публичный API, MCP и виджет загрузки, Share
+Target `/m/share`, ассистент в Telegram/MAX. Там отправитель не ждёт обработки.
+
+Решения (2026-12-26): свой ffmpeg, потому что он уже есть в образе; RunPod и
+перенос в R2 отвергнуты как платная инфраструктура, конвертация в браузере — как
+медленная на телефоне, конвертация внутри запроса — потому что nginx рвёт
+ответ через 60 секунд. Очередь в памяти, а не в Redis: orchestrator один;
+при перезапуске ролик помечается ошибкой, и человек загружает его ещё раз. Если
+orchestrator станет больше одного, очередь придётся вынести.
+
 ### Ассистент в мессенджерах (Telegram + MAX)
 
 Общая логика в `libraries/nestjs-libraries/src/assistant/` (роутер, события,

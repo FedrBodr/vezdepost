@@ -73,13 +73,19 @@ describe('sizeProblem', () => {
       'Можно только фото или видео'
     );
     expect(sizeProblem({ type: 'video/mp4', size: 20 * MB })).toBeNull();
+    expect(
+      sizeProblem({ type: 'video/quicktime', size: 501 * MB })
+    ).toContain('больше 500 МБ');
+    expect(
+      sizeProblem({ type: '', name: 'IMG_1.MOV', size: 20 * MB })
+    ).toBeNull();
   });
 });
 
 describe('typeProblem', () => {
   it('explains unsupported phone formats before uploading', () => {
-    expect(typeProblem({ type: 'video/quicktime', name: 'a.mov' })).toBe(
-      'Видео: только MP4'
+    expect(typeProblem({ type: 'video/webm', name: 'a.webm' })).toBe(
+      'Видео: только MP4 или MOV'
     );
     expect(typeProblem({ type: 'image/heic', name: 'a.heic' })).toBe(
       'Формат HEIC не поддерживается'
@@ -88,6 +94,10 @@ describe('typeProblem', () => {
       'Формат HEIC не поддерживается'
     );
     expect(typeProblem({ type: 'video/mp4', name: 'a.mp4' })).toBeNull();
+    expect(
+      typeProblem({ type: 'video/quicktime', name: 'IMG_1.MOV' })
+    ).toBeNull();
+    expect(typeProblem({ type: '', name: 'IMG_1.MOV' })).toBeNull();
     expect(typeProblem({ type: 'image/jpeg', name: 'a.jpg' })).toBeNull();
   });
 });

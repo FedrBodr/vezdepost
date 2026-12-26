@@ -4,6 +4,7 @@ import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { readMediaSourceBuffer } from '@gitroom/helpers/utils/media.source';
 import { parseDataUrl } from '@gitroom/nestjs-libraries/upload/data.url';
+import { QUICKTIME_MIME } from '@gitroom/helpers/utils/quicktime.constants';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { fileTypeFromBuffer } = require('file-type');
 
@@ -21,6 +22,7 @@ const LOCAL_STORAGE_ALLOWED_MIME = new Set<string>([
   'audio/wav',
   'audio/ogg',
 ]);
+
 export class LocalStorage implements IUploadProvider {
   constructor(private uploadDirectory: string) {}
 
@@ -104,7 +106,12 @@ export class LocalStorage implements IUploadProvider {
     ext: string
   ): Promise<UploadedStream> {
     try {
-      if (!LOCAL_STORAGE_ALLOWED_MIME.has(mimetype)) {
+      // QuickTime is only ever stored on its way to LocalMediaProcessor; the
+      // routes that cannot wait for the conversion refuse it beforehand
+      if (
+        !LOCAL_STORAGE_ALLOWED_MIME.has(mimetype) &&
+        mimetype !== QUICKTIME_MIME
+      ) {
         throw new Error('Unsupported file type.');
       }
 

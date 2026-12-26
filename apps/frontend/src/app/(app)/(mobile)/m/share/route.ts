@@ -1,10 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { internalFetch } from '@gitroom/helpers/utils/internal.fetch';
+import { isQuickTime } from '@gitroom/frontend/components/mobile/image.compression';
 import { handleShare } from '@gitroom/frontend/components/mobile/share.handler';
 
 export const dynamic = 'force-dynamic';
 
 const upload = async (file: File) => {
+  // The redirect cannot wait for a conversion; the «+» button on /m can
+  if (isQuickTime(file)) {
+    return null;
+  }
   const formData = new FormData();
   formData.append('file', file, file.name);
   const response = await internalFetch('/media/upload-simple', {

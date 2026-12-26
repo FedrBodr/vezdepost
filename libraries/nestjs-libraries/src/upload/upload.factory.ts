@@ -3,6 +3,7 @@ import { IUploadProvider } from './upload.interface';
 import { LocalStorage } from './local.storage';
 import { IMediaProcessor } from './media.processor.interface';
 import { RunPodMediaProcessor } from './runpod.media.processor';
+import { LocalMediaProcessor } from './local.media.processor';
 import {
   ClipJob,
   ClipResult,
@@ -40,7 +41,16 @@ export class UploadFactory {
     );
   }
 
+  // Local storage has no normalizer, but ffmpeg next to it turns a MOV into MP4
+  static convertsQuickTime() {
+    return (process.env.STORAGE_PROVIDER || 'local') === 'local';
+  }
+
   static createProcessor(): IMediaProcessor | null {
+    if (UploadFactory.convertsQuickTime()) {
+      return new LocalMediaProcessor();
+    }
+
     if (!UploadFactory.processorEnabled()) {
       return null;
     }

@@ -265,6 +265,30 @@ describe('MobilePostScreen', () => {
     );
   });
 
+  it('says that a video is being processed until it is ready', async () => {
+    let finish: (media: { id: string; path: string }) => void = () => {};
+    upload.mockImplementationOnce((_file, onProcessing) => {
+      onProcessing();
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    });
+    render(<MobilePostScreen />);
+    fireEvent.change(screen.getByLabelText('Добавить фото или видео'), {
+      target: {
+        files: [new File(['v'], 'a.mov', { type: 'video/quicktime' })],
+      },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toContain(
+        'Видео обрабатывается'
+      )
+    );
+    finish({ id: 'm1', path: '/u/a.mp4' });
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+    expect(screen.getByText('🎬')).toBeTruthy();
+  });
+
   it('remembers selected channels between visits', () => {
     localStorage.setItem('vz-mobile-channels', JSON.stringify(['tg-1', 'gone']));
     render(<MobilePostScreen />);

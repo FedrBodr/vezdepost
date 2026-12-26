@@ -1,3 +1,8 @@
+import {
+  QUICKTIME_MAX_BYTES,
+  QUICKTIME_MIME,
+} from '@gitroom/helpers/utils/quicktime.constants';
+
 export const COMPRESS_ABOVE_BYTES = 1.5 * 1024 * 1024;
 export const MAX_SIDE = 2048;
 export const IMAGE_LIMIT_BYTES = 10 * 1024 * 1024;
@@ -36,6 +41,10 @@ export const targetSize = (width: number, height: number) => {
   };
 };
 
+/** An iPhone recording: the server turns it into an MP4. */
+export const isQuickTime = (file: { type: string; name: string }) =>
+  file.type === QUICKTIME_MIME || /\.mov$/i.test(file.name);
+
 /**
  * Formats the backend refuses that phones commonly produce. Checked before
  * any upload so the user gets a reason instead of a generic failure.
@@ -53,16 +62,24 @@ export const typeProblem = (file: {
     return 'Формат HEIC не поддерживается';
   }
   if (
-    (file.type.startsWith('video/') && file.type !== 'video/mp4') ||
-    /\.(mov|3gp|webm|avi|mkv)$/.test(name)
+    !isQuickTime(file) &&
+    ((file.type.startsWith('video/') && file.type !== 'video/mp4') ||
+      /\.(3gp|webm|avi|mkv)$/.test(name))
   ) {
-    return 'Видео: только MP4';
+    return 'Видео: только MP4 или MOV';
   }
   return null;
 };
 
 /** Checked after compression, against the backend limits. */
-export const sizeProblem = (file: FileLike): string | null => {
+export const sizeProblem = (
+  file: FileLike & { name?: string }
+): string | null => {
+  if (isQuickTime({ type: file.type, name: file.name || '' })) {
+    return file.size > QUICKTIME_MAX_BYTES
+      ? 'Видео MOV больше 500 МБ — сократите его или пришлите MP4'
+      : null;
+  }
   if (file.type.startsWith('image/')) {
     return file.size > IMAGE_LIMIT_BYTES ? 'Фото больше 10 МБ' : null;
   }

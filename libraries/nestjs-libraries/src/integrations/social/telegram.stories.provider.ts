@@ -43,8 +43,8 @@ import {
   prepareStoryPhoto,
   prepareStoryVideo,
   probeVideoDuration,
-  withTempDir,
 } from '@gitroom/nestjs-libraries/integrations/social/telegram.stories.media';
+import { withTempDir } from '@gitroom/nestjs-libraries/upload/ffmpeg';
 import {
   publishStorySeries,
   StorySeriesError,

@@ -1,0 +1,59 @@
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export type ProcessedMedia = {
+  id: string;
+  name?: string;
+  path: string;
+  status?: string;
+  processingError?: string | null;
+};
+
+// Polls an uploaded media until the server is done with it. Returns the last
+// known record: it is still "processing" when the wait was given up.
+export const waitForMedia = async <T extends ProcessedMedia>(
+  fetch: (url: string) => Promise<Response>,
+  saved: T,
+  options: {
+    interval?: number;
+    maxWait?: number;
+    maxFailures?: number;
+    isActive?: () => boolean;
+  } = {}
+): Promise<T> => {
+  const {
+    interval = 2000,
+    maxWait = 45 * 60 * 1000,
+    // a phone changes networks and wakes up from sleep in the middle of this
+    maxFailures = 30,
+    isActive = () => true,
+  } = options;
+  const deadline = Date.now() + maxWait;
+  let failures = 0;
+  let media = saved;
+  while (
+    media.status === 'processing' &&
+    isActive() &&
+    Date.now() < deadline &&
+    failures < maxFailures
+  ) {
+    await sleep(interval);
+
+    try {
+      const response = await (await fetch(`/media/${saved.id}/status`)).json();
+      // a 4xx body has no status; treat it like a failed poll
+      if (!response?.status) {
+        throw new Error(response?.message || 'Media not found');
+      }
+      media = response;
+      failures = 0;
+    } catch (err) {
+      failures++;
+    }
+  }
+
+  return media;
+};
+
+// The server prefixes a failed conversion with its code: "TOO_LONG: ..."
+export const processingErrorCode = (error?: string | null) =>
+  error?.match(/^([A-Z_]+):/)?.[1] || '';

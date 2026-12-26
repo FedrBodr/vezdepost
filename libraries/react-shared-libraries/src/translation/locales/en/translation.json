@@ -1070,5 +1070,11 @@
   "onboarding_assistant_hint": "You can also post straight from a messenger: send the text to our bot and it becomes a post.",
   "onboarding_help_hint": "Something not working? Write to the author, I will help:",
   "delete_account_enter_password": "Enter your password to confirm",
-  "delete_account_enter_email": "Type your email address to confirm: {{email}}"
+  "delete_account_enter_email": "Type your email address to confirm: {{email}}",
+  "video_is_processing": "Processing the video…",
+  "mov_too_large": "The MOV video is larger than 500 MB. Shorten it or send an MP4",
+  "mov_too_long": "The MOV video is longer than 5 minutes. Shorten it or send an MP4",
+  "mov_invalid": "Could not read the video: the file is damaged",
+  "mov_busy": "Too many videos are being processed, try again in a few minutes",
+  "mov_failed": "Could not process the MOV video. Try again or send an MP4"
 }

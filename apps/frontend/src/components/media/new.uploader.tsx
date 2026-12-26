@@ -16,6 +16,11 @@ import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useLaunchStore } from '@gitroom/frontend/components/new-launch/store';
 import { uniqBy } from 'lodash';
+import { processingErrorCode } from '@gitroom/react/helpers/wait.for.media';
+import {
+  QUICKTIME_MAX_BYTES,
+  QUICKTIME_MIME,
+} from '@gitroom/helpers/utils/quicktime.constants';
 
 export class CompressionWrapper<M = any, B = any> extends Compressor<any, any> {
   override async prepareUpload(fileIDs: string[]) {
@@ -58,6 +63,36 @@ export function useUppyUploader(props: {
   const { onUploadSuccess, allowedFileTypes } = props;
   const fetch = useFetch();
   return useMemo(() => {
+    const conversionError = (code: string) => {
+      switch (code) {
+        case 'TOO_LARGE':
+          return t(
+            'mov_too_large',
+            'The MOV video is larger than 500 MB. Shorten it or send an MP4'
+          );
+        case 'TOO_LONG':
+          return t(
+            'mov_too_long',
+            'The MOV video is longer than 5 minutes. Shorten it or send an MP4'
+          );
+        case 'INVALID':
+          return t(
+            'mov_invalid',
+            'Could not read the video: the file is damaged'
+          );
+        case 'BUSY':
+          return t(
+            'mov_busy',
+            'Too many videos are being processed, try again in a few minutes'
+          );
+        default:
+          return t(
+            'mov_failed',
+            'Could not process the MOV video. Try again or send an MP4'
+          );
+      }
+    };
+
     // Track file order to maintain original sequence after upload
     let fileOrderIndex = 0;
 
@@ -99,6 +134,10 @@ export function useUppyUploader(props: {
           }
           if (type === 'video/mp4' && transloadit && transloadit.length > 0) {
             return ['video/mp4', 'video/mpeg', 'video/quicktime'];
+          }
+          // the server converts it to mp4 with its own ffmpeg
+          if (type === 'video/mp4' && storageProvider === 'local') {
+            return ['video/mp4', QUICKTIME_MIME];
           }
           return [type];
         });
@@ -148,6 +187,19 @@ export function useUppyUploader(props: {
             const maxImageSize = 30 * 1024 * 1024; // 30MB
             const maxVideoSize = 1000 * 1024 * 1024; // 1GB
 
+            if (
+              storageProvider === 'local' &&
+              file.type === QUICKTIME_MIME &&
+              file.size > QUICKTIME_MAX_BYTES
+            ) {
+              const error = new Error(conversionError('TOO_LARGE'));
+              uppy2.log(error.message, 'error');
+              uppy2.info(error.message, 'error', 5000);
+              toast.show(error.message, 'warning');
+              uppy2.removeFile(file.id);
+              return reject(error);
+            }
+
             if (isImage && file.size > maxImageSize) {
               const error = new Error(
                 `Image file "${file.name}" is too large. Maximum size allowed is 30MB.`
@@ -193,10 +245,15 @@ export function useUppyUploader(props: {
     uppy2.use(plugin, options);
     // installed whenever the record can come back "processing", so the backend
     // decides; it passes files through untouched when the row is already ready
-    if (storageProvider === 'cloudflare' && !useTransloadit) {
+    if (!useTransloadit) {
       uppy2.use(WaitForMediaProcessing, {
         fetch,
-        processingMessage: t('processing', 'Processing...'),
+        processingMessage:
+          storageProvider === 'local'
+            ? t('video_is_processing', 'Processing the video…')
+            : t('processing', 'Processing...'),
+        failureMessage: (error: string) =>
+          conversionError(processingErrorCode(error)),
         fallbackMessage: t(
           'could_not_optimize_file',
           'Could not optimize the file, the original will be used'
@@ -241,11 +298,16 @@ export function useUppyUploader(props: {
       }
 
       if (result.failed?.length) {
+        // a failed conversion knows its reason, a failed upload does not
+        const converted: any = result.failed.find(
+          (file: any) => file.processingFailed
+        );
         toast.show(
-          t(
-            'some_files_failed_to_upload',
-            'Some files failed to upload, please try again'
-          ),
+          converted?.error ||
+            t(
+              'some_files_failed_to_upload',
+              'Some files failed to upload, please try again'
+            ),
           'warning'
         );
       }

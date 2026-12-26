@@ -1,6 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
 import { pipeline, Readable, Transform } from 'stream';
 import { IUploadProvider } from './upload.interface';
+import {
+  QUICKTIME_MAX_BYTES,
+  QUICKTIME_MIME,
+} from '@gitroom/helpers/utils/quicktime.constants';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { fileTypeStream } = require('file-type');
 
@@ -20,6 +24,8 @@ export const UPLOAD_ALLOWED_MIME = new Set<string>([
 export function getMaxSize(mimeType: string): number {
   if (mimeType.startsWith('image/')) {
     return 10 * 1024 * 1024; // 10 MB
+  } else if (mimeType === QUICKTIME_MIME) {
+    return QUICKTIME_MAX_BYTES;
   } else if (mimeType.startsWith('video/')) {
     return 1024 * 1024 * 1024; // 1 GB
   } else {
@@ -47,11 +53,13 @@ export function maxSizeStream(maxSize: number) {
 // upload parts are ever in memory. Rejections are BadRequestException with
 // the same messages the old buffer validation used. `declaredSize` is the
 // Content-Length when the sender gave one; it may be absent or wrong, so the
-// stream cap is what really enforces the limit
+// stream cap is what really enforces the limit. `quicktime` lets a MOV in, for
+// callers that hand it to the media processor before anyone can post it
 export async function uploadStreamToStorage(
   storage: IUploadProvider,
   webStream: ReadableStream,
-  declaredSize = 0
+  declaredSize = 0,
+  quicktime = false
 ) {
   let sniffed: ReadableStream & { fileType?: { mime: string; ext: string } };
   try {
@@ -60,7 +68,11 @@ export async function uploadStreamToStorage(
     throw new BadRequestException('Failed to read file', { cause: err });
   }
   const detected = sniffed.fileType;
-  if (!detected || !UPLOAD_ALLOWED_MIME.has(detected.mime)) {
+  if (
+    !detected ||
+    (!UPLOAD_ALLOWED_MIME.has(detected.mime) &&
+      !(quicktime && detected.mime === QUICKTIME_MIME))
+  ) {
     await sniffed.cancel();
     throw new BadRequestException('Unsupported file type.');
   }
