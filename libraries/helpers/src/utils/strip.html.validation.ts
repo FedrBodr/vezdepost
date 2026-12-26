@@ -316,6 +316,9 @@ export const convertMention = (
   );
 };
 
+export const toUnicodeBold = (value: string): string =>
+  value.replace(/[a-zA-Z0-9]/g, (char) => bold[char as keyof typeof bold]);
+
 export const convertToAscii = (value: string): string => {
   return value
     .replace(/<strong>([\s\S]+?)<\/strong>/gi, (match, p1) => {

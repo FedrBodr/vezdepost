@@ -53,6 +53,12 @@ export interface TextFieldCapability {
    * address once when the text already is it).
    */
   plainLinks?: 'url' | 'text-and-url';
+  /**
+   * What unicode bold (formatting.bold: 'unicode') rewrites: 'all' (default)
+   * every bold Latin letter and digit, 'outside-links' leaves links, web
+   * addresses, mentions and hashtags as typed so they keep working.
+   */
+  unicodeBold?: 'all' | 'outside-links';
 }
 
 export interface StructuredFieldCapability {
