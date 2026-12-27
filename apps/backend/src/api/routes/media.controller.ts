@@ -23,6 +23,7 @@ import { streamUploadOptions } from '@gitroom/nestjs-libraries/upload/multer.str
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 import { SaveMediaInformationDto } from '@gitroom/nestjs-libraries/dtos/media/save.media.information.dto';
+import { QUICKTIME_MIME } from '@gitroom/helpers/utils/quicktime.constants';
 import { VideoDto } from '@gitroom/nestjs-libraries/dtos/videos/video.dto';
 import { VideoFunctionDto } from '@gitroom/nestjs-libraries/dtos/videos/video.function.dto';
 
@@ -38,6 +39,14 @@ export class MediaController {
   @Delete('/:id')
   deleteMedia(@GetOrgFromRequest() org: Organization, @Param('id') id: string) {
     return this._mediaService.deleteMedia(org.id, id);
+  }
+
+  @Post('/:id/cancel')
+  cancelUpload(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string
+  ) {
+    return this._mediaService.cancelUpload(org.id, id);
   }
 
   @Post('/generate-video')
@@ -85,7 +94,9 @@ export class MediaController {
   }
 
   @Post('/upload-server')
-  @UseInterceptors(FileInterceptor('file', streamUploadOptions()))
+  @UseInterceptors(
+    FileInterceptor('file', streamUploadOptions({ quicktime: true }))
+  )
   async uploadServer(
     @GetOrgFromRequest() org: Organization,
     @UploadedFile() file: Express.Multer.File
@@ -93,12 +104,7 @@ export class MediaController {
     if (!file) {
       throw new BadRequestException('No file provided');
     }
-    return this._mediaService.saveFile(
-      org.id,
-      file.filename,
-      file.path,
-      file.originalname
-    );
+    return this._mediaService.saveDirectUpload(org.id, file);
   }
 
   @Post('/save-media')
@@ -128,7 +134,9 @@ export class MediaController {
   }
 
   @Post('/upload-simple')
-  @UseInterceptors(FileInterceptor('file', streamUploadOptions()))
+  @UseInterceptors(
+    FileInterceptor('file', streamUploadOptions({ quicktime: true }))
+  )
   async uploadSimple(
     @GetOrgFromRequest() org: Organization,
     @UploadedFile('file') file: Express.Multer.File,
@@ -139,15 +147,15 @@ export class MediaController {
     }
 
     if (preventSave === 'true') {
+      // without a record nothing would ever convert it
+      if (file.mimetype === QUICKTIME_MIME) {
+        await this.storage.removeFile(file.path);
+        throw new BadRequestException('Unsupported file type.');
+      }
       return { path: file.path };
     }
 
-    return this._mediaService.saveFile(
-      org.id,
-      file.filename,
-      file.path,
-      file.originalname
-    );
+    return this._mediaService.saveDirectUpload(org.id, file);
   }
 
   @Post('/:endpoint')
