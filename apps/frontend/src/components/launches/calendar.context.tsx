@@ -1,7 +1,7 @@
 'use client';
 
 import 'reflect-metadata';
-import {
+import React, {
   createContext,
   FC,
   ReactNode,
@@ -26,6 +26,7 @@ import {
   expandPostsList,
   expandPosts,
 } from '@gitroom/helpers/utils/posts.list.minify';
+import { NO_PROJECT } from '@gitroom/frontend/components/launches/helpers/use.projects';
 import type { ResolvedPlatformCapabilityV2 } from '@gitroom/helpers/utils/platform.capability.types';
 extend(isoWeek);
 extend(weekOfYear);
@@ -120,6 +121,12 @@ export interface Integrations {
   };
 }
 
+// The channels of one project, NO_PROJECT for the ones without, empty for all
+export const inProject =
+  (customer: string | null) =>
+  (integration: Pick<Integrations, 'customer'>) =>
+    !customer || (integration.customer?.id || NO_PROJECT) === customer;
+
 // Helper function to get start and end dates based on display type
 function getDateRange(display: string, referenceDate?: string) {
   const date = referenceDate ? newDayjs(referenceDate) : newDayjs();
@@ -182,6 +189,7 @@ export const CalendarWeekProvider: FC<{
       : 'week'
   );
   const display = searchParams.get('display') || displaySaved;
+  const [customerSaved, setCustomerSaved] = useCookie('calendar-project', '');
 
   // List view state
   const [listPage, setListPage] = useState(0);
@@ -209,12 +217,39 @@ export const CalendarWeekProvider: FC<{
     setListPage(0);
   }, []);
 
-  const [filters, setFilters] = useState({
+  const [savedFilters, setFilters] = useState({
     startDate: initialRange.startDate,
     endDate: initialRange.endDate,
-    customer: initCustomer || null,
+    customer: initCustomer || customerSaved || null,
     display,
   });
+
+  // a project that was deleted or belongs to another account shows everything,
+  // instead of a calendar that looks empty
+  const customerExists =
+    !!savedFilters.customer &&
+    integrations.some((p) => p.customer?.id) &&
+    integrations.some(inProject(savedFilters.customer));
+  const filters = useMemo(
+    () => ({
+      ...savedFilters,
+      customer: customerExists ? savedFilters.customer : null,
+    }),
+    [savedFilters, customerExists]
+  );
+
+  useEffect(() => {
+    if (!savedFilters.customer || customerExists || !integrations.length) {
+      return;
+    }
+    setCustomerSaved('');
+    setFilters((current) => ({ ...current, customer: null }));
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('customer')) {
+      url.searchParams.delete('customer');
+      window.history.replaceState(null, '', url);
+    }
+  }, [savedFilters.customer, customerExists, integrations.length]);
 
   useEffect(() => {
     setSelectedChannels(null);
@@ -319,7 +354,8 @@ export const CalendarWeekProvider: FC<{
       customer: string | null;
     }) => {
       setDisplaySaved(newFilters.display);
-      setFilters(newFilters);
+      setCustomerSaved(newFilters.customer || '');
+      setFilters({ ...newFilters, customer: newFilters.customer || null });
       setInternalData([]);
 
       // Reset page when switching to list view

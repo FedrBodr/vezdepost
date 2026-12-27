@@ -1,15 +1,22 @@
 'use client';
 
-import React, { FC, useCallback, useMemo, useState } from 'react';
+import React, { FC, Fragment, useCallback, useMemo, useState } from 'react';
 import clsx from 'clsx';
-import { uniqBy } from 'lodash';
 import { useClickOutside } from '@mantine/hooks';
-import { useCalendar } from '@gitroom/frontend/components/launches/calendar.context';
+import {
+  inProject,
+  useCalendar,
+} from '@gitroom/frontend/components/launches/calendar.context';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { Checkbox } from '@gitroom/react/form/checkbox';
 import { FilterIcon } from '@gitroom/frontend/components/ui/icons';
 import { Check } from '@gitroom/frontend/components/launches/tags.component';
 import { IntegrationListRow } from '@gitroom/frontend/components/new-launch/picks.socials.component';
+import {
+  NO_PROJECT,
+  useProjectGroups,
+} from '@gitroom/frontend/components/launches/helpers/use.projects';
+import { useProjectName } from '@gitroom/frontend/components/launches/project.group';
 
 export const SelectChannels: FC<{
   list?: boolean;
@@ -17,6 +24,7 @@ export const SelectChannels: FC<{
   const { integrations, customer, selectedChannels, setSelectedChannels } =
     useCalendar();
   const t = useT();
+  const projectName = useProjectName();
   const [pos, setPos] = useState<any>({});
   const [open, setOpen] = useState(false);
   const ref = useClickOutside(() => {
@@ -26,10 +34,12 @@ export const SelectChannels: FC<{
   });
 
   const channels = useMemo(
-    () =>
-      integrations.filter((i) => !customer || i.customer?.id === customer),
+    () => integrations.filter(inProject(customer)),
     [integrations, customer]
   );
+  const groups = useProjectGroups(channels);
+  // a picked project is already named by the project filter
+  const titled = !customer && groups.some((p) => p.id !== NO_PROJECT);
 
   const selectedIds = selectedChannels ?? channels.map((c) => c.id);
   const allSelected = channels.every((c) => selectedIds.includes(c.id));
@@ -64,12 +74,11 @@ export const SelectChannels: FC<{
   }
 
   if (list) {
-    // the customers are listed above the channels when there are any
-    const hasCustomers =
-      uniqBy(integrations, (i) => i?.customer?.id).length > 1;
+    // the projects are listed above the channels when there are any
+    const hasProjects = integrations.some((i) => i.customer?.id);
     return (
       <div className="flex flex-col gap-[4px]">
-        {hasCustomers && (
+        {hasProjects && (
           <div className="text-[14px] font-[600] text-textItemBlur">
             {t('channels', 'Channels')}
           </div>
@@ -83,13 +92,22 @@ export const SelectChannels: FC<{
           </div>
           <Check onChange={() => {}} value={allSelected} />
         </div>
-        {channels.map((p) => (
-          <IntegrationListRow
-            key={p.id}
-            integration={p}
-            selected={selectedIds.includes(p.id)}
-            onClick={toggle(p.id)}
-          />
+        {groups.map((group) => (
+          <Fragment key={group.id}>
+            {titled && (
+              <div className="pt-[8px] text-[14px] font-[600] text-textItemBlur truncate">
+                {projectName(group)}
+              </div>
+            )}
+            {group.values.map((p) => (
+              <IntegrationListRow
+                key={p.id}
+                integration={p}
+                selected={selectedIds.includes(p.id)}
+                onClick={toggle(p.id)}
+              />
+            ))}
+          </Fragment>
         ))}
       </div>
     );
@@ -98,6 +116,7 @@ export const SelectChannels: FC<{
   return (
     <div className="relative select-none z-[500]" ref={ref}>
       <div
+        data-testid="channels-filter-button"
         data-tooltip-id="tooltip"
         data-tooltip-content={t('select_channels_tooltip', 'Select Channels')}
         onClick={openClose}
@@ -110,6 +129,7 @@ export const SelectChannels: FC<{
       </div>
       {open && (
         <div
+          data-testid="channels-filter-menu"
           style={pos}
           className="flex flex-col fixed py-[12px] bg-newBgColorInner menu-shadow min-w-[250px] max-h-[320px] overflow-y-auto"
         >
@@ -121,23 +141,32 @@ export const SelectChannels: FC<{
               label={t('select_all', 'Select all')}
             />
           </div>
-          {channels.map((p) => (
-            <div
-              key={p.id}
-              className="p-[12px] hover:bg-newBgColor text-[14px] font-[500] flex items-center gap-[10px]"
-            >
-              <Checkbox
-                disableForm={true}
-                checked={selectedIds.includes(p.id)}
-                onChange={toggle(p.id)}
-              />
-              <img
-                className="w-[24px] h-[24px] rounded-full"
-                src={p.picture || '/no-picture.jpg'}
-                alt=""
-              />
-              <div className="truncate">{p.name}</div>
-            </div>
+          {groups.map((group) => (
+            <Fragment key={group.id}>
+              {titled && (
+                <div className="px-[12px] pt-[8px] max-w-[250px] shrink-0 text-[12px] font-[600] text-textItemBlur truncate">
+                  {projectName(group)}
+                </div>
+              )}
+              {group.values.map((p) => (
+                <div
+                  key={p.id}
+                  className="p-[12px] hover:bg-newBgColor text-[14px] font-[500] flex items-center gap-[10px]"
+                >
+                  <Checkbox
+                    disableForm={true}
+                    checked={selectedIds.includes(p.id)}
+                    onChange={toggle(p.id)}
+                  />
+                  <img
+                    className="w-[24px] h-[24px] rounded-full"
+                    src={p.picture || '/no-picture.jpg'}
+                    alt=""
+                  />
+                  <div className="truncate">{p.name}</div>
+                </div>
+              ))}
+            </Fragment>
           ))}
         </div>
       )}

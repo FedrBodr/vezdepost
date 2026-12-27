@@ -3,7 +3,7 @@
 import { useCalendar, ListStateFilter } from '@gitroom/frontend/components/launches/calendar.context';
 import clsx from 'clsx';
 import dayjs from 'dayjs';
-import { useCallback, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { SelectCustomer } from '@gitroom/frontend/components/launches/select.customer';
 import { SelectChannels } from '@gitroom/frontend/components/launches/select.channels';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
@@ -175,7 +175,7 @@ export const Filters = () => {
 
   const setCustomer = useCallback(
     (customer: string) => {
-      if (calendar.customer === customer) {
+      if ((calendar.customer || '') === customer) {
         return; // No need to set the same customer
       }
       calendar.setFilters({
@@ -450,16 +450,17 @@ export const Filters = () => {
       </div>
       {calendar.integrations.length > 1 && (
         <div
+          data-testid="mobile-filter-button"
           onClick={() => setFiltersOpen(true)}
           className={clsx(
             'hidden mobile:flex mobile:order-2 relative w-[42px] h-[42px] rounded-[8px] border justify-center items-center cursor-pointer',
-            calendar.selectedChannels
+            calendar.selectedChannels || calendar.customer
               ? 'border-[#612BD3] text-[#612BD3]'
               : 'border-newTableBorder'
           )}
         >
           <FilterIcon />
-          {calendar.selectedChannels && (
+          {(calendar.selectedChannels || calendar.customer) && (
             <div className="absolute top-[6px] end-[6px] w-[6px] h-[6px] rounded-full bg-[#612BD3]" />
           )}
         </div>
