@@ -5,9 +5,9 @@ import {
   CustomVariables,
 } from '@gitroom/frontend/components/launches/add.provider.component';
 import { NoChannelsGuides } from '@gitroom/frontend/components/onboarding/onboarding.guides';
-import { FC, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { FC, useCallback, useEffect, useMemo, useState } from 'react';
 import SafeImage from '@gitroom/react/helpers/safe.image';
-import { capitalize, groupBy, orderBy } from 'lodash';
+import { capitalize, orderBy } from 'lodash';
 import { CalendarWeekProvider } from '@gitroom/frontend/components/launches/calendar.context';
 import { Filters } from '@gitroom/frontend/components/launches/filters';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
@@ -32,8 +32,16 @@ import useCookie from 'react-use-cookie';
 import { Onboarding } from '@gitroom/frontend/components/onboarding/onboarding';
 import { ChannelsAfterPayment } from '@gitroom/frontend/components/layout/check.payment';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
-import { Input } from '@gitroom/react/form/input';
-import { Button } from '@gitroom/react/form/button';
+import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
+import { PlusIcon, TrashIcon } from '@gitroom/frontend/components/ui/icons';
+import { ProjectNameForm } from '@gitroom/frontend/components/launches/customer.modal';
+import { ProjectGroup } from '@gitroom/frontend/components/launches/project.group';
+import {
+  NO_PROJECT,
+  ProjectGroup as ProjectGroupInterface,
+  useProjectGroups,
+  useProjects,
+} from '@gitroom/frontend/components/launches/helpers/use.projects';
 
 export const SVGLine = () => {
   return (
@@ -92,73 +100,6 @@ interface MenuComponentInterface {
   mutate: (shouldReload?: boolean) => void;
   update: (shouldReload: boolean) => void;
 }
-export const OpenClose: FC<{
-  isOpen: boolean;
-}> = (props) => {
-  const { isOpen } = props;
-  return (
-    <svg
-      width="11"
-      height="6"
-      viewBox="0 0 22 12"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className={clsx(
-        'rotate-180 transition-all',
-        isOpen ? 'rotate-180' : 'rotate-90'
-      )}
-    >
-      <path
-        d="M21.9245 11.3823C21.8489 11.5651 21.7207 11.7213 21.5563 11.8312C21.3919 11.9411 21.1986 11.9998 21.0008 11.9998H1.00079C0.802892 12 0.609399 11.9414 0.444805 11.8315C0.280212 11.7217 0.151917 11.5654 0.076165 11.3826C0.000412494 11.1998 -0.0193921 10.9986 0.0192583 10.8045C0.0579087 10.6104 0.153276 10.4322 0.293288 10.2923L10.2933 0.29231C10.3862 0.199333 10.4964 0.125575 10.6178 0.0752506C10.7392 0.0249263 10.8694 -0.000976562 11.0008 -0.000976562C11.1322 -0.000976562 11.2623 0.0249263 11.3837 0.0752506C11.5051 0.125575 11.6154 0.199333 11.7083 0.29231L21.7083 10.2923C21.8481 10.4322 21.9433 10.6105 21.9818 10.8045C22.0202 10.9985 22.0003 11.1996 21.9245 11.3823Z"
-        fill="currentColor"
-      />
-    </svg>
-  );
-};
-const EditGroupNameModal: FC<{
-  name: string;
-  id: string;
-  close: () => void;
-  resolve: (value: string) => void;
-}> = (props) => {
-  const t = useT();
-  const { close, name, id, resolve } = props;
-  const fetch = useFetch();
-  const toaster = useToaster();
-  const [groupName, setGroupName] = useState<string>(name);
-  const save = useCallback(async () => {
-    const response = await fetch(`/integrations/customers/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify({ name: groupName }),
-    });
-    if (!response.ok) {
-      const { message } = await response.json().catch(() => ({} as any));
-      toaster.show(
-        (Array.isArray(message) ? message[0] : message) ||
-          t('could_not_save_group', 'Could not save the group.'),
-        'warning'
-      );
-      return;
-    }
-    resolve(groupName);
-    close();
-  }, [groupName, id]);
-  return (
-    <div>
-      <Input
-        name="name"
-        disableForm={true}
-        label={t('group_name', 'Name')}
-        value={groupName}
-        onChange={(e) => setGroupName(e.target.value)}
-      />
-      <Button onClick={save} className="mt-[16px]">
-        {t('save', 'Save')}
-      </Button>
-    </div>
-  );
-};
-
 const EditPencil = () => {
   return (
     <svg
@@ -182,23 +123,23 @@ const EditPencil = () => {
 export const MenuGroupComponent: FC<
   MenuComponentInterface & {
     changeItemGroup: (id: string, group: string) => void;
-    group: {
-      id: string;
-      name: string;
-      values: Array<
-        Integration & {
-          identifier: string;
-          changeProfilePicture: boolean;
-          changeNickName: boolean;
-        }
-      >;
-    };
+    updateProjects: () => Promise<any>;
+    titled: boolean;
+    group: ProjectGroupInterface<
+      Integration & {
+        identifier: string;
+        changeProfilePicture: boolean;
+        changeNickName: boolean;
+      }
+    >;
   }
 > = (props) => {
   const {
     group,
+    titled,
     mutate,
     update,
+    updateProjects,
     continueIntegration,
     totalNonDisabledChannels,
     refreshChannel,
@@ -206,61 +147,64 @@ export const MenuGroupComponent: FC<
     collapsed,
   } = props;
   const t = useT();
+  const fetch = useFetch();
   const modals = useModals();
   const toaster = useToaster();
-  const [isOpen, setIsOpen] = useState(
-    !!+(localStorage.getItem(group.name + '_isOpen') || '1')
-  );
-  const editGroupName = useCallback(
-    async (e: any) => {
-      e.stopPropagation();
-      const val: string | undefined = await new Promise((resolve) => {
-        modals.openModal({
-          title: t('edit_group_name', 'Edit group name'),
-          onClose: () => resolve(undefined),
-          children: (close) => (
-            <EditGroupNameModal
-              name={group.name}
-              id={group.id}
-              close={close}
-              resolve={resolve}
-            />
-          ),
-        });
-      });
-      if (!val) {
-        return;
-      }
-      await mutate();
-      toaster.show(t('group_updated', 'Group Updated'), 'success');
-    },
-    [group.name, group.id, mutate, modals, t]
-  );
-  const changeOpenClose = useCallback(
-    (e: any) => {
-      setIsOpen(!isOpen);
-      localStorage.setItem(group.name + '_isOpen', isOpen ? '0' : '1');
-      e.stopPropagation();
-    },
-    [isOpen]
-  );
-  const [collectedProps, drop] = useDrop(() => ({
-    accept: 'menu',
-    drop: (
-      item: {
-        id: string;
+  const renameProject = useCallback(() => {
+    modals.openModal({
+      title: t('project_rename', 'Rename project'),
+      children: (close) => (
+        <ProjectNameForm
+          project={group}
+          onSave={async () => {
+            await updateProjects();
+            toaster.show(t('project_saved', 'Project saved'), 'success');
+            close();
+          }}
+        />
+      ),
+    });
+  }, [group, updateProjects, t]);
+  const deleteProject = useCallback(async () => {
+    if (
+      !(await deleteDialog(
+        t(
+          'project_delete_confirm',
+          'Delete the project? Its channels and posts stay, the channels move to "No project".'
+        ),
+        t('project_delete_yes', 'Yes, delete it')
+      ))
+    ) {
+      return;
+    }
+    const response = await fetch(`/integrations/customers/${group.id}`, {
+      method: 'DELETE',
+    }).catch(() => undefined);
+    await updateProjects();
+    if (!response?.ok) {
+      toaster.show(
+        t('project_save_error', 'Could not save the project'),
+        'warning'
+      );
+      return;
+    }
+    toaster.show(t('project_deleted', 'Project deleted'), 'success');
+  }, [group.id, updateProjects, t]);
+  const [collectedProps, drop] = useDrop(
+    () => ({
+      accept: 'menu',
+      drop: (item: { id: string }) => {
+        changeItemGroup(item.id, group.id);
       },
-      monitor
-    ) => {
-      changeItemGroup(item.id, group.id);
-    },
-    collect: (monitor) => ({
-      isOver: !!monitor.isOver(),
+      collect: (monitor) => ({
+        isOver: !!monitor.isOver(),
+      }),
     }),
-  }));
+    [changeItemGroup, group.id]
+  );
   return (
     <div
-      className="gap-[16px] flex flex-col relative"
+      className="relative"
       // @ts-ignore
       ref={drop}
     >
@@ -271,41 +215,44 @@ export const MenuGroupComponent: FC<
           </div>
         </div>
       )}
-      {!!group.name && (
-        <div
-          className="flex items-center gap-[5px] cursor-pointer group"
-          onClick={changeOpenClose}
-        >
-          <div>
-            <OpenClose isOpen={isOpen} />
-          </div>
-          <div
-            className="line-clamp-1"
-            {...(collapsed
-              ? {
-                  'data-tooltip-id': 'tooltip',
-                  'data-tooltip-content': group.name,
-                }
-              : {})}
-          >
-            {group.name}
-          </div>
-          {!collapsed && (
-            <div
-              className="hidden group-hover:block hover:opacity-70"
-              onClick={editGroupName}
-            >
-              <EditPencil />
+      <ProjectGroup
+        project={group}
+        count={group.values.length}
+        titled={titled}
+        collapsed={collapsed}
+        className="gap-[12px] flex flex-col relative"
+        actions={
+          group.id !== NO_PROJECT && (
+            <div className="hidden group-hover/project:flex group-focus-within/project:flex mobile:flex gap-[8px] mobile:gap-[16px] shrink-0">
+              <button
+                type="button"
+                aria-label={t('project_rename', 'Rename project')}
+                data-tooltip-id="tooltip"
+                data-tooltip-content={t('project_rename', 'Rename project')}
+                className="hover:opacity-70"
+                onClick={renameProject}
+              >
+                <EditPencil />
+              </button>
+              <button
+                type="button"
+                aria-label={t('project_delete', 'Delete project')}
+                data-tooltip-id="tooltip"
+                data-tooltip-content={t('project_delete', 'Delete project')}
+                className="hover:opacity-70"
+                onClick={deleteProject}
+              >
+                <TrashIcon size={14} />
+              </button>
             </div>
-          )}
-        </div>
-      )}
-      <div
-        className={clsx(
-          'gap-[12px] flex flex-col relative',
-          !isOpen && 'hidden'
-        )}
+          )
+        }
       >
+        {!group.values.length && !collapsed && (
+          <div className="mobile:hidden text-[12px] text-textItemBlur">
+            {t('project_empty', 'Drag a channel here')}
+          </div>
+        )}
         {group.values.map((integration) => (
           <MenuComponent
             collapsed={collapsed}
@@ -318,7 +265,7 @@ export const MenuGroupComponent: FC<
             totalNonDisabledChannels={totalNonDisabledChannels}
           />
         ))}
-      </div>
+      </ProjectGroup>
     </div>
   );
 };
@@ -343,12 +290,15 @@ export const MenuComponent: FC<
   } = props;
   const user = useUser();
   const t = useT();
-  const [collected, drag, dragPreview] = useDrag(() => ({
-    type: 'menu',
-    item: {
-      id: integration.id,
-    },
-  }));
+  const [collected, drag, dragPreview] = useDrag(
+    () => ({
+      type: 'menu',
+      item: {
+        id: integration.id,
+      },
+    }),
+    [integration.id]
+  );
   return (
     <div
       // @ts-ignore
@@ -472,6 +422,7 @@ export const LaunchesComponent = () => {
   const [channelsOpen, setChannelsOpen] = useState(false);
   const [mode] = useCookie('mode', 'dark');
   const { isLoading, data: integrations, mutate } = useIntegrationList();
+  const { data: projects, mutate: mutateProjects } = useProjects();
 
   const totalNonDisabledChannels = useMemo(() => {
     return (
@@ -479,32 +430,24 @@ export const LaunchesComponent = () => {
         ?.length || 0
     );
   }, [integrations]);
-  const changeItemGroup = useCallback(
-    async (id: string, group: string) => {
-      mutate(
-        integrations.map((integration: any) => {
-          if (integration.id === id) {
-            return {
-              ...integration,
-              customer: {
-                id: group,
-              },
-            };
-          }
-          return integration;
-        }),
-        false
-      );
-      await fetch(`/integrations/${id}/group`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          group,
-        }),
-      });
-      mutate();
-    },
-    [integrations]
+  const updateProjects = useCallback(
+    () => Promise.all([mutate(), mutateProjects()]),
+    [mutate, mutateProjects]
   );
+  const createProject = useCallback(() => {
+    modal.openModal({
+      title: t('project_create', 'Create project'),
+      children: (close) => (
+        <ProjectNameForm
+          onSave={async () => {
+            await updateProjects();
+            toast.show(t('project_saved', 'Project saved'), 'success');
+            close();
+          }}
+        />
+      ),
+    });
+  }, [updateProjects, t]);
   const sortedIntegrations = useMemo(() => {
     return orderBy(
       integrations,
@@ -512,24 +455,54 @@ export const LaunchesComponent = () => {
       ['desc', 'asc', 'asc']
     );
   }, [integrations]);
+  const projectGroups = useProjectGroups(sortedIntegrations, projects);
+  const hasProjects = projectGroups.some((p) => p.id !== NO_PROJECT);
+  // "No project" takes channels also when it is empty
   const menuIntegrations = useMemo(() => {
-    return orderBy(
-      Object.values(
-        groupBy(sortedIntegrations, (o) => o?.customer?.id || '')
-      ).map((p) => ({
-        name: (p[0].customer?.name || '') as string,
-        id: (p[0].customer?.id || '') as string,
-        isEmpty: p.length === 0,
-        values: orderBy(
-          p,
-          ['type', 'disabled', 'identifier'],
-          ['desc', 'asc', 'asc']
-        ),
-      })),
-      ['isEmpty', 'name'],
-      ['desc', 'asc']
-    );
-  }, [sortedIntegrations]);
+    return hasProjects && !projectGroups.some((p) => p.id === NO_PROJECT)
+      ? [...projectGroups, { id: NO_PROJECT, name: '', values: [] }]
+      : projectGroups;
+  }, [projectGroups, hasProjects]);
+  const changeItemGroup = useCallback(
+    async (id: string, group: string) => {
+      const from = integrations.find((p: any) => p.id === id)?.customer?.id;
+      if ((from || NO_PROJECT) === group) {
+        return;
+      }
+      const project = projectGroups.find((p) => p.id === group);
+      mutate(
+        integrations.map((integration: any) => {
+          if (integration.id === id) {
+            return {
+              ...integration,
+              customer:
+                project && group !== NO_PROJECT
+                  ? { id: project.id, name: project.name }
+                  : null,
+            };
+          }
+          return integration;
+        }),
+        false
+      );
+      const response = await fetch(`/integrations/${id}/group`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          group: group === NO_PROJECT ? '' : group,
+        }),
+      }).catch(() => undefined);
+      if (!response?.ok) {
+        toast.show(
+          t('project_save_error', 'Could not save the project'),
+          'warning'
+        );
+        // the project could have been deleted in another tab
+        mutateProjects();
+      }
+      mutate();
+    },
+    [integrations, projectGroups, mutate, mutateProjects, t]
+  );
   const update = useCallback(async (shouldReload: boolean) => {
     if (shouldReload) {
       setReload(true);
@@ -656,6 +629,16 @@ export const LaunchesComponent = () => {
               <h2 className="group-[.sidebar]:hidden flex-1 text-[20px] font-[500]">
                 {t('channels')}
               </h2>
+              <button
+                type="button"
+                aria-label={t('project_create', 'Create project')}
+                data-tooltip-id="tooltip"
+                data-tooltip-content={t('project_create', 'Create project')}
+                onClick={createProject}
+                className="group-[.sidebar]:hidden me-[8px] text-btnText bg-btnSimple rounded-[6px] w-[24px] h-[24px] mobile:w-[28px] mobile:h-[28px] flex items-center justify-center select-none"
+              >
+                <PlusIcon size={12} />
+              </button>
               <div
                 onClick={() => setChannelsOpen(false)}
                 className="hidden mobile:flex text-btnText bg-btnSimple rounded-[6px] w-[28px] h-[28px] items-center justify-center cursor-pointer select-none"
@@ -735,8 +718,10 @@ export const LaunchesComponent = () => {
                 <MenuGroupComponent
                   collapsed={collapseMenu === '1' && !channelsOpen}
                   changeItemGroup={changeItemGroup}
-                  key={menu.name}
+                  key={menu.id}
                   group={menu}
+                  titled={hasProjects}
+                  updateProjects={updateProjects}
                   mutate={mutate}
                   continueIntegration={continueIntegration}
                   update={update}

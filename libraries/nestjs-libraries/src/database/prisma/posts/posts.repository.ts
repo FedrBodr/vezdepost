@@ -152,6 +152,15 @@ export class PostsRepository {
     }
   }
 
+  // "none" asks for the channels without a customer
+  private customerFilter(customer?: string) {
+    if (!customer) {
+      return {};
+    }
+
+    return { customerId: customer === 'none' ? null : customer };
+  }
+
   async getPosts(orgId: string, query: GetPostsDto) {
     // Use the provided start and end dates directly
     const startDate = dayjs.utc(query.startDate).toDate();
@@ -186,7 +195,7 @@ export class PostsRepository {
         integration: {
           deletedAt: null,
           organizationId: orgId,
-          ...(query.customer ? { customerId: query.customer } : {}),
+          ...this.customerFilter(query.customer),
         },
         deletedAt: null,
         parentPostId: null,
@@ -308,11 +317,7 @@ export class PostsRepository {
       integration: {
         deletedAt: null as any,
         organizationId: orgId,
-        ...(query.customer
-          ? {
-              customerId: query.customer,
-            }
-          : {}),
+        ...this.customerFilter(query.customer),
         ...(query.integrations
           ? {
               id: { in: query.integrations },

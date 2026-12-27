@@ -1,4 +1,7 @@
-import { PrismaRepository } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
+import {
+  PrismaRepository,
+  PrismaTransaction,
+} from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { Injectable } from '@nestjs/common';
 import { createHash } from 'crypto';
 import dayjs from 'dayjs';
@@ -34,7 +37,8 @@ export class IntegrationRepository {
     private _plugs: PrismaRepository<'plugs'>,
     private _exisingPlugData: PrismaRepository<'exisingPlugData'>,
     private _customers: PrismaRepository<'customer'>,
-    private _mentions: PrismaRepository<'mentions'>
+    private _mentions: PrismaRepository<'mentions'>,
+    private _transaction: PrismaTransaction
   ) {}
 
   getMentions(platform: string, q: string) {
@@ -556,17 +560,13 @@ export class IntegrationRepository {
   }
 
   async updateOnCustomerName(org: string, id: string, name: string) {
-    const customer = !name
+    const customerName = name?.trim();
+    const customer = !customerName
       ? undefined
-      : (await this._customers.model.customer.findFirst({
-          where: {
-            orgId: org,
-            name,
-          },
-        })) ||
+      : (await this.getCustomerByName(org, customerName)) ||
         (await this._customers.model.customer.create({
           data: {
-            name,
+            name: customerName,
             orgId: org,
           },
         }));
@@ -610,6 +610,8 @@ export class IntegrationRepository {
             customer: {
               connect: {
                 id: group,
+                orgId: org,
+                deletedAt: null,
               },
             },
           },
@@ -623,6 +625,61 @@ export class IntegrationRepository {
         name,
         deletedAt: null,
       },
+    });
+  }
+
+  getCustomerById(orgId: string, id: string) {
+    return this._customers.model.customer.findFirst({
+      where: {
+        id,
+        orgId,
+        deletedAt: null,
+      },
+    });
+  }
+
+  createCustomer(orgId: string, name: string) {
+    return this._customers.model.customer.create({
+      select: {
+        id: true,
+        name: true,
+      },
+      data: {
+        name,
+        orgId,
+      },
+    });
+  }
+
+  // The channels and their posts stay, the channels are left without a
+  // customer. Deleted channels are unlinked too: reconnecting one brings it back
+  deleteCustomer(orgId: string, id: string) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const { count } = await tx.customer.updateMany({
+        where: {
+          id,
+          orgId,
+          deletedAt: null,
+        },
+        data: {
+          deletedAt: new Date(),
+        },
+      });
+
+      if (!count) {
+        return false;
+      }
+
+      await tx.integration.updateMany({
+        where: {
+          customerId: id,
+        },
+        data: {
+          customerId: null,
+        },
+      });
+
+      return true;
     });
   }
 
@@ -643,6 +700,9 @@ export class IntegrationRepository {
       where: {
         orgId,
         deletedAt: null,
+      },
+      orderBy: {
+        name: 'asc',
       },
     });
   }

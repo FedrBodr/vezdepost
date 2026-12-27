@@ -13,7 +13,7 @@ export class GroupListTool implements AgentToolInterface {
   run() {
     return createTool({
       id: 'groupList',
-      description: `This tool lists the available groups (customers). Use a group id with the integrationList tool to filter the integrations belonging to that group`,
+      description: `This tool lists the available groups (projects) of channels. Use a group id with the integrationList tool to filter the integrations belonging to that group, or with the postsListTool tool (customer) to filter the posts`,
       inputSchema: z.object({}),
       mcp: {
         annotations: {

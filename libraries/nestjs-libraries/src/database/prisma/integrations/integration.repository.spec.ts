@@ -37,6 +37,7 @@ describe('IntegrationRepository VK Group finalization', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
       {} as never
     );
 
@@ -96,6 +97,7 @@ describe('IntegrationRepository VK Group finalization', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
       {} as never
     );
 
@@ -123,6 +125,7 @@ describe('IntegrationRepository VK Group finalization', () => {
       {
         model: { integration: { findFirst } },
       } as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,
@@ -162,6 +165,7 @@ describe('IntegrationRepository credential-safe writes', () => {
       {} as never,
       {} as never,
       (overrides.customers ?? {}) as never,
+      {} as never,
       {} as never
     );
 
@@ -207,5 +211,134 @@ describe('IntegrationRepository credential-safe writes', () => {
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({ select: { id: true } })
     );
+  });
+});
+
+describe('IntegrationRepository customers', () => {
+  const makeRepo = (
+    customer: Record<string, ReturnType<typeof vi.fn>>,
+    integration: Record<string, ReturnType<typeof vi.fn>> = {},
+    transaction: unknown = {}
+  ) =>
+    new IntegrationRepository(
+      { model: { integration } } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { model: { customer } } as never,
+      {} as never,
+      { model: transaction } as never
+    );
+
+  it('connects a channel only to a live customer of the same organization', async () => {
+    const update = vi.fn().mockResolvedValue({ id: 'int-1' });
+    await makeRepo({}, { update }).updateIntegrationGroup(
+      'org-1',
+      'int-1',
+      'cust-1'
+    );
+    expect(update).toHaveBeenCalledWith({
+      select: { id: true },
+      where: { id: 'int-1', organizationId: 'org-1' },
+      data: {
+        customer: {
+          connect: { id: 'cust-1', orgId: 'org-1', deletedAt: null },
+        },
+      },
+    });
+  });
+
+  it('updateOnCustomerName ignores deleted customers and trims the name', async () => {
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const create = vi.fn().mockResolvedValue({ id: 'cust-new' });
+    const update = vi.fn().mockResolvedValue({ id: 'int-1' });
+    await makeRepo({ findFirst, create }, { update }).updateOnCustomerName(
+      'org-1',
+      'int-1',
+      '  Acme '
+    );
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { orgId: 'org-1', name: 'Acme', deletedAt: null },
+    });
+    expect(create).toHaveBeenCalledWith({
+      data: { name: 'Acme', orgId: 'org-1' },
+    });
+    expect(update.mock.calls[0][0].data).toEqual({
+      customer: { connect: { id: 'cust-new' } },
+    });
+  });
+
+  it('updateOnCustomerName removes the channel from its customer on a blank name', async () => {
+    const findFirst = vi.fn();
+    const create = vi.fn();
+    const update = vi.fn().mockResolvedValue({ id: 'int-1' });
+    await makeRepo({ findFirst, create }, { update }).updateOnCustomerName(
+      'org-1',
+      'int-1',
+      '   '
+    );
+    expect(findFirst).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect(update.mock.calls[0][0].data).toEqual({
+      customer: { disconnect: true },
+    });
+  });
+
+  it('lists the live customers sorted by name', async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    await makeRepo({ findMany }).customers('org-1');
+    expect(findMany).toHaveBeenCalledWith({
+      where: { orgId: 'org-1', deletedAt: null },
+      orderBy: { name: 'asc' },
+    });
+  });
+
+  it('createCustomer returns only the id and the name', async () => {
+    const create = vi.fn().mockResolvedValue({ id: 'cust-1', name: 'Acme' });
+    await makeRepo({ create }).createCustomer('org-1', 'Acme');
+    expect(create).toHaveBeenCalledWith({
+      select: { id: true, name: true },
+      data: { name: 'Acme', orgId: 'org-1' },
+    });
+  });
+
+  // only customer and integration exist on the transaction client: touching
+  // the posts would throw
+  const makeTransaction = (count: number) => {
+    const tx = {
+      customer: { updateMany: vi.fn().mockResolvedValue({ count }) },
+      integration: { updateMany: vi.fn().mockResolvedValue({ count: 2 }) },
+    };
+    const $transaction = vi.fn((run: (client: typeof tx) => unknown) =>
+      run(tx)
+    );
+    return { tx, $transaction };
+  };
+
+  it('deleteCustomer soft deletes it and unlinks every channel in one transaction', async () => {
+    const { tx, $transaction } = makeTransaction(1);
+
+    expect(
+      await makeRepo({}, {}, { $transaction }).deleteCustomer('org-1', 'cust-1')
+    ).toBe(true);
+
+    expect($transaction).toHaveBeenCalledTimes(1);
+    expect(tx.customer.updateMany).toHaveBeenCalledWith({
+      where: { id: 'cust-1', orgId: 'org-1', deletedAt: null },
+      data: { deletedAt: expect.any(Date) },
+    });
+    expect(tx.integration.updateMany).toHaveBeenCalledWith({
+      where: { customerId: 'cust-1' },
+      data: { customerId: null },
+    });
+  });
+
+  it('deleteCustomer leaves the channels alone when the customer is not found', async () => {
+    const { tx, $transaction } = makeTransaction(0);
+
+    expect(
+      await makeRepo({}, {}, { $transaction }).deleteCustomer('org-1', 'cust-x')
+    ).toBe(false);
+    expect(tx.integration.updateMany).not.toHaveBeenCalled();
   });
 });

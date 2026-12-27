@@ -637,3 +637,105 @@ describe('IntegrationService getAllIntegrationsByPopularity', () => {
     expect(JSON.stringify(result)).not.toContain('org-');
   });
 });
+
+describe('IntegrationService customers', () => {
+  const makeService = (repository: Record<string, unknown>) =>
+    new IntegrationService(
+      repository as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never
+    );
+
+  it('refuses to move a channel to a foreign or deleted customer', async () => {
+    const updateIntegrationGroup = vi.fn();
+    const getCustomerById = vi.fn().mockResolvedValue(null);
+    await expect(
+      makeService({
+        getCustomerById,
+        updateIntegrationGroup,
+      }).updateIntegrationGroup('org-1', 'int-1', 'foreign')
+    ).rejects.toMatchObject({ status: 400 });
+    expect(getCustomerById).toHaveBeenCalledWith('org-1', 'foreign');
+    expect(updateIntegrationGroup).not.toHaveBeenCalled();
+  });
+
+  it('moves a channel to an own customer, and out of it without a lookup', async () => {
+    const updateIntegrationGroup = vi.fn().mockResolvedValue({ id: 'int-1' });
+    const getCustomerById = vi.fn().mockResolvedValue({ id: 'cust-1' });
+    const service = makeService({ getCustomerById, updateIntegrationGroup });
+
+    expect(
+      await service.updateIntegrationGroup('org-1', 'int-1', 'cust-1')
+    ).toEqual({ id: 'int-1' });
+    expect(await service.updateIntegrationGroup('org-1', 'int-1', '')).toEqual({
+      id: 'int-1',
+    });
+    expect(getCustomerById).toHaveBeenCalledTimes(1);
+    expect(updateIntegrationGroup).toHaveBeenLastCalledWith(
+      'org-1',
+      'int-1',
+      ''
+    );
+  });
+
+  it('creates a customer unless the name is taken', async () => {
+    const createCustomer = vi
+      .fn()
+      .mockResolvedValue({ id: 'cust-1', name: 'Acme' });
+    const getCustomerByName = vi.fn().mockResolvedValueOnce(null);
+    const service = makeService({ createCustomer, getCustomerByName });
+
+    expect(await service.createCustomer('org-1', 'Acme')).toEqual({
+      id: 'cust-1',
+      name: 'Acme',
+    });
+
+    getCustomerByName.mockResolvedValueOnce({ id: 'cust-1' });
+    await expect(service.createCustomer('org-1', 'Acme')).rejects.toMatchObject(
+      { status: 400 }
+    );
+    expect(createCustomer).toHaveBeenCalledTimes(1);
+  });
+
+  it('renames only an existing customer and never to a taken name', async () => {
+    const updateCustomerName = vi.fn().mockResolvedValue({ id: 'cust-1' });
+    const getCustomerById = vi.fn().mockResolvedValueOnce(null);
+    const getCustomerByName = vi.fn().mockResolvedValue({ id: 'cust-2' });
+    const service = makeService({
+      updateCustomerName,
+      getCustomerById,
+      getCustomerByName,
+    });
+
+    await expect(
+      service.updateCustomerName('org-1', 'cust-x', 'Acme')
+    ).rejects.toMatchObject({ status: 404 });
+
+    getCustomerById.mockResolvedValue({ id: 'cust-1' });
+    await expect(
+      service.updateCustomerName('org-1', 'cust-1', 'Acme')
+    ).rejects.toMatchObject({ status: 400 });
+    expect(updateCustomerName).not.toHaveBeenCalled();
+
+    getCustomerByName.mockResolvedValue({ id: 'cust-1' });
+    await service.updateCustomerName('org-1', 'cust-1', 'Acme');
+    expect(updateCustomerName).toHaveBeenCalledWith('org-1', 'cust-1', 'Acme');
+  });
+
+  it('deletes a customer and answers 404 when there is none', async () => {
+    const deleteCustomer = vi.fn().mockResolvedValueOnce(true);
+    const service = makeService({ deleteCustomer });
+
+    expect(await service.deleteCustomer('org-1', 'cust-1')).toEqual({
+      id: 'cust-1',
+    });
+
+    deleteCustomer.mockResolvedValueOnce(false);
+    await expect(
+      service.deleteCustomer('org-1', 'cust-x')
+    ).rejects.toMatchObject({ status: 404 });
+  });
+});
