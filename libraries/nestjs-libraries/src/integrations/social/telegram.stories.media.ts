@@ -1,9 +1,13 @@
 import sharp from 'sharp';
-import { spawn } from 'child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
+import { readFile, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { TELEGRAM_STORY_VIDEO_MAX_SECONDS } from '@gitroom/helpers/utils/telegram.stories.constants';
+import {
+  runProcess,
+  runSerially,
+  SAFE_INPUT,
+  withTempDir,
+} from '@gitroom/nestjs-libraries/upload/ffmpeg';
 
 const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
 const VIDEO_MAX_BYTES = 30 * 1024 * 1024;
@@ -28,10 +32,6 @@ export const prepareStoryPhoto = async (input: Buffer): Promise<Buffer> => {
   }
   return output;
 };
-
-// Only local MP4/MOV input: ffmpeg must not follow playlists or other
-// protocols embedded in user-supplied media.
-const SAFE_INPUT = ['-protocol_whitelist', 'file', '-f', 'mov'];
 
 // Telegram story video: 720x1280, H.265 in MPEG-4, a key frame every second,
 // streamable (faststart).
@@ -80,56 +80,6 @@ export const buildProbeArgs = (input: string) => [
   input,
 ];
 
-export const runProcess = (
-  command: string,
-  args: string[],
-  timeoutMs = 5 * 60 * 1_000
-): Promise<string> =>
-  new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '';
-    let stderr = '';
-    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
-    child.stdout.on('data', (chunk) => {
-      stdout += chunk;
-    });
-    child.stderr.on('data', (chunk) => {
-      stderr = (stderr + chunk).slice(-2_000);
-    });
-    child.on('error', (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      if (code === 0) {
-        resolve(stdout);
-      } else {
-        reject(new Error(`${command} exited with ${code}: ${stderr}`));
-      }
-    });
-  });
-
-let serialQueue: Promise<unknown> = Promise.resolve();
-
-/** Runs CPU-heavy jobs (video encodes) one at a time per process. */
-export const runSerially = <T>(job: () => Promise<T>): Promise<T> => {
-  const result = serialQueue.then(job, job);
-  serialQueue = result.catch(() => undefined);
-  return result;
-};
-
-export const withTempDir = async <T>(
-  fn: (dir: string) => Promise<T>
-): Promise<T> => {
-  const dir = await mkdtemp(join(tmpdir(), 'tg-story-'));
-  try {
-    return await fn(dir);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-};
-
 export const probeVideoDuration = async (path: string) => {
   const duration = Number(
     (await runProcess('ffprobe', buildProbeArgs(path))).trim()
@@ -143,17 +93,22 @@ export const probeVideoDuration = async (path: string) => {
 export const prepareStoryVideo = (input: Buffer) =>
   withTempDir(async (dir) => {
     const source = join(dir, 'source');
-    const output = join(dir, 'story.mp4');
     await writeFile(source, input);
     if ((await probeVideoDuration(source)) > TELEGRAM_STORY_VIDEO_MAX_SECONDS) {
       throw new Error('Story video must be at most 60 seconds long');
     }
-    await runSerially(() =>
-      runProcess('ffmpeg', buildStoryVideoArgs(source, output))
-    );
-    const file = await readFile(output);
-    if (file.length > VIDEO_MAX_BYTES) {
-      throw new Error('Story video exceeds 30 MB after conversion');
-    }
-    return { file, durationSeconds: await probeVideoDuration(output) };
+    return runSerially(async (signal, encodeDir) => {
+      const output = join(encodeDir, 'story.mp4');
+      await runProcess(
+        'ffmpeg',
+        buildStoryVideoArgs(source, output),
+        undefined,
+        signal
+      );
+      const file = await readFile(output);
+      if (file.length > VIDEO_MAX_BYTES) {
+        throw new Error('Story video exceeds 30 MB after conversion');
+      }
+      return { file, durationSeconds: await probeVideoDuration(output) };
+    });
   });

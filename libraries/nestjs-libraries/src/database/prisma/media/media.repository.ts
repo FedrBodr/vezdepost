@@ -2,6 +2,10 @@ import { PrismaRepository } from '@gitroom/nestjs-libraries/database/prisma/pris
 import { Injectable } from '@nestjs/common';
 import { SaveMediaInformationDto } from '@gitroom/nestjs-libraries/dtos/media/save.media.information.dto';
 
+// A MOV that could not be converted is no media: only the uploader polling its
+// status needs the row, for the reason
+const FAILED_CONVERSION = { status: 'failed', name: { endsWith: '.mov' } };
+
 @Injectable()
 export class MediaRepository {
   constructor(private _media: PrismaRepository<'media'>) {}
@@ -137,6 +141,7 @@ export class MediaRepository {
         },
         deletedAt: null,
         status: { not: 'processing' },
+        NOT: FAILED_CONVERSION,
         ...searchFilter,
       },
     };
@@ -147,6 +152,7 @@ export class MediaRepository {
         deletedAt: null,
         // still being normalized: it shows up once the workflow releases it
         status: { not: 'processing' },
+        NOT: FAILED_CONVERSION,
         ...searchFilter,
       },
       orderBy: {
