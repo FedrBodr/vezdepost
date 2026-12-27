@@ -41,6 +41,12 @@ a:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; border
 .nav-links { display: flex; gap: 22px; margin-left: auto; }
 .nav-links a { font-size: 14px; text-decoration: none; color: var(--dim); }
 .nav-links a:hover { color: var(--text); }
+/* Блог только на русском: переключателя языка нет, но его место занято, чтобы
+   пункты меню стояли там же, где на лендинге. */
+.language-space { display: flex; align-items: center; gap: 5px; font-size: 12px; visibility: hidden; }
+.language-space span { padding: 5px 3px; font-weight: 700; }
+/* Полное меню в одну строку помещается от 1024px, уже — короткое. */
+@media (max-width: 1023px) { .nav-wide { display: none; } }
 
 /* ---------- buttons ---------- */
 .btn { display: inline-block; padding: 13px 26px; border-radius: 10px; font-size: 16px; font-weight: 600;
@@ -48,7 +54,7 @@ a:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; border
 .btn:hover { opacity: .88; transform: translateY(-1px); }
 .btn-primary { background: linear-gradient(120deg, var(--accent1), var(--accent3)); color: #fff; }
 .btn-primary:hover { color: #fff; }
-.btn-small { padding: 8px 16px; font-size: 14px; }
+.btn-small { padding: 8px 18px; font-size: 14px; }
 
 /* ---------- blog index ---------- */
 .blog-hero { padding: 72px 0 36px; }

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 // @ts-expect-error -- plain ESM build script without type declarations
 import { buildOutputs, loadArticles, parseArticle, renderSitemap } from './build.mjs';
 
@@ -125,6 +125,36 @@ describe('landing links to the blog', () => {
     const document = new JSDOM(landing).window.document;
     expect(document.querySelector('.nav-links a[href="/blog/"]')).not.toBeNull();
     expect(document.querySelector('footer a[href="/blog/"]')).not.toBeNull();
+  });
+
+  it.each(blogPages)('%s repeats the landing menu and points at its sections', (path) => {
+    const home = new JSDOM(landing).window.document;
+    const menu = (document: Document) =>
+      [...document.querySelectorAll('.nav-links a')].map((a) => [a.textContent, a.getAttribute('href')]);
+    const expected = menu(home).map(([text, href]) => [text, href!.startsWith('#') ? `/${href}` : href]);
+    expect(menu(page(path))).toEqual(expected);
+    for (const [, href] of expected) {
+      if (href!.startsWith('/#')) expect(home.getElementById(href!.slice(2)), href!).not.toBeNull();
+    }
+  });
+
+  it('opens a section at once when coming from another page', () => {
+    // smooth scrolling is on only after load, otherwise /#pricing flies through the whole page
+    expect(landing).not.toMatch(/html\s*\{[^}]*scroll-behavior/);
+    const dom = new JSDOM(landing, { runScripts: 'outside-only' });
+    const script = dom.window.document.querySelector('script#landing-smooth-scroll');
+    vi.useFakeTimers();
+    try {
+      dom.window.setTimeout = setTimeout as never;
+      dom.window.eval(script!.textContent || '');
+      const root = dom.window.document.documentElement;
+      expect(root.classList.contains('smooth-scroll')).toBe(false);
+      dom.window.dispatchEvent(new dom.window.Event('load'));
+      vi.runAllTimers();
+      expect(root.classList.contains('smooth-scroll')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('loads Google Analytics 4', () => {
