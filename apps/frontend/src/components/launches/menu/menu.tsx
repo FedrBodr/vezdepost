@@ -375,7 +375,7 @@ export const Menu: FC<{
       classNames: {
         modal: 'md',
       },
-      title: t('move_add_to_group', 'Move / Add to group'),
+      title: t('project_move_channel', 'Move to project'),
       withCloseButton: false,
       closeOnEscape: true,
       closeOnClickOutside: true,
@@ -385,7 +385,7 @@ export const Menu: FC<{
           integration={findIntegration}
           onClose={() => {
             mutate();
-            toast.show(t('customer_updated', 'Customer Updated'), 'success');
+            toast.show(t('project_channel_moved', 'Channel moved'), 'success');
           }}
         />
       ),
@@ -715,7 +715,7 @@ export const Menu: FC<{
               </svg>
             </div>
             <div className="text-[14px]">
-              {t('move_add_to_group', 'Move / add to group')}
+              {t('project_move_channel', 'Move to project')}
             </div>
           </div>
           <div
