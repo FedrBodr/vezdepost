@@ -51,7 +51,9 @@ Posts cannot be deleted through the Postiz tools - if the user wants to delete a
         customer: z
           .string()
           .optional()
-          .describe('Optional customer (group) id to filter the channels by'),
+          .describe(
+            'Optional group (project) id from the groupList tool to filter the channels by, or "none" for the channels without a group'
+          ),
       }),
       outputSchema: z.object({
         output: z.object({

@@ -15,13 +15,13 @@ export class IntegrationListTool implements AgentToolInterface {
   run() {
     return createTool({
       id: 'integrationList',
-      description: `This tool list available integrations to schedule posts to. Optionally pass a group id (from the groupList tool) to only list integrations belonging to that group`,
+      description: `This tool list available integrations to schedule posts to. Optionally pass a group id (from the groupList tool) to only list integrations belonging to that group (project), or "none" to list the ones without a group`,
       inputSchema: z.object({
         group: z
           .string()
           .optional()
           .describe(
-            'Optional group (customer) id from the groupList tool to filter the integrations'
+            'Optional group (project) id from the groupList tool to filter the integrations, or "none" for the integrations without a group'
           ),
       }),
       mcp: {
@@ -40,6 +40,13 @@ export class IntegrationListTool implements AgentToolInterface {
             name: z.string(),
             picture: z.string(),
             platform: z.string(),
+            customer: z
+              .object({
+                id: z.string(),
+                name: z.string(),
+              })
+              .optional()
+              .describe('The group (project) of the integration, if it has one'),
           })
         ),
       }),
@@ -53,7 +60,11 @@ export class IntegrationListTool implements AgentToolInterface {
           output: (
             await this._integrationService.getIntegrationsList(organizationId)
           )
-            .filter((p) => !inputData.group || p.customer?.id === inputData.group)
+            .filter(
+              (p) =>
+                !inputData.group ||
+                (p.customer?.id || 'none') === inputData.group
+            )
             .map((p) => ({
               name: p.customName || p.name,
               id: p.id,

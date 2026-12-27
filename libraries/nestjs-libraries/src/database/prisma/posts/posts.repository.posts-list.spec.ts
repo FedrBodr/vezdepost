@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PostsRepository } from './posts.repository';
 
-const listWhere = async (state: string) => {
+const createRepository = () => {
   const model = {
     post: {
       findMany: vi.fn().mockResolvedValue([]),
@@ -16,6 +16,11 @@ const listWhere = async (state: string) => {
     {} as any,
     {} as any
   );
+  return { model, repository };
+};
+
+const listWhere = async (state: string) => {
+  const { model, repository } = createRepository();
   await repository.getPostsList('org-1', { state } as any);
   return model.post.findMany.mock.calls[0][0];
 };
@@ -54,4 +59,34 @@ describe('PostsRepository.getPostsList', () => {
     });
     expect(args.orderBy).toEqual({ publishDate: 'asc' });
   });
+});
+
+describe('PostsRepository customer filter', () => {
+  const cases = [
+    { customer: 'none', expected: { customerId: null as string | null } },
+    { customer: 'cust-1', expected: { customerId: 'cust-1' } },
+    { customer: '', expected: {} },
+  ];
+
+  it.each(cases)(
+    'filters getPosts and getPostsList by "$customer"',
+    async ({ customer, expected }) => {
+      const { model, repository } = createRepository();
+      await repository.getPosts('org-1', {
+        startDate: '2026-12-01T00:00:00Z',
+        endDate: '2026-12-31T00:00:00Z',
+        customer,
+      });
+      await repository.getPostsList('org-1', { customer });
+
+      for (const [args] of model.post.findMany.mock.calls) {
+        expect(args.where.integration).toEqual({
+          deletedAt: null,
+          organizationId: 'org-1',
+          ...expected,
+        });
+      }
+      expect(model.post.findMany).toHaveBeenCalledTimes(2);
+    }
+  );
 });
