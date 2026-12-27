@@ -3,7 +3,9 @@ import { KeyValueStore, MemoryKeyValueStore } from './telegram.kv.store';
 import { TelegramApiError } from './telegram.rich.api';
 import {
   COMPLETED_PROGRESS_TTL_MS,
+  isRetryableStoryError,
   publishStorySeries,
+  storyErrorMessage,
   StorySeriesError,
 } from './telegram.stories.publisher';
 
@@ -28,6 +30,38 @@ const run = (
     prepare: prepareFrame,
     send,
   });
+
+describe('storyErrorMessage', () => {
+  it.each([
+    [
+      new TelegramApiError('Bad Request: STORIES_TOO_MUCH', 'postStory', 400),
+      /too many active stories.*STORIES_TOO_MUCH/,
+    ],
+    [
+      new TelegramApiError('Bad Request: wrong file', 'postStory', 400),
+      /^Telegram rejected the story: wrong file$/,
+    ],
+    [
+      Object.assign(new Error(''), { code: 'ETIMEDOUT' }),
+      /Connection failed \(ETIMEDOUT\)/,
+    ],
+    [new Error('ffmpeg exited with 1: /tmp/x'), /^Could not process the video/],
+  ])('explains %s', (error, expected) => {
+    expect(storyErrorMessage(error)).toMatch(expected);
+  });
+});
+
+describe('isRetryableStoryError', () => {
+  it.each([
+    [new TelegramApiError('Bad Request', 'postStory', 400), false],
+    [new TelegramApiError('Too Many Requests', 'postStory', 429), true],
+    [new TelegramApiError('Bad Gateway', 'postStory', 502), true],
+    [new Error('connect ECONNREFUSED'), true],
+    [new StorySeriesError([{ index: 0, state: 'unknown' }]), false],
+  ])('%s -> %s', (error, expected) => {
+    expect(isRetryableStoryError(error)).toBe(expected);
+  });
+});
 
 describe('publishStorySeries', () => {
   it('publishes prepared frames in order', async () => {

@@ -3,9 +3,12 @@ import { execFileSync } from 'child_process';
 import sharp from 'sharp';
 import {
   buildProbeArgs,
+  buildStoryLinkArea,
   buildStoryVideoArgs,
   prepareStoryPhoto,
   prepareStoryVideo,
+  renderStoryLinkLayer,
+  storyLinkLabel,
 } from './telegram.stories.media';
 import { runSerially } from '@gitroom/nestjs-libraries/upload/ffmpeg';
 
@@ -43,6 +46,101 @@ describe('prepareStoryPhoto', () => {
   });
 });
 
+describe('storyLinkLabel', () => {
+  it.each([
+    ['https://vezdego.ru/2d', 'VEZDEGO.RU/2D'],
+    ['https://www.vezdego.ru/', 'VEZDEGO.RU'],
+    ['https://vezdego.ru/a/?utm_source=tg#b', 'VEZDEGO.RU/A'],
+    ['https://вездепост.рф/блог', 'ВЕЗДЕПОСТ.РФ/БЛОГ'],
+    ['https://münchen.de', 'XN--MNCHEN-3YA.DE'],
+    ['https://a.ru/%E0%A4%A', 'A.RU/%E0%A4%A'],
+  ])('%s -> %s', (url, label) => {
+    expect(storyLinkLabel(url)).toBe(label);
+  });
+
+  it('shortens a long address', () => {
+    const label = storyLinkLabel(
+      `https://vezdego.ru/${'long-path/'.repeat(9)}`
+    );
+
+    expect(label).toMatch(/^VEZDEGO\.RU\/LONG-.*[A-Z]…$/);
+  });
+});
+
+describe('link sticker', () => {
+  const link = (position: 'top' | 'center' | 'bottom', url?: string) => ({
+    url: url || 'https://vezdego.ru/2d',
+    position,
+  });
+
+  /** Bounds of the white plate in percent of the layer. */
+  const plateBounds = async (layer: Buffer) => {
+    const { data, info } = await sharp(layer)
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    let [left, right, top, bottom] = [info.width, 0, info.height, 0];
+    for (let y = 0; y < info.height; y++) {
+      for (let x = 0; x < info.width; x++) {
+        const at = (y * info.width + x) * info.channels;
+        if (data[at + 3] === 255 && data[at] > 250) {
+          left = Math.min(left, x);
+          right = Math.max(right, x + 1);
+          top = Math.min(top, y);
+          bottom = Math.max(bottom, y + 1);
+        }
+      }
+    }
+    return {
+      width: ((right - left) / info.width) * 100,
+      height: ((bottom - top) / info.height) * 100,
+      x: ((left + right) / 2 / info.width) * 100,
+      y: ((top + bottom) / 2 / info.height) * 100,
+    };
+  };
+
+  it.each([
+    ['top', 1080],
+    ['center', 720],
+    ['bottom', 720],
+    ['bottom', 1080],
+  ] as const)(
+    'puts the area over the drawn %s plate at %i px',
+    async (position, width) => {
+      const plate = await plateBounds(
+        await renderStoryLinkLayer(link(position), width)
+      );
+      const { position: area } = buildStoryLinkArea(link(position));
+
+      expect(Math.abs(area.x_percentage - plate.x)).toBeLessThan(0.3);
+      expect(Math.abs(area.y_percentage - plate.y)).toBeLessThan(0.3);
+      expect(Math.abs(area.width_percentage - plate.width)).toBeLessThan(0.4);
+      expect(Math.abs(area.height_percentage - plate.height)).toBeLessThan(0.4);
+    }
+  );
+
+  it.each(['top', 'center', 'bottom'] as const)(
+    'keeps the %s area inside the frame and off the Telegram interface',
+    (position) => {
+      const { position: area, type } = buildStoryLinkArea(
+        link(position, `https://vezdego.ru/${'w'.repeat(200)}`)
+      );
+
+      expect(area.width_percentage).toBeLessThanOrEqual(86);
+      expect(area.x_percentage).toBeCloseTo(50, 1);
+      expect(
+        area.y_percentage - area.height_percentage / 2
+      ).toBeGreaterThanOrEqual(14);
+      expect(
+        area.y_percentage + area.height_percentage / 2
+      ).toBeLessThanOrEqual(83);
+      expect(type).toEqual({
+        type: 'link',
+        url: `https://vezdego.ru/${'w'.repeat(200)}`,
+      });
+    }
+  );
+});
+
 describe('ffmpeg arguments', () => {
   it('builds an H.265 720x1280 story with one key frame per second', () => {
     const args = buildStoryVideoArgs('/in.mov', '/out.mp4');
@@ -64,6 +162,15 @@ describe('ffmpeg arguments', () => {
     );
     expect(args.join(' ')).toContain('keyint=30:min-keyint=30');
     expect(args.at(-1)).toBe('/out.mp4');
+  });
+
+  it('overlays the link layer and keeps an optional sound track', () => {
+    const args = buildStoryVideoArgs('/in.mov', '/out.mp4', '/link.png');
+
+    expect(args).not.toContain('-vf');
+    expect(args.join(' ')).toContain('-i /in.mov -i /link.png');
+    expect(args.join(' ')).toContain('[story][1:v]overlay=0:0[out]');
+    expect(args.join(' ')).toContain('-map [out] -map 0:a:0?');
   });
 
   it('probes the container duration of a local MP4/MOV file only', () => {
@@ -146,6 +253,16 @@ describe.skipIf(!hasFfmpeg)('prepareStoryVideo (real ffmpeg)', () => {
     const { file, durationSeconds } = await prepareStoryVideo(makeVideo(2));
 
     expect(durationSeconds).toBeGreaterThan(1.5);
+    expect(file.length).toBeGreaterThan(0);
+  }, 120_000);
+
+  it('draws the link sticker on a clip', async () => {
+    const { file, durationSeconds } = await prepareStoryVideo(makeVideo(1), {
+      url: 'https://vezdego.ru/2d',
+      position: 'bottom',
+    });
+
+    expect(durationSeconds).toBeLessThan(1.5);
     expect(file.length).toBeGreaterThan(0);
   }, 120_000);
 

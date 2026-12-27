@@ -3,6 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('node-telegram-bot-api', () => ({ default: vi.fn(() => ({})) }));
 vi.mock('@gitroom/nestjs-libraries/integrations/social.abstract', () => ({
   SocialAbstract: class {},
+  BadBody: class BadBody extends Error {
+    constructor(_id: string, _json: string, _body: unknown, message = '') {
+      super(message);
+      this.name = 'BadBody';
+    }
+  },
   RefreshToken: class RefreshToken extends Error {
     constructor(_id: string, _json: string, _body: unknown, message = '') {
       super(message);
@@ -15,6 +21,7 @@ vi.mock('@gitroom/nestjs-libraries/services/make.is', () => ({
 }));
 
 import { TelegramStoriesProvider } from './telegram.stories.provider';
+import { buildStoryLinkArea } from './telegram.stories.media';
 import { MemoryKeyValueStore } from './telegram.kv.store';
 import { TelegramApiError } from './telegram.rich.api';
 
@@ -47,6 +54,7 @@ const make = (patch: any = {}) => {
       durationSeconds: 9,
     })),
     probeDuration: vi.fn(async () => 10),
+    wait: vi.fn(async () => undefined),
     ...patch,
   };
   return { provider: new TelegramStoriesProvider(deps), deps, store };
@@ -162,6 +170,105 @@ describe('TelegramStoriesProvider', () => {
       [172800, undefined],
       [172800, 'Second'],
     ]);
+  });
+
+  it('draws the link on its frame and sends the matching area', async () => {
+    const { provider, deps } = make();
+
+    await provider.post(
+      '7',
+      'bc-1',
+      post({
+        frames: [
+          { text: 'none' },
+          { text: 'none', link: 'https://vezdego.ru/2d', linkPosition: 'top' },
+        ],
+      }),
+      {} as any
+    );
+
+    const link = { url: 'https://vezdego.ru/2d', position: 'top' };
+    expect(deps.preparePhoto).toHaveBeenCalledWith(
+      expect.any(Buffer),
+      undefined
+    );
+    expect(deps.prepareVideo).toHaveBeenCalledWith(expect.any(Buffer), link);
+    const [photo, video] = deps.api.postStory.mock.calls.map(([p]: any) => p);
+    expect(photo.areas).toBeUndefined();
+    expect(video.areas).toEqual([buildStoryLinkArea(link as any)]);
+  });
+
+  it('refuses a link that is not https before publishing', async () => {
+    const { provider, deps } = make();
+
+    await expect(
+      provider.post(
+        '7',
+        'bc-1',
+        post({ frames: [{ text: 'none', link: 'vezdego.ru' }] }),
+        {} as any
+      )
+    ).rejects.toMatchObject({
+      name: 'BadBody',
+      message: expect.stringContaining('https://'),
+    });
+    expect(deps.api.postStory).not.toHaveBeenCalled();
+  });
+
+  it('shows why Telegram rejected a story and does not retry it', async () => {
+    const { provider, deps } = make();
+    deps.api.postStory.mockRejectedValue(
+      new TelegramApiError('Bad Request: wrong file', 'postStory', 400)
+    );
+
+    await expect(
+      provider.post('7', 'bc-1', post(), {} as any)
+    ).rejects.toMatchObject({
+      name: 'BadBody',
+      message: expect.stringContaining(
+        'Story 1: Telegram rejected the story: wrong file'
+      ),
+    });
+    expect(deps.api.postStory).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a lost connection and then explains it', async () => {
+    const { provider, deps } = make();
+    deps.api.getBusinessConnection.mockRejectedValue(
+      Object.assign(new Error(''), { code: 'ETIMEDOUT' })
+    );
+
+    await expect(
+      provider.post('7', 'bc-1', post(), {} as any)
+    ).rejects.toMatchObject({
+      name: 'BadBody',
+      message: 'Connection failed (ETIMEDOUT)',
+    });
+    expect(deps.api.getBusinessConnection).toHaveBeenCalledTimes(3);
+    expect(deps.wait).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the channel connected when the refused story has a link', async () => {
+    const { provider, deps } = make();
+    deps.api.postStory.mockRejectedValue(
+      new TelegramApiError(
+        'Bad Request: PREMIUM_ACCOUNT_REQUIRED',
+        'postStory',
+        400
+      )
+    );
+
+    await expect(
+      provider.post(
+        '7',
+        'bc-1',
+        post({ frames: [{ text: 'none', link: 'https://vezdego.ru' }] }),
+        {} as any
+      )
+    ).rejects.toMatchObject({
+      name: 'BadBody',
+      message: expect.stringContaining('Telegram Premium is required'),
+    });
   });
 
   it('asks for reconnection when the stories right was revoked', async () => {

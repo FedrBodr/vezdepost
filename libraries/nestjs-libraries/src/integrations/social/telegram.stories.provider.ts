@@ -10,22 +10,26 @@ import {
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import {
+  BadBody,
   RefreshToken,
   SocialAbstract,
   ValidityMedia,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
+import { timer } from '@gitroom/helpers/utils/timer';
 import { readOrFetch } from '@gitroom/helpers/utils/read.or.fetch';
 import { normalizeVerifiedHtml } from '@gitroom/helpers/utils/verified.html.normalization';
 import { measureContent } from '@gitroom/helpers/utils/platform.content.measurement';
 import {
   resolveStoryFrameCaptions,
+  resolveStoryFrameLinks,
   TELEGRAM_STORIES_IDENTIFIER,
   TELEGRAM_STORY_CAPTION_MAX,
   TELEGRAM_STORY_DEFAULT_ACTIVE_PERIOD,
   TELEGRAM_STORY_MAX_FRAMES,
   TELEGRAM_STORY_VIDEO_MAX_SECONDS,
+  TelegramStoryLink,
 } from '@gitroom/helpers/utils/telegram.stories.constants';
 import { TelegramStoriesDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/telegram.stories.dto';
 import { TelegramBusinessApi } from '@gitroom/nestjs-libraries/integrations/social/telegram.business.api';
@@ -40,13 +44,16 @@ import {
   takeVerifiedStoriesConnection,
 } from '@gitroom/nestjs-libraries/integrations/social/telegram.stories.connection';
 import {
+  buildStoryLinkArea,
   prepareStoryPhoto,
   prepareStoryVideo,
   probeVideoDuration,
 } from '@gitroom/nestjs-libraries/integrations/social/telegram.stories.media';
 import { withTempDir } from '@gitroom/nestjs-libraries/upload/ffmpeg';
 import {
+  isRetryableStoryError,
   publishStorySeries,
+  storyErrorMessage,
   StorySeriesError,
 } from '@gitroom/nestjs-libraries/integrations/social/telegram.stories.publisher';
 import { TelegramApiError } from '@gitroom/nestjs-libraries/integrations/social/telegram.rich.api';
@@ -57,6 +64,9 @@ const CAPTION_LIMIT = {
   source: 'platform',
 } as const;
 
+const PUBLISH_ATTEMPTS = 3;
+const PUBLISH_RETRY_DELAY_MS = 10_000;
+
 type TelegramStoriesDeps = {
   api: Pick<TelegramBusinessApi, 'getBusinessConnection' | 'postStory'>;
   hub: Pick<
@@ -65,11 +75,13 @@ type TelegramStoriesDeps = {
   >;
   store: KeyValueStore;
   readMedia: (path: string) => Promise<Buffer>;
-  preparePhoto: (input: Buffer) => Promise<Buffer>;
+  preparePhoto: (input: Buffer, link?: TelegramStoryLink) => Promise<Buffer>;
   prepareVideo: (
-    input: Buffer
+    input: Buffer,
+    link?: TelegramStoryLink
   ) => Promise<{ file: Buffer; durationSeconds: number }>;
   probeDuration: (input: Buffer) => Promise<number>;
+  wait: (ms: number) => Promise<unknown>;
 };
 
 // MCP and public API media carry no type, only a path.
@@ -96,10 +108,11 @@ const defaultDeps = (): TelegramStoriesDeps => ({
       await writeFile(file, input);
       return probeVideoDuration(file);
     }),
+  wait: timer,
 });
 
 @Rules(
-  'Telegram Stories needs 1 to 10 photos or videos; every file becomes a separate story. Videos must be at most 60 seconds. By default the post text is the caption of the first story; use settings.frames (by position, {text: "post" | "none" | "custom", caption}) to change it. settings.active_period is 21600, 43200, 86400 (default) or 172800 seconds.'
+  'Telegram Stories needs 1 to 10 photos or videos; every file becomes a separate story. Videos must be at most 60 seconds. By default the post text is the caption of the first story; use settings.frames (by position, {text: "post" | "none" | "custom", caption, link, linkPosition}) to change it. To put a tappable link on a story, set link of its frame to a full https:// address (one per story): a link sticker with the address is drawn on the photo or video, linkPosition is "bottom" (default), "center" or "top". Example: [{text: "none", link: "https://example.com/page"}]. settings.active_period is 21600, 43200, 86400 (default) or 172800 seconds.'
 )
 export class TelegramStoriesProvider
   extends SocialAbstract
@@ -219,7 +232,8 @@ export class TelegramStoriesProvider
   }
 
   private async publishSeries<P>(
-    input: Parameters<typeof publishStorySeries<P>>[0]
+    input: Parameters<typeof publishStorySeries<P>>[0],
+    links: Array<TelegramStoryLink | undefined>
   ) {
     try {
       return await publishStorySeries(input);
@@ -228,7 +242,10 @@ export class TelegramStoriesProvider
         error instanceof StorySeriesError &&
         error.results.some(
           (result) =>
-            result.state === 'failed' && /PREMIUM/i.test(result.error || '')
+            result.state === 'failed' &&
+            /PREMIUM/i.test(result.error || '') &&
+            // It may be the link that needs Premium, not the channel.
+            !links[result.index]
         );
       if (premiumRefusal) {
         throw new RefreshToken(
@@ -242,8 +259,36 @@ export class TelegramStoriesProvider
     }
   }
 
+  // The user only sees the text of a BadBody, so every failure ends as one.
+  // Retrying is safe: stories that went out, or may have, are never re-sent.
   async post(
     id: string,
+    accessToken: string,
+    postDetails: PostDetails<TelegramStoriesDto>[],
+    integration: Integration
+  ): Promise<PostResponse[]> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.publish(accessToken, postDetails, integration);
+      } catch (error) {
+        if (error instanceof RefreshToken || error instanceof BadBody) {
+          throw error;
+        }
+        if (attempt < PUBLISH_ATTEMPTS && isRetryableStoryError(error)) {
+          await this.deps.wait(PUBLISH_RETRY_DELAY_MS);
+          continue;
+        }
+        throw new BadBody(
+          this.identifier,
+          JSON.stringify({}),
+          Buffer.from('{}'),
+          storyErrorMessage(error)
+        );
+      }
+    }
+  }
+
+  private async publish(
     accessToken: string,
     postDetails: PostDetails<TelegramStoriesDto>[],
     integration: Integration
@@ -287,10 +332,28 @@ export class TelegramStoriesProvider
       (caption) => measureContent(caption.visibleText, CAPTION_LIMIT).exceeded
     );
     if (tooLong !== -1) {
-      throw new Error(
+      throw new BadBody(
+        this.identifier,
+        JSON.stringify({}),
+        Buffer.from('{}'),
         `Story ${
           tooLong + 1
         } caption exceeds ${TELEGRAM_STORY_CAPTION_MAX} characters.`
+      );
+    }
+    const links = resolveStoryFrameLinks(
+      media as Array<{ id?: string }>,
+      firstPost.settings?.frames
+    );
+    const badLink = links.findIndex(
+      (link) => link && !/^https:\/\//i.test(link.url)
+    );
+    if (badLink !== -1) {
+      throw new BadBody(
+        this.identifier,
+        JSON.stringify({}),
+        Buffer.from('{}'),
+        `Story ${badLink + 1} link must be a full https:// address.`
       );
     }
     // Custom lifetimes are a Premium feature; without Premium try 24 hours.
@@ -299,35 +362,41 @@ export class TelegramStoriesProvider
         TELEGRAM_STORY_DEFAULT_ACTIVE_PERIOD
     );
 
-    const { storyIds } = await this.publishSeries({
-      postId: firstPost.id,
-      frames: media.map((item, index) => ({ index, path: item.path })),
-      store: this.deps.store,
-      prepare: async (frame) => {
-        const item = media[frame.index];
-        const source = await this.deps.readMedia(item.path);
-        if (isStoryVideo(item)) {
+    const { storyIds } = await this.publishSeries(
+      {
+        postId: firstPost.id,
+        frames: media.map((item, index) => ({ index, path: item.path })),
+        store: this.deps.store,
+        prepare: async (frame) => {
+          const item = media[frame.index];
+          const source = await this.deps.readMedia(item.path);
+          if (isStoryVideo(item)) {
+            return {
+              kind: 'video' as const,
+              ...(await this.deps.prepareVideo(source, links[frame.index])),
+            };
+          }
           return {
-            kind: 'video' as const,
-            ...(await this.deps.prepareVideo(source)),
+            kind: 'photo' as const,
+            file: await this.deps.preparePhoto(source, links[frame.index]),
+            durationSeconds: undefined,
           };
-        }
-        return {
-          kind: 'photo' as const,
-          file: await this.deps.preparePhoto(source),
-          durationSeconds: undefined,
-        };
+        },
+        send: async (frame, prepared) => {
+          const link = links[frame.index];
+          return (
+            await this.deps.api.postStory({
+              businessConnectionId: accessToken,
+              activePeriod,
+              caption: captions[frame.index].normalized || undefined,
+              areas: link ? [buildStoryLinkArea(link)] : undefined,
+              ...prepared,
+            })
+          ).id;
+        },
       },
-      send: async (frame, prepared) =>
-        (
-          await this.deps.api.postStory({
-            businessConnectionId: accessToken,
-            activePeriod,
-            caption: captions[frame.index].normalized || undefined,
-            ...prepared,
-          })
-        ).id,
-    });
+      links
+    );
 
     const username = integration?.profile;
     return [

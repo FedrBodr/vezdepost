@@ -16,6 +16,7 @@ export type FrameResult = {
   state: 'published' | 'skipped' | 'failed' | 'unknown' | 'pending';
   storyId?: number;
   error?: string;
+  cause?: unknown;
 };
 
 type Progress = { state: 'in_flight' } | { state: 'done'; storyId: number };
@@ -63,8 +64,56 @@ const progressKeys = (postId: string, frames: StoryFrame[]) => {
   });
 };
 
-const errorMessage = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
+const REJECTIONS: Array<[RegExp, string]> = [
+  [
+    /STORIES_TOO_MUCH/i,
+    'too many active stories, wait until some expire or delete them',
+  ],
+  [
+    /STORY_SEND_FLOOD|too many requests/i,
+    'the limit of stories is reached, try again later',
+  ],
+  [/PREMIUM/i, 'Telegram Premium is required for this story'],
+  [
+    /not enough rights|BUSINESS_CONNECTION|RIGHT_FORBIDDEN/i,
+    'the bot is not allowed to publish stories, enable "Manage stories" for it in Telegram Business',
+  ],
+];
+
+/** What the user reads when a story did not go out. */
+export const storyErrorMessage = (error: unknown): string => {
+  if (error instanceof TelegramApiError) {
+    const reason = error.message.replace(/^(Bad Request|Forbidden): /, '');
+    const known = REJECTIONS.find(([pattern]) => pattern.test(reason))?.[1];
+    return `Telegram rejected the story: ${
+      known ? `${known} (${reason})` : reason
+    }`;
+  }
+  if (!(error instanceof Error)) {
+    return String(error);
+  }
+  if (/^ff(mpeg|probe) /.test(error.message)) {
+    return 'Could not process the video file';
+  }
+  // A failed connection to several addresses comes without a message.
+  const code = (error as NodeJS.ErrnoException).code;
+  return error.message || `Connection failed${code ? ` (${code})` : ''}`;
+};
+
+/** Another attempt may help: Telegram did not refuse the story itself. */
+export const isRetryableStoryError = (error: unknown): boolean => {
+  if (error instanceof StorySeriesError) {
+    const failed = error.results.find((result) => result.state === 'failed');
+    return !!failed && isRetryableStoryError(failed.cause);
+  }
+  return !(
+    error instanceof TelegramApiError &&
+    error.errorCode &&
+    error.errorCode >= 400 &&
+    error.errorCode < 500 &&
+    error.errorCode !== 429
+  );
+};
 
 const isAmbiguous = (error: unknown) =>
   !(error instanceof TelegramApiError) &&
@@ -123,7 +172,8 @@ export const publishStorySeries = async <P>({
       results.push({
         index: frame.index,
         state: 'failed',
-        error: errorMessage(error),
+        error: storyErrorMessage(error),
+        cause: error,
       });
       stopped = true;
       continue;
@@ -162,7 +212,8 @@ export const publishStorySeries = async <P>({
       results.push({
         index: frame.index,
         state: 'failed',
-        error: errorMessage(error),
+        error: storyErrorMessage(error),
+        cause: error,
       });
     }
   }
