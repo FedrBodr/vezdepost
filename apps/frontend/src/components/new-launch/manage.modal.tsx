@@ -35,7 +35,6 @@ import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { capitalize } from 'lodash';
-import { SelectCustomer } from '@gitroom/frontend/components/launches/select.customer';
 import { CopilotPopup } from '@copilotkit/react-ui';
 import { DummyCodeComponent } from '@gitroom/frontend/components/new-launch/dummy.code.component';
 import { CreationMethodBadge } from '@gitroom/frontend/components/launches/creation.method.badge';
@@ -99,7 +98,6 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
     tags,
     setTags,
     integrations,
-    setSelectedIntegrations,
     locked,
     current,
     activateExitButton,
@@ -121,7 +119,6 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
       setTags: state.setTags,
       selectedIntegrations: state.selectedIntegrations,
       integrations: state.integrations,
-      setSelectedIntegrations: state.setSelectedIntegrations,
       locked: state.locked,
       activateExitButton: state.activateExitButton,
     }))
@@ -188,21 +185,6 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
       </div>
     );
   }, [current]);
-
-  const changeCustomer = useCallback(
-    (customer: string) => {
-      const neededIntegrations = integrations.filter(
-        (p) => p?.customer?.id === customer
-      );
-      setSelectedIntegrations(
-        neededIntegrations.map((p) => ({
-          settings: {},
-          selectedIntegrations: p,
-        }))
-      );
-    },
-    [integrations]
-  );
 
   const askClose = useCallback(async () => {
     if (!activateExitButton || dummy) {
@@ -953,16 +935,10 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
                     )}
                   >
                     <div className="flex flex-1">
-                      <PicksSocialsComponent toolTip={true} />
-                    </div>
-                    <div className="mobile:hidden">
-                      {/* an existing post keeps its channels */}
-                      {!dummy && !existingData.integration && (
-                        <SelectCustomer
-                          onChange={changeCustomer}
-                          integrations={integrations}
-                        />
-                      )}
+                      <PicksSocialsComponent
+                        toolTip={true}
+                        project={props.project}
+                      />
                     </div>
                     {!!existingData.integration && (
                       <>
@@ -1242,15 +1218,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
             disabled: selectedIntegrations.length === 0,
           }}
         >
-          {!dummy && (
-            <div className="flex pb-[8px] empty:hidden">
-              <SelectCustomer
-                onChange={changeCustomer}
-                integrations={integrations}
-              />
-            </div>
-          )}
-          <PicksSocialsComponent list={true} />
+          <PicksSocialsComponent list={true} project={props.project} />
         </BottomSheet>
       )}
       {mobileSheet === 'settings' && (
