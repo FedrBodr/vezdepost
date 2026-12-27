@@ -11,7 +11,7 @@ import { ModalWrapperComponent } from '@gitroom/frontend/components/new-launch/m
 export const NewPost = () => {
   const fetch = useFetch();
   const modal = useModals();
-  const { integrations, reloadCalendarView, sets } = useCalendar();
+  const { integrations, reloadCalendarView, sets, customer } = useCalendar();
   const t = useT();
 
   const createAPost = useCallback(async () => {
@@ -67,13 +67,14 @@ export const NewPost = () => {
           reopenModal={createAPost}
           mutate={reloadCalendarView}
           integrations={integrations}
+          project={customer}
           date={dayjs.utc(date).local()}
         />
       ),
       size: '80%',
       title: ``,
     });
-  }, [integrations, sets]);
+  }, [integrations, sets, customer]);
   return (
     <button
       onClick={createAPost}

@@ -24,7 +24,7 @@ import { AddEditModal } from '@gitroom/frontend/components/new-launch/add.edit.m
 import { useToaster } from '@gitroom/react/toaster/toaster';
 
 const FirstStep: FC = (props) => {
-  const { integrations, reloadCalendarView } = useCalendar();
+  const { integrations, reloadCalendarView, customer } = useCalendar();
   const modal = useModals();
   const fetch = useFetch();
   const toaster = useToaster();
@@ -193,6 +193,7 @@ const FirstStep: FC = (props) => {
               integrations={integrations.slice(0).map((p) => ({
                 ...p,
               }))}
+              project={customer}
               mutate={reloadCalendarView}
               date={dayjs.utc(load.date).local()}
               reopenModal={() => ({})}
@@ -212,7 +213,16 @@ const FirstStep: FC = (props) => {
         setLoading(false);
       }
     },
-    [integrations, reloadCalendarView, fetch, generateStep, modal, toaster, t]
+    [
+      integrations,
+      reloadCalendarView,
+      customer,
+      fetch,
+      generateStep,
+      modal,
+      toaster,
+      t,
+    ]
   );
   return (
     <form
