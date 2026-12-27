@@ -396,6 +396,10 @@ describe('project window of a channel', () => {
   it('marks the project of the channel and moves it to another one', async () => {
     await openWindow();
     expect(title(/^Alpha/).getAttribute('aria-pressed')).toBe('true');
+    // the two colors go together, one alone is white on white in the dark theme
+    expect(title(/^Alpha/).className).toContain(
+      'text-textItemFocused bg-boxFocused'
+    );
     fireEvent.click(title(/^Beta/));
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(calls('PUT')).toEqual([['/integrations/a/group', { group: 'p2' }]]);
