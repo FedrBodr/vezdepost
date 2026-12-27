@@ -213,6 +213,35 @@ describe.each([
     expect(opened()).toBe('free');
   });
 
+  it('keeps the project of the open channel open', async () => {
+    // closed in the calendar, "Alpha" before the groups were kept by id
+    localStorage.setItem('Alpha_isOpen', '0');
+    localStorage.setItem('project_p2_isOpen', '0');
+    const expanded = () =>
+      screen
+        .getAllByRole('button')
+        .filter((p) => p.hasAttribute('aria-expanded'))
+        .map((p) => p.getAttribute('aria-expanded'));
+    show(<Page />);
+    await screen.findByText('Channel a');
+    expect(opened()).toBe('a');
+    expect(expanded()).toEqual(['true', 'false', 'true']);
+
+    // its title does not hide it and does not change what is saved
+    fireEvent.click(screen.getByRole('button', { name: /Alpha/ }));
+    expect(expanded()).toEqual(['true', 'false', 'true']);
+    expect(localStorage.getItem('project_p1_isOpen')).toBeNull();
+
+    // the other projects open and close as before
+    fireEvent.click(screen.getByRole('button', { name: /Beta/ }));
+    expect(expanded()).toEqual(['true', 'true', 'true']);
+
+    // the saved state is back when the channel is in another project
+    fireEvent.click(screen.getByText('Channel b'));
+    await waitFor(() => expect(opened()).toBe('b'));
+    expect(expanded()).toEqual(['false', 'true', 'true']);
+  });
+
   it('shows a plain list without projects', async () => {
     state.channels = [channel('free')];
     show(<Page />);

@@ -20,7 +20,7 @@ import {
   NO_PROJECT,
   useProjectGroups,
 } from '@gitroom/frontend/components/launches/helpers/use.projects';
-import { ProjectGroup } from '@gitroom/frontend/components/launches/project.group';
+import { CurrentProjectGroup } from '@gitroom/frontend/components/launches/project.group.current';
 export const Plugs = () => {
   const fetch = useFetch();
   const router = useRouter();
@@ -115,8 +115,11 @@ export const Plugs = () => {
         <>
           <div className="flex flex-col gap-[12px]">
             {groups.map((group) => (
-              <ProjectGroup
+              <CurrentProjectGroup
                 key={group.id}
+                current={group.values.some(
+                  (p) => p.id === currentIntegration.id
+                )}
                 project={group}
                 count={group.values.length}
                 titled={groups.some((p) => p.id !== NO_PROJECT)}
@@ -187,7 +190,7 @@ export const Plugs = () => {
                     </div>
                   </div>
                 ))}
-              </ProjectGroup>
+              </CurrentProjectGroup>
             ))}
           </div>
           <PlugsContext.Provider value={currentIntegrationPlug}>

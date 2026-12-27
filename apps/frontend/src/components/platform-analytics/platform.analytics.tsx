@@ -20,7 +20,7 @@ import {
   NO_PROJECT,
   useProjectGroups,
 } from '@gitroom/frontend/components/launches/helpers/use.projects';
-import { ProjectGroup } from '@gitroom/frontend/components/launches/project.group';
+import { CurrentProjectGroup } from '@gitroom/frontend/components/launches/project.group.current';
 // Providers whose analytics API can return a 90 days range. The list of
 // analytics-capable channels comes from the backend `analytics` flag; this only
 // narrows the extra 90 days option so existing providers keep their behaviour.
@@ -160,8 +160,11 @@ export const PlatformAnalytics = () => {
           </div>
           <div className="flex gap-[15px] mobile:gap-[12px] flex-col mobile:flex-row mobile:overflow-x-auto mobile:ps-[12px] mobile:pt-[6px] mobile:pb-[6px] scrollbar scrollbar-thumb-fifth scrollbar-track-newBgColor">
             {groups.map((group) => (
-              <ProjectGroup
+              <CurrentProjectGroup
                 key={group.id}
+                current={group.values.some(
+                  (p) => p.id === currentIntegration.id
+                )}
                 project={group}
                 count={group.values.length}
                 titled={groups.some((p) => p.id !== NO_PROJECT)}
@@ -236,7 +239,7 @@ export const PlatformAnalytics = () => {
                     </div>
                   </div>
                 ))}
-              </ProjectGroup>
+              </CurrentProjectGroup>
             ))}
           </div>
         </div>
