@@ -69,9 +69,11 @@ field and the position select of every story.
 The user sees the text of `bad_body` failures only, so the provider ends every
 failure of a publication as one: "Published 0/1 stories. Story 1: Telegram
 rejected the story: …". Exception: a lost connection to the business account
-marks the channel for reconnection. Connection failures, 429 and 5xx are tried
-3 times, 10 seconds apart, before that; stories that went out, or may have, are
-never re-sent.
+marks the channel for reconnection. Only network failures, 429 and 5xx are
+tried again (3 attempts, 10 seconds apart); a broken file or a refusal fails at
+once. Stories that went out, or may have, are never re-sent. An unexpected error
+is shown as a general text, its details are in the orchestrator log
+("Telegram Stories publication failed").
 
 ## Telegram updates
 

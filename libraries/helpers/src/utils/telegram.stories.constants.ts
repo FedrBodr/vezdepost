@@ -15,6 +15,11 @@ export const TELEGRAM_STORY_LINK_POSITIONS = [
   'center',
   'top',
 ] as const;
+export const TELEGRAM_STORY_LINK_MAX = 2048;
+export const TELEGRAM_STORY_LINK_URL = {
+  protocols: ['https'],
+  require_protocol: true,
+};
 export const TELEGRAM_STORY_DEFAULT_LINK_POSITION = 'bottom';
 
 export type TelegramStoryLinkPosition =
@@ -70,7 +75,7 @@ export const resolveStoryFrameLinks = (
 ): Array<TelegramStoryLink | undefined> =>
   media.map((item, index) => {
     const frame = findStoryFrame(item, index, frames);
-    const url = frame?.link?.trim();
+    const url = String(frame?.link ?? '').trim();
     return url
       ? {
           url,

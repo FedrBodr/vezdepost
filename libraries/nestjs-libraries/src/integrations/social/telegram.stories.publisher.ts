@@ -80,8 +80,41 @@ const REJECTIONS: Array<[RegExp, string]> = [
   ],
 ];
 
-/** What the user reads when a story did not go out. */
+const CONNECTION_CODES =
+  /^(ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE|ENETUNREACH|EHOSTUNREACH|UND_ERR_\w+)$/;
+const CONNECTION_MESSAGES =
+  /^(fetch failed|socket hang up|Telegram \w+ timed out|Remote media .*(timed out|timeout)|Remote media request failed with (429|5\d\d))$/;
+
+/** The code of a network failure, an empty string when it has none. */
+const connectionFailure = (error: unknown): string | undefined => {
+  if (!(error instanceof Error)) {
+    return undefined;
+  }
+  // fetch hides the network error in the cause
+  const code = [error, (error as { cause?: unknown }).cause]
+    .map((item) => (item as NodeJS.ErrnoException)?.code)
+    .find((value) => CONNECTION_CODES.test(String(value)));
+  return code ?? (CONNECTION_MESSAGES.test(error.message) ? '' : undefined);
+};
+
+const KNOWN_FAILURES: Array<[RegExp, string]> = [
+  [/^ff(mpeg|probe) |video duration/, 'Could not process the video file'],
+  [
+    /^Input (buffer|file) /,
+    'The photo is damaged or its format is not supported',
+  ],
+  [/^(Remote media|Media source) is too large$/, 'The media file is too large'],
+  [/remote media|media source/i, 'Could not download the media file'],
+];
+
+/**
+ * What the user reads when a story did not go out. Any other error may carry
+ * paths and addresses of the server, so its text stays in the log.
+ */
 export const storyErrorMessage = (error: unknown): string => {
+  if (error instanceof StorySeriesError) {
+    return error.message;
+  }
   if (error instanceof TelegramApiError) {
     const reason = error.message.replace(/^(Bad Request|Forbidden): /, '');
     const known = REJECTIONS.find(([pattern]) => pattern.test(reason))?.[1];
@@ -89,30 +122,31 @@ export const storyErrorMessage = (error: unknown): string => {
       known ? `${known} (${reason})` : reason
     }`;
   }
-  if (!(error instanceof Error)) {
-    return String(error);
+  const code = connectionFailure(error);
+  if (code !== undefined) {
+    return `Connection failed${code ? ` (${code})` : ''}, try again later`;
   }
-  if (/^ff(mpeg|probe) /.test(error.message)) {
-    return 'Could not process the video file';
+  const message = error instanceof Error ? error.message : '';
+  // Limits checked by telegram.stories.media
+  if (/^Story (photo|video) /.test(message)) {
+    return message;
   }
-  // A failed connection to several addresses comes without a message.
-  const code = (error as NodeJS.ErrnoException).code;
-  return error.message || `Connection failed${code ? ` (${code})` : ''}`;
+  return (
+    KNOWN_FAILURES.find(([pattern]) => pattern.test(message))?.[1] ||
+    'Could not publish the story because of an internal error'
+  );
 };
 
-/** Another attempt may help: Telegram did not refuse the story itself. */
+/** Only failures that may pass by themselves: network, 429 and 5xx. */
 export const isRetryableStoryError = (error: unknown): boolean => {
   if (error instanceof StorySeriesError) {
     const failed = error.results.find((result) => result.state === 'failed');
     return !!failed && isRetryableStoryError(failed.cause);
   }
-  return !(
-    error instanceof TelegramApiError &&
-    error.errorCode &&
-    error.errorCode >= 400 &&
-    error.errorCode < 500 &&
-    error.errorCode !== 429
-  );
+  if (error instanceof TelegramApiError) {
+    return error.errorCode === 429 || (error.errorCode ?? 0) >= 500;
+  }
+  return connectionFailure(error) !== undefined;
 };
 
 const isAmbiguous = (error: unknown) =>

@@ -198,20 +198,29 @@ describe('TelegramStoriesProvider', () => {
     expect(video.areas).toEqual([buildStoryLinkArea(link as any)]);
   });
 
-  it('refuses a link that is not https before publishing', async () => {
+  it.each([
+    'vezdego.ru',
+    'http://vezdego.ru',
+    'https://',
+    'https://vezdego',
+    'https://vezdego .ru',
+    `https://vezdego.ru/${'a'.repeat(2048)}`,
+    5,
+  ])('refuses the link %s before publishing', async (link) => {
     const { provider, deps } = make();
 
     await expect(
       provider.post(
         '7',
         'bc-1',
-        post({ frames: [{ text: 'none', link: 'vezdego.ru' }] }),
+        post({ frames: [{ text: 'none', link }] }),
         {} as any
       )
     ).rejects.toMatchObject({
       name: 'BadBody',
-      message: expect.stringContaining('https://'),
+      message: 'Story 1 link must be a full https:// address.',
     });
+    expect(deps.preparePhoto).not.toHaveBeenCalled();
     expect(deps.api.postStory).not.toHaveBeenCalled();
   });
 
@@ -232,6 +241,34 @@ describe('TelegramStoriesProvider', () => {
     expect(deps.api.postStory).toHaveBeenCalledTimes(1);
   });
 
+  it('prepares a broken video once and keeps the details in the log', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const failure = new Error('ffmpeg exited with 1: /tmp/postiz-encode/x');
+    const { provider, deps } = make({
+      prepareVideo: vi.fn(async () => {
+        throw failure;
+      }),
+    });
+
+    const error = await provider
+      .post(
+        '7',
+        'bc-1',
+        post({}, [{ id: 'v', path: 'https://cdn/clip.mp4' }]),
+        {} as any
+      )
+      .catch((e) => e);
+
+    expect(error.name).toBe('BadBody');
+    expect(error.message).toBe(
+      'Published 0/1 stories.\nStory 1: Could not process the video file'
+    );
+    expect(deps.prepareVideo).toHaveBeenCalledTimes(1);
+    expect(deps.wait).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith(expect.any(String), failure);
+    log.mockRestore();
+  });
+
   it('retries a lost connection and then explains it', async () => {
     const { provider, deps } = make();
     deps.api.getBusinessConnection.mockRejectedValue(
@@ -242,7 +279,7 @@ describe('TelegramStoriesProvider', () => {
       provider.post('7', 'bc-1', post(), {} as any)
     ).rejects.toMatchObject({
       name: 'BadBody',
-      message: 'Connection failed (ETIMEDOUT)',
+      message: 'Connection failed (ETIMEDOUT), try again later',
     });
     expect(deps.api.getBusinessConnection).toHaveBeenCalledTimes(3);
     expect(deps.wait).toHaveBeenCalledTimes(2);

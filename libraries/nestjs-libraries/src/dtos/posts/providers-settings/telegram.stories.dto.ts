@@ -13,7 +13,9 @@ import { JSONSchema } from 'class-validator-jsonschema';
 import { Type } from 'class-transformer';
 import {
   TELEGRAM_STORY_ACTIVE_PERIODS,
+  TELEGRAM_STORY_LINK_MAX,
   TELEGRAM_STORY_LINK_POSITIONS,
+  TELEGRAM_STORY_LINK_URL,
   TELEGRAM_STORY_MAX_FRAMES,
 } from '@gitroom/helpers/utils/telegram.stories.constants';
 
@@ -31,11 +33,10 @@ export class TelegramStoryFrameDto {
   caption?: string;
 
   @ValidateIf((o) => o.link)
-  @MaxLength(2048)
-  @IsUrl(
-    { protocols: ['https'], require_protocol: true },
-    { message: 'The story link must be a full https:// address' }
-  )
+  @MaxLength(TELEGRAM_STORY_LINK_MAX)
+  @IsUrl(TELEGRAM_STORY_LINK_URL, {
+    message: 'The story link must be a full https:// address',
+  })
   @JSONSchema({
     description:
       'Optional https:// address. A link sticker with this address is drawn on the story and opens it on tap',

@@ -118,6 +118,28 @@ describe('link sticker', () => {
     }
   );
 
+  it('outlines the plate so that it shows on a white photo', async () => {
+    const white = await sharp({
+      create: { width: 1080, height: 1920, channels: 3, background: '#fff' },
+    })
+      .png()
+      .toBuffer();
+    const { position: area } = buildStoryLinkArea(link('center'));
+    const { data, info } = await sharp(
+      await prepareStoryPhoto(white, link('center'))
+    )
+      .greyscale()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const plateTop = Math.round(
+      ((area.y_percentage - area.height_percentage / 2) / 100) * info.height
+    );
+    const pixel = (y: number) =>
+      data[(y * info.width + info.width / 2) * info.channels];
+
+    expect(pixel(plateTop + 10) - pixel(plateTop - 1)).toBeGreaterThan(40);
+  });
+
   it.each(['top', 'center', 'bottom'] as const)(
     'keeps the %s area inside the frame and off the Telegram interface',
     (position) => {

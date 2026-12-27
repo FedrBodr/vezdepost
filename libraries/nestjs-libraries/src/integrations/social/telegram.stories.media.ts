@@ -138,6 +138,11 @@ export const renderStoryLinkLayer = (
   }" rx="${
     STICKER.radius
   }" fill="#000" fill-opacity="0.35" filter="url(#shadow)"/>
+<rect x="${left - 1}" y="${top - 1}" width="${width + 2}" height="${
+    STICKER.height + 2
+  }" rx="${
+    STICKER.radius + 1
+  }" fill="none" stroke="#000" stroke-opacity="0.2" stroke-width="2"/>
 <rect x="${left}" y="${top}" width="${width}" height="${STICKER.height}" rx="${
     STICKER.radius
   }" fill="#fff"/>

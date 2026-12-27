@@ -1,6 +1,7 @@
 import dayjs from 'dayjs';
 import { writeFile } from 'fs/promises';
 import { join } from 'path';
+import { isURL } from 'class-validator';
 import TelegramBot from 'node-telegram-bot-api';
 import { Integration } from '@prisma/client';
 import {
@@ -27,6 +28,8 @@ import {
   TELEGRAM_STORIES_IDENTIFIER,
   TELEGRAM_STORY_CAPTION_MAX,
   TELEGRAM_STORY_DEFAULT_ACTIVE_PERIOD,
+  TELEGRAM_STORY_LINK_MAX,
+  TELEGRAM_STORY_LINK_URL,
   TELEGRAM_STORY_MAX_FRAMES,
   TELEGRAM_STORY_VIDEO_MAX_SECONDS,
   TelegramStoryLink,
@@ -274,6 +277,14 @@ export class TelegramStoriesProvider
         if (error instanceof RefreshToken || error instanceof BadBody) {
           throw error;
         }
+        // The user gets a short reason, the details stay here.
+        console.error(
+          `Telegram Stories publication failed (attempt ${attempt})`,
+          error instanceof StorySeriesError
+            ? error.results.find((result) => result.cause)?.cause ??
+                error.message
+            : error
+        );
         if (attempt < PUBLISH_ATTEMPTS && isRetryableStoryError(error)) {
           await this.deps.wait(PUBLISH_RETRY_DELAY_MS);
           continue;
@@ -346,7 +357,10 @@ export class TelegramStoriesProvider
       firstPost.settings?.frames
     );
     const badLink = links.findIndex(
-      (link) => link && !/^https:\/\//i.test(link.url)
+      (link) =>
+        link &&
+        (link.url.length > TELEGRAM_STORY_LINK_MAX ||
+          !isURL(link.url, TELEGRAM_STORY_LINK_URL))
     );
     if (badLink !== -1) {
       throw new BadBody(
