@@ -10,7 +10,7 @@ import { getMaxSize, uploadStreamToStorage } from './custom.upload.validation';
 // `file.filename` / `file.path` end up as the stored key and public URL,
 // `file.originalname` keeps the sender's name with the detected extension
 export class MulterStreamEngine implements StorageEngine {
-  constructor(private storage: IUploadProvider) {}
+  constructor(private storage: IUploadProvider, private quicktime = false) {}
 
   _handleFile(
     req: Request,
@@ -19,7 +19,9 @@ export class MulterStreamEngine implements StorageEngine {
   ) {
     uploadStreamToStorage(
       this.storage,
-      Readable.toWeb(file.stream) as any
+      Readable.toWeb(file.stream) as any,
+      0,
+      this.quicktime
     ).then(
       (uploaded) => {
         const safeBase =
@@ -52,16 +54,21 @@ export class MulterStreamEngine implements StorageEngine {
   }
 }
 
-let engine: MulterStreamEngine;
+const engines: Record<string, MulterStreamEngine> = {};
 
 // Options for FileInterceptor on the multipart upload routes. Multer's own
 // limit sits one byte above the largest allowed type so the in-stream cap is
 // what rejects (a uniform 400 that aborts the upload) rather than multer
-// truncating the file, storing it whole and only then failing with a 413
-export function streamUploadOptions() {
-  engine = engine || new MulterStreamEngine(UploadFactory.createStorage());
+// truncating the file, storing it whole and only then failing with a 413.
+// `quicktime` is for the routes whose client waits until the MOV is an MP4
+export function streamUploadOptions({ quicktime = false } = {}) {
+  const convert = quicktime && UploadFactory.convertsQuickTime();
+  const key = String(convert);
+  engines[key] =
+    engines[key] ||
+    new MulterStreamEngine(UploadFactory.createStorage(), convert);
   return {
-    storage: engine,
+    storage: engines[key],
     limits: { fileSize: getMaxSize('video/mp4') + 1 },
   };
 }

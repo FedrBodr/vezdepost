@@ -86,11 +86,13 @@ export const MobilePostScreen: FC = () => {
   const [dateValue, setDateValue] = useState('');
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(0);
+  const [converting, setConverting] = useState(0);
   const [uploadErrors, setUploadErrors] = useState<string[]>([]);
   const [result, setResult] = useState<Result | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
   const initialised = useRef(false);
+  const conversions = useRef(new Set<AbortController>());
 
   // One-time init: shared payload, share errors and remembered channels.
   useEffect(() => {
@@ -193,24 +195,41 @@ export const MobilePostScreen: FC = () => {
       event.target.value = '';
       for (const file of files) {
         setUploading((n) => n + 1);
+        const conversion = new AbortController();
         try {
-          const media = await upload(file);
-          setDraft((current) => ({
-            ...current,
-            media: [...current.media, media],
-          }));
+          const media = await upload(
+            file,
+            () => {
+              conversions.current.add(conversion);
+              setConverting(conversions.current.size);
+            },
+            conversion.signal
+          );
+          if (media) {
+            setDraft((current) => ({
+              ...current,
+              media: [...current.media, media],
+            }));
+          }
         } catch (error) {
           setUploadErrors((list) => [
             ...list,
             `${file.name}: ${(error as Error).message}`,
           ]);
         } finally {
+          conversions.current.delete(conversion);
+          setConverting(conversions.current.size);
           setUploading((n) => n - 1);
         }
       }
     },
     [upload]
   );
+
+  const cancelConversions = useCallback(() => {
+    conversions.current.forEach((conversion) => conversion.abort());
+    setConverting(0);
+  }, []);
 
   const removeMedia = useCallback((id: string) => {
     setDraft((current) => ({
@@ -395,6 +414,23 @@ export const MobilePostScreen: FC = () => {
           />
         </label>
       </div>
+      {converting > 0 && (
+        <div className="flex items-center gap-[12px] text-[13px] text-textItemBlur">
+          <div role="status" className="flex-1">
+            {t(
+              'mobile_video_processing',
+              'Видео обрабатывается, это может занять несколько минут. Не закрывайте страницу.'
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={cancelConversions}
+            className="shrink-0 min-h-[44px] px-[12px] rounded-[8px] border border-newBorder text-newTextColor"
+          >
+            {t('mobile_cancel_upload', 'Отменить')}
+          </button>
+        </div>
+      )}
       {uploadErrors.map((message) => (
         <div key={message} className="text-[13px] text-amber-400">
           {message}

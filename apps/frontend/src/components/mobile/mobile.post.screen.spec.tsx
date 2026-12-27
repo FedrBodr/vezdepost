@@ -285,6 +285,52 @@ describe('MobilePostScreen', () => {
     );
   });
 
+  it('says that a video is being processed until it is ready', async () => {
+    let finish: (media: { id: string; path: string }) => void = () => {};
+    upload.mockImplementationOnce((_file, onProcessing) => {
+      onProcessing();
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    });
+    render(<MobilePostScreen />);
+    fireEvent.change(screen.getByLabelText('Добавить фото или видео'), {
+      target: {
+        files: [new File(['v'], 'a.mov', { type: 'video/quicktime' })],
+      },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toContain(
+        'Видео обрабатывается'
+      )
+    );
+    finish({ id: 'm1', path: '/u/a.mp4' });
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+    expect(screen.getByText('🎬')).toBeTruthy();
+  });
+
+  it('cancels a video that is being converted', async () => {
+    let signal: AbortSignal | undefined;
+    upload.mockImplementationOnce(
+      (_file: File, onProcessing: () => void, given: AbortSignal) => {
+        signal = given;
+        onProcessing();
+        return new Promise((resolve) =>
+          given.addEventListener('abort', () => resolve(null))
+        );
+      }
+    );
+    render(<MobilePostScreen />);
+    fireEvent.change(screen.getByLabelText('Добавить фото или видео'), {
+      target: { files: [new File(['v'], 'clip.mov')] },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Отменить' }));
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+    expect(signal?.aborted).toBe(true);
+    expect(screen.queryByText('🎬')).toBeNull();
+    expect(screen.queryByText(/clip\.mov/)).toBeNull();
+  });
+
   it('remembers selected channels between visits', () => {
     localStorage.setItem('vz-mobile-channels', JSON.stringify(['tg-1', 'gone']));
     render(<MobilePostScreen />);
