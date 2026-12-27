@@ -1075,6 +1075,8 @@
   "mov_too_large": "The MOV video is larger than 500 MB. Shorten it or send an MP4",
   "mov_too_long": "The MOV video is longer than 5 minutes. Shorten it or send an MP4",
   "mov_invalid": "Could not read the video: the file is damaged",
+  "mov_too_heavy": "The video is too heavy: lower its resolution or length",
+  "mov_interrupted": "The server restarted before it finished the video, upload it again",
   "mov_busy": "Too many videos are being processed, try again in a few minutes",
   "mov_failed": "Could not process the MOV video. Try again or send an MP4"
 }

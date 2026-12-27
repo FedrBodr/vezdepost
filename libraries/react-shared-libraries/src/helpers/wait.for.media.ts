@@ -8,10 +8,29 @@ export type ProcessedMedia = {
   processingError?: string | null;
 };
 
+// Without this the server would go on converting a video nobody waits for
+const cancelMedia = async (
+  fetch: (url: string, init?: RequestInit) => Promise<Response>,
+  id: string,
+  interval: number
+) => {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      if ((await fetch(`/media/${id}`, { method: 'DELETE' })).ok) {
+        return;
+      }
+    } catch (err) {
+      // offline; one more try
+    }
+    await sleep(interval);
+  }
+};
+
 // Polls an uploaded media until the server is done with it. Returns the last
-// known record: it is still "processing" when the wait was given up.
+// known record: it is still "processing" when the wait was given up. Turning
+// isActive off is the user cancelling: the server drops the media as well.
 export const waitForMedia = async <T extends ProcessedMedia>(
-  fetch: (url: string) => Promise<Response>,
+  fetch: (url: string, init?: RequestInit) => Promise<Response>,
   saved: T,
   options: {
     interval?: number;
@@ -49,6 +68,11 @@ export const waitForMedia = async <T extends ProcessedMedia>(
     } catch (err) {
       failures++;
     }
+  }
+
+  if (media.status === 'processing' && !isActive()) {
+    // not awaited: the uploader is free again whatever the network does
+    cancelMedia(fetch, saved.id, interval);
   }
 
   return media;

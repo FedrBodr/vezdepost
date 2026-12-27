@@ -535,7 +535,7 @@ export const MediaBox: FC<{
               hideUploadButton={true}
               hideRetryButton={true}
               hidePauseResumeButton={true}
-              hideCancelButton={true}
+              hideCancelButton={false}
               hideProgressAfterFinish={true}
             />
           </div>

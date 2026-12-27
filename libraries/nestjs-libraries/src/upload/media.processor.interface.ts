@@ -71,4 +71,7 @@ export interface IMediaProcessor<
   accepts?(extension: string): boolean;
   submit(job: Job): Promise<string>;
   status(jobId: string): Promise<MediaProcessorStatus<Result>>;
+  // Drops the job of a media (its reference) whatever state it is in, together
+  // with what it produced; absent means a started job runs to its end
+  cancel?(reference: string): Promise<void>;
 }

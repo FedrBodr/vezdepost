@@ -93,17 +93,22 @@ export const probeVideoDuration = async (path: string) => {
 export const prepareStoryVideo = (input: Buffer) =>
   withTempDir(async (dir) => {
     const source = join(dir, 'source');
-    const output = join(dir, 'story.mp4');
     await writeFile(source, input);
     if ((await probeVideoDuration(source)) > TELEGRAM_STORY_VIDEO_MAX_SECONDS) {
       throw new Error('Story video must be at most 60 seconds long');
     }
-    await runSerially(() =>
-      runProcess('ffmpeg', buildStoryVideoArgs(source, output))
-    );
-    const file = await readFile(output);
-    if (file.length > VIDEO_MAX_BYTES) {
-      throw new Error('Story video exceeds 30 MB after conversion');
-    }
-    return { file, durationSeconds: await probeVideoDuration(output) };
+    return runSerially(async (signal, encodeDir) => {
+      const output = join(encodeDir, 'story.mp4');
+      await runProcess(
+        'ffmpeg',
+        buildStoryVideoArgs(source, output),
+        undefined,
+        signal
+      );
+      const file = await readFile(output);
+      if (file.length > VIDEO_MAX_BYTES) {
+        throw new Error('Story video exceeds 30 MB after conversion');
+      }
+      return { file, durationSeconds: await probeVideoDuration(output) };
+    });
   });

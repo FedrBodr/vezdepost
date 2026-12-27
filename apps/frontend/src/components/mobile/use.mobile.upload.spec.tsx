@@ -42,11 +42,33 @@ describe('useMobileUpload', () => {
     expect(fetchMock).toHaveBeenLastCalledWith('/media/m1/status');
   });
 
+  it('cancels the conversion on the server when it is aborted', async () => {
+    vi.useFakeTimers();
+    const body = { id: 'm1', path: '/u/a.mov', status: 'processing' };
+    fetchMock.mockResolvedValue(answer(body));
+    const { result } = renderHook(() => useMobileUpload());
+    const controller = new AbortController();
+    const done = result.current(
+      mov(),
+      () => controller.abort(),
+      controller.signal
+    );
+    await vi.advanceTimersByTimeAsync(5_000);
+    vi.useRealTimers();
+    await expect(done).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenLastCalledWith('/media/m1', {
+      method: 'DELETE',
+    });
+  });
+
   it('explains in Russian why the MOV was not converted', async () => {
     const { result } = renderHook(() => useMobileUpload());
     for (const [processingError, message] of [
       ['TOO_LONG: The video is too long', 'длиннее 5 минут'],
       ['INVALID: The video file is damaged', 'файл повреждён'],
+      ['TOO_HEAVY: The video is too heavy', 'Ролик слишком тяжёлый'],
+      ['INTERRUPTED: The server was restarted', 'Сервер перезапустился'],
       ['whatever', 'Не удалось обработать видео'],
     ]) {
       fetchMock.mockResolvedValueOnce(

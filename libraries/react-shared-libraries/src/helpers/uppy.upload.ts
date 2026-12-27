@@ -55,7 +55,7 @@ export class WaitForMediaProcessing extends BasePlugin<any, any, any> {
       message: this.opts.processingMessage,
     });
 
-    // the file disappears when the user cancels, so stop polling with it
+    // the file disappears when the user cancels, which cancels the processing
     const media = await waitForMedia<any>(this.opts.fetch, saved, {
       interval: this.opts.interval,
       maxWait: this.opts.maxWait,

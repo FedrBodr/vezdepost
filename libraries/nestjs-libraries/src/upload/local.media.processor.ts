@@ -1,8 +1,9 @@
 import { copyFile, stat, unlink } from 'fs/promises';
 import { join } from 'path';
-import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import {
   QUICKTIME_MAX_BYTES,
+  QUICKTIME_MAX_PIXELS,
   QUICKTIME_MAX_SECONDS,
 } from '@gitroom/helpers/utils/quicktime.constants';
 import { resolveAppOwnedLocalUploadFilePath } from '@gitroom/helpers/utils/local.upload.path';
@@ -13,11 +14,14 @@ import {
   MediaProcessorStatus,
 } from './media.processor.interface';
 import {
+  acquireEncodeLock,
+  isEncoding,
   ProcessTimeout,
+  releaseEncodeLock,
+  renewEncodeLock,
   runProcess,
-  runSerially,
   SAFE_INPUT,
-  withTempDir,
+  withEncodeLock,
 } from './ffmpeg';
 
 const ENCODE_TIMEOUT_MS = 20 * 60 * 1000;
@@ -25,7 +29,15 @@ const PROBE_TIMEOUT_MS = 30 * 1000;
 // Waiting plus encoding stays under the hour processMediaWorkflow polls for
 const MAX_WAIT_MS = 20 * 60 * 1000;
 const MAX_QUEUED = 10;
-const KEEP_FINISHED_MS = 2 * 60 * 60 * 1000;
+// The first run and one more after a restart; a video that takes the server down
+// with it is not tried forever
+const MAX_ATTEMPTS = 2;
+const KEEP_JOB_MS = 2 * 60 * 60 * 1000;
+// The workflow polls every few seconds. A job nobody asked about for this long
+// has lost its workflow and must not hold up the ones behind it
+const ABANDONED_MS = 3 * 60 * 1000;
+// 60 fps doubles the work of the filters and the encoder, and no platform needs it
+const MAX_OUTPUT_FPS = 30;
 // Decoder, filters and encoder run side by side. One thread for each of the
 // first two and two for x264 keep the job at 2-2.5 cores out of the 4 of the
 // production box; above 1080p the lone decoder starves the rest, and a second
@@ -45,6 +57,7 @@ type Probe = {
   width: number;
   height: number;
   durationSeconds: number;
+  fps: number;
   hdr: boolean;
 };
 
@@ -59,7 +72,7 @@ export const probeVideo = async (path: string): Promise<Probe> => {
         '-select_streams',
         'v:0',
         '-show_entries',
-        'stream=width,height,color_transfer:format=duration',
+        'stream=width,height,color_transfer,avg_frame_rate:format=duration',
         '-of',
         'json',
         path,
@@ -72,10 +85,12 @@ export const probeVideo = async (path: string): Promise<Probe> => {
   if (!video?.width || !video?.height || !(durationSeconds > 0)) {
     throw new Error('No video stream');
   }
+  const [frames, seconds] = String(video.avg_frame_rate).split('/').map(Number);
   return {
     width: video.width,
     height: video.height,
     durationSeconds,
+    fps: frames / seconds || MAX_OUTPUT_FPS,
     hdr: HDR_TRANSFERS.includes(video.color_transfer),
   };
 };
@@ -87,8 +102,9 @@ export const buildMp4Args = (
   input: string,
   output: string,
   { short_side_max, long_side_max, video }: MediaProcessorJob['rules'],
-  { width, height, hdr }: Pick<Probe, 'width' | 'height' | 'hdr'>
+  { width, height, fps, hdr }: Omit<Probe, 'durationSeconds'>
 ) => {
+  const maxFps = Math.min(video?.fps_max || MAX_OUTPUT_FPS, MAX_OUTPUT_FPS);
   const ratio = `min(1,min(${short_side_max}/min(iw,ih),${long_side_max}/max(iw,ih)))`;
   return [
     '-v',
@@ -113,6 +129,8 @@ export const buildMp4Args = (
     '1',
     '-vf',
     [
+      // before the filters, so the dropped frames cost nothing but decoding
+      ...(fps > maxFps + 1 ? [`fps=${maxFps}`] : []),
       `scale=w='trunc(iw*${ratio}/2)*2':h='trunc(ih*${ratio}/2)*2'`,
       // iPhones film in HDR by default; without this an 8-bit copy is washed out
       ...(hdr
@@ -127,7 +145,7 @@ export const buildMp4Args = (
       `format=${video?.pixel_format}`,
     ].join(','),
     '-fpsmax',
-    String(video?.fps_max),
+    String(maxFps),
     '-c:v',
     'libx264',
     '-preset',
@@ -158,109 +176,247 @@ export const buildMp4Args = (
 };
 
 type LocalJob = {
+  job: MediaProcessorJob;
   createdAt: number;
-  finishedAt?: number;
+  attempts: number;
+  input?: Probe;
   result?: MediaProcessorResult;
 };
 
-// Shared by every instance in the process, like the encode queue itself
-const jobs = new Map<string, LocalJob>();
-let queue: Promise<unknown> = Promise.resolve();
+const QUEUE = 'mediaJobs';
+const jobKey = (id: string) => `mediaJob:${id}`;
+const polledKey = (id: string) => `mediaJobPolled:${id}`;
 
 // Converts QuickTime uploads with the ffmpeg of the image, for installs that
-// keep media on local disk. Jobs live in the memory of the orchestrator: after
-// a restart the workflow asks for an unknown id and the media is failed.
+// keep media on local disk. The jobs and their order live in Redis, so any
+// orchestrator process can answer for a job. Nothing runs a queue: the poll of
+// a job whose turn has come starts it, which also restarts a job whose process
+// has died.
 export class LocalMediaProcessor implements IMediaProcessor {
   accepts(extension: string) {
     return extension === '.mov';
   }
 
   async submit(job: MediaProcessorJob): Promise<string> {
-    let queued = 0;
-    for (const [id, { finishedAt }] of jobs) {
-      if (!finishedAt) {
-        queued++;
-      } else if (Date.now() - finishedAt > KEEP_FINISHED_MS) {
-        jobs.delete(id);
-      }
+    const id = job.reference;
+    const entry: LocalJob = { job, createdAt: 0, attempts: 0 };
+    try {
+      entry.input = await this.inspect(job);
+    } catch (err) {
+      entry.result = this.failed(job, err);
     }
-    if (queued >= MAX_QUEUED) {
-      throw new Error('BUSY: Too many videos are being converted');
+    entry.createdAt = Date.now();
+    await ioRedis.set(jobKey(id), JSON.stringify(entry), 'PX', KEEP_JOB_MS);
+    if (entry.result) {
+      return id;
     }
 
-    const id = makeId(20);
-    const entry: LocalJob = { createdAt: Date.now() };
-    jobs.set(id, entry);
-    // Joins the shared encode queue one job at a time, so a story encode that
-    // a publication is waiting for never stands behind more than one upload
-    queue = queue.then(() =>
-      runSerially(async () => {
-        entry.result = await this.run(job, entry);
-        entry.finishedAt = Date.now();
-      })
-    );
+    await this.markPolled(id);
+    await ioRedis.zadd(QUEUE, entry.createdAt, id);
+    // joined first and counted after, so parallel uploads cannot all slip in
+    if ((await this.waiting()).indexOf(id) >= MAX_QUEUED) {
+      await this.cancel(id);
+      throw new Error('BUSY: Too many videos are being converted');
+    }
     return id;
   }
 
   async status(id: string): Promise<MediaProcessorStatus> {
-    const job = jobs.get(id);
-    if (!job) {
+    // a job writes its result before it lets the lock go, so looking at the
+    // lock first never takes a finished job for a stopped one
+    const encoding = await isEncoding(id);
+    const entry = await this.read(id);
+    if (!entry) {
       return {
         status: 'failed',
         error: 'INTERRUPTED: The conversion was interrupted',
       };
     }
-    return job.result
-      ? { status: 'completed', result: job.result }
-      : { status: 'pending' };
+    if (entry.result) {
+      return { status: 'completed', result: entry.result };
+    }
+
+    await this.markPolled(id);
+    if (!encoding) {
+      await this.startInTurn(id, entry);
+    }
+    return { status: 'pending' };
   }
 
-  // Never throws: whatever goes wrong becomes a failed result
-  private async run(
-    job: MediaProcessorJob,
-    { createdAt }: LocalJob
-  ): Promise<MediaProcessorResult> {
-    try {
-      if (Date.now() - createdAt > MAX_WAIT_MS) {
-        throw new ProcessingFailure('BUSY', 'Waited in the queue for too long');
-      }
-      return {
-        version: 1,
-        reference: job.reference,
-        status: 'completed',
-        actions: ['transcode'],
-        output: await this.convert(job),
-      };
-    } catch (err) {
-      const failure =
-        err instanceof ProcessingFailure
-          ? err
-          : err instanceof ProcessTimeout
-          ? new ProcessingFailure('TIMEOUT', 'The conversion took too long')
-          : new ProcessingFailure('FAILED', 'The video could not be converted');
-      // the details name paths on the server, so they stay in the log
-      console.error(`Could not convert media ${job.reference}:`, err);
-      return {
-        version: 1,
-        reference: job.reference,
-        status: 'failed',
-        actions: [],
-        failure: {
-          code: failure.code,
-          message: failure.message,
-          retryable: false,
-        },
-      };
+  async cancel(id: string) {
+    // whoever encodes it notices that the entry is gone and stops
+    const entry: LocalJob | null = JSON.parse(
+      (await ioRedis.getdel(jobKey(id))) || 'null'
+    );
+    await ioRedis.zrem(QUEUE, id);
+    if (entry?.result?.status === 'completed') {
+      await this.removeOutput(entry.job);
     }
   }
 
-  private async convert(job: MediaProcessorJob) {
+  private async read(id: string): Promise<LocalJob | null> {
+    return JSON.parse((await ioRedis.get(jobKey(id))) || 'null');
+  }
+
+  // False when the job was cancelled in the meantime
+  private async write(id: string, entry: LocalJob) {
+    return !!(await ioRedis.set(
+      jobKey(id),
+      JSON.stringify(entry),
+      'PX',
+      KEEP_JOB_MS,
+      'XX'
+    ));
+  }
+
+  private async finish(
+    id: string,
+    entry: LocalJob,
+    result: MediaProcessorResult
+  ) {
+    const written = await this.write(id, { ...entry, result });
+    await ioRedis.zrem(QUEUE, id);
+    return written;
+  }
+
+  private async markPolled(id: string) {
+    await ioRedis.set(polledKey(id), '1', 'PX', ABANDONED_MS);
+  }
+
+  // The jobs somebody still waits for, the oldest first
+  private async waiting() {
+    const ids: string[] = [];
+    for (const id of await ioRedis.zrange(QUEUE, 0, -1)) {
+      if (await ioRedis.get(polledKey(id))) {
+        ids.push(id);
+      } else if (!(await ioRedis.get(jobKey(id)))) {
+        await ioRedis.zrem(QUEUE, id);
+      }
+    }
+    return ids;
+  }
+
+  private async startInTurn(id: string, { createdAt }: LocalJob) {
+    const late = Date.now() - createdAt > MAX_WAIT_MS;
+    if (!late && (await this.waiting())[0] !== id) {
+      return;
+    }
+
+    const token = await acquireEncodeLock(id);
+    if (!token) {
+      // nobody runs this one, so it can be given up without the lock
+      const entry = late ? await this.read(id) : null;
+      if (entry && !entry.result && !(await isEncoding(id))) {
+        await this.finish(id, entry, this.expired(entry));
+      }
+      return;
+    }
+
+    try {
+      // read again: under the lock nobody else changes it
+      const entry = await this.read(id);
+      if (!entry || entry.result) {
+        return await releaseEncodeLock(token);
+      }
+      if (late || entry.attempts >= MAX_ATTEMPTS) {
+        await this.finish(id, entry, this.expired(entry));
+        return await releaseEncodeLock(token);
+      }
+      const started = { ...entry, attempts: entry.attempts + 1 };
+      if (!(await this.write(id, started))) {
+        return await releaseEncodeLock(token);
+      }
+      // not awaited: the polls that follow report on it
+      this.run(id, started, token).catch((err) =>
+        console.error(`Could not finish converting media ${id}:`, err)
+      );
+    } catch (err) {
+      await releaseEncodeLock(token).catch(() => undefined);
+      throw err;
+    }
+  }
+
+  private run(id: string, entry: LocalJob, token: string) {
+    return withEncodeLock(
+      token,
+      async (signal, dir) => {
+        let result: MediaProcessorResult;
+        try {
+          result = {
+            version: 1,
+            reference: id,
+            status: 'completed',
+            actions: ['transcode'],
+            output: await this.convert(entry, signal, dir),
+          };
+        } catch (err) {
+          if (signal.aborted) {
+            return;
+          }
+          result = this.failed(entry.job, err);
+        }
+        // another process has taken the job over: its result is the one
+        if (!(await renewEncodeLock(token))) {
+          return;
+        }
+        if (!(await this.finish(id, entry, result))) {
+          await this.removeOutput(entry.job);
+        }
+      },
+      async () => {
+        const current = await this.read(id);
+        return !!current && !current.result;
+      }
+    );
+  }
+
+  private expired({ job, attempts }: LocalJob) {
+    return this.failed(
+      job,
+      attempts
+        ? new ProcessingFailure('INTERRUPTED', 'The server was restarted')
+        : new ProcessingFailure('BUSY', 'Waited in the queue for too long')
+    );
+  }
+
+  private failed(job: MediaProcessorJob, err: unknown): MediaProcessorResult {
+    const failure =
+      err instanceof ProcessingFailure
+        ? err
+        : err instanceof ProcessTimeout
+        ? new ProcessingFailure('TOO_HEAVY', 'The conversion took too long')
+        : new ProcessingFailure('FAILED', 'The video could not be converted');
+    // the details name paths on the server, so they stay in the log
+    console.error(`Could not convert media ${job.reference}:`, err);
+    return {
+      version: 1,
+      reference: job.reference,
+      status: 'failed',
+      actions: [],
+      failure: {
+        code: failure.code,
+        message: failure.message,
+        retryable: false,
+      },
+    };
+  }
+
+  private paths(job: MediaProcessorJob) {
     const source = resolveAppOwnedLocalUploadFilePath(job.source.url);
     const target = resolveAppOwnedLocalUploadFilePath(job.output.url);
     if (!source || !target) {
       throw new Error(`Not a local upload: ${job.source.url}`);
     }
+    return { source, target };
+  }
 
+  private async removeOutput(job: MediaProcessorJob) {
+    await unlink(this.paths(job).target).catch(() => undefined);
+  }
+
+  // Refuses what cannot be converted before it takes a place in the queue
+  private async inspect(job: MediaProcessorJob) {
+    const { source } = this.paths(job);
     if ((await stat(source)).size > QUICKTIME_MAX_BYTES) {
       throw new ProcessingFailure('TOO_LARGE', 'The video is too large');
     }
@@ -272,37 +428,44 @@ export class LocalMediaProcessor implements IMediaProcessor {
     if (input.durationSeconds > QUICKTIME_MAX_SECONDS) {
       throw new ProcessingFailure('TOO_LONG', 'The video is too long');
     }
+    const { width, height, fps, durationSeconds } = input;
+    if (width * height * fps * durationSeconds > QUICKTIME_MAX_PIXELS) {
+      throw new ProcessingFailure('TOO_HEAVY', 'The video is too heavy');
+    }
+    return input;
+  }
 
-    return withTempDir(async (dir) => {
-      const output = join(dir, 'output.mp4');
-      await runProcess(
-        'nice',
-        [
-          '-n',
-          '19',
-          'ffmpeg',
-          ...buildMp4Args(source, output, job.rules, input),
-        ],
-        ENCODE_TIMEOUT_MS
-      );
-      const { width, height, durationSeconds } = await probeVideo(output);
-      // ffmpeg skips what it cannot decode, which would publish half a video
-      if (durationSeconds < input.durationSeconds * 0.9 - 1) {
-        throw new ProcessingFailure('INVALID', 'The video file is damaged');
-      }
-      try {
-        await copyFile(output, target);
-      } catch (err) {
-        await unlink(target).catch(() => {});
-        throw err;
-      }
-      return {
-        width,
-        height,
-        duration_seconds: durationSeconds,
-        bytes: (await stat(target)).size,
-        content_type: job.output.content_type,
-      };
-    });
+  private async convert(
+    { job, input }: LocalJob,
+    signal: AbortSignal,
+    dir: string
+  ) {
+    const { source, target } = this.paths(job);
+    const output = join(dir, 'output.mp4');
+    await runProcess(
+      'nice',
+      ['-n', '19', 'ffmpeg', ...buildMp4Args(source, output, job.rules, input!)],
+      ENCODE_TIMEOUT_MS,
+      signal
+    );
+    const { width, height, durationSeconds } = await probeVideo(output);
+    // ffmpeg skips what it cannot decode, which would publish half a video
+    if (durationSeconds < input!.durationSeconds * 0.9 - 1) {
+      throw new ProcessingFailure('INVALID', 'The video file is damaged');
+    }
+    signal.throwIfAborted();
+    try {
+      await copyFile(output, target);
+    } catch (err) {
+      await unlink(target).catch(() => {});
+      throw err;
+    }
+    return {
+      width,
+      height,
+      duration_seconds: durationSeconds,
+      bytes: (await stat(target)).size,
+      content_type: job.output.content_type,
+    };
   }
 }

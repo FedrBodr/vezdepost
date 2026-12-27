@@ -21,6 +21,7 @@ import {
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { Readable } from 'stream';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { ProcessTimeout, runProcess } from './ffmpeg';
 import {
   buildMp4Args,
@@ -29,10 +30,6 @@ import {
 } from './local.media.processor';
 import { LocalStorage } from './local.storage';
 import { uploadStreamToStorage } from './custom.upload.validation';
-
-vi.mock('@gitroom/nestjs-libraries/redis/redis.service', () => ({
-  ioRedis: {},
-}));
 
 const has = (args: string[], text: string) => {
   try {
@@ -70,7 +67,7 @@ const RULES = {
   },
 };
 
-const FULL_HD = { width: 1920, height: 1080 };
+const FULL_HD = { width: 1920, height: 1080, fps: 30 };
 
 const ffmpeg = (...args: string[]) =>
   execFileSync('ffmpeg', ['-v', 'error', '-y', ...args]);
@@ -95,12 +92,15 @@ const phoneMov = (name: string, codec: string, ...encode: string[]) => {
   return file;
 };
 
-const convert = async (name: string) => {
-  const processor = new LocalMediaProcessor();
-  const id = await processor.submit({
+const leftovers = () =>
+  readdirSync(temp, { recursive: true }).filter((n) => n !== 'postiz-encode');
+
+let jobs = 0;
+const submit = (name: string) =>
+  new LocalMediaProcessor().submit({
     version: 1,
     type: 'video',
-    reference: name,
+    reference: `job-${jobs++}`,
     source: { url: `https://app.test/uploads/${name}` },
     output: {
       url: `https://app.test/uploads/${name.replace('.mov', '.mp4')}`,
@@ -108,6 +108,10 @@ const convert = async (name: string) => {
     },
     rules: RULES,
   });
+
+const convert = async (name: string) => {
+  const processor = new LocalMediaProcessor();
+  const id = await submit(name);
   let status = await processor.status(id);
   while (status.status === 'pending') {
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -153,7 +157,33 @@ describe('buildMp4Args', () => {
   });
 });
 
+describe('buildMp4Args frame rate', () => {
+  it('drops to 30 fps before the filters and leaves 30 fps footage alone', () => {
+    const filters = (fps: number) => {
+      const args = buildMp4Args('/in.mov', '/out.mp4', RULES, {
+        ...FULL_HD,
+        fps,
+        hdr: true,
+      });
+      expect(args[args.indexOf('-fpsmax') + 1]).toBe('30');
+      return args[args.indexOf('-vf') + 1];
+    };
+    expect(filters(59.94)).toMatch(/^fps=30,scale=/);
+    expect(filters(30.02)).toMatch(/^scale=/);
+  });
+});
+
 describe('runProcess', () => {
+  it('kills a process when it is told to stop', async () => {
+    const controller = new AbortController();
+    const run = runProcess('sleep', ['5'], 5_000, controller.signal);
+    controller.abort();
+    await expect(run).rejects.toThrow('exited with null');
+    await expect(
+      runProcess('sleep', ['5'], 5_000, controller.signal)
+    ).rejects.toThrow('was stopped');
+  });
+
   it('kills a process that runs over its time', async () => {
     await expect(runProcess('sleep', ['5'], 50)).rejects.toBeInstanceOf(
       ProcessTimeout
@@ -185,7 +215,7 @@ describe('LocalMediaProcessor', () => {
 
 describe.skipIf(!hasFfmpeg)('LocalMediaProcessor (real ffmpeg)', () => {
   beforeEach(() => {
-    expect(readdirSync(temp)).toEqual([]);
+    expect(leftovers()).toEqual([]);
   });
 
   const expectUprightMp4 = async (name: string) => {
@@ -208,7 +238,7 @@ describe.skipIf(!hasFfmpeg)('LocalMediaProcessor (real ffmpeg)', () => {
     expect(JSON.stringify(info)).not.toContain('55.7558');
     const bytes = readFileSync(output);
     expect(bytes.indexOf('moov')).toBeLessThan(bytes.indexOf('mdat'));
-    expect(readdirSync(temp)).toEqual([]);
+    expect(leftovers()).toEqual([]);
   };
 
   it('turns an upright H.264 MOV into an upright MP4', async () => {
@@ -268,16 +298,60 @@ describe.skipIf(!hasFfmpeg)('LocalMediaProcessor (real ffmpeg)', () => {
     expect((await convert('cut.mov'))?.failure?.code).toBe('INVALID');
     expect((await convert('noise.mov'))?.failure?.code).toBe('INVALID');
     expect(existsSync(join(uploads, 'cut.mp4'))).toBe(false);
-    expect(readdirSync(temp)).toEqual([]);
+    expect(leftovers()).toEqual([]);
   }, 60_000);
 
-  it('queues at most ten jobs', async () => {
-    writeFileSync(join(uploads, 'noise.mov'), Buffer.alloc(4096, 7));
-    const all = await Promise.allSettled(
-      Array.from({ length: 12 }, () => convert('noise.mov'))
+  it('queues at most ten jobs and gives up one that waited too long', async () => {
+    phoneMov('queued.mov', 'libx264');
+    await ioRedis.set('mediaEncodeLock', 'other:1', 'PX', 60_000);
+    const ids: string[] = [];
+    while (ids.length < 10) {
+      ids.push(await submit('queued.mov'));
+    }
+    await expect(submit('queued.mov')).rejects.toThrow('BUSY');
+    await expect(submit('queued.mov')).rejects.toThrow('BUSY');
+
+    const processor = new LocalMediaProcessor();
+    expect(await processor.status(ids[0])).toEqual({ status: 'pending' });
+    const now = vi
+      .spyOn(Date, 'now')
+      .mockReturnValue(Date.now() + 21 * 60 * 1000);
+    await ioRedis.set('mediaEncodeLock', 'other:1', 'PX', 60_000);
+    await processor.status(ids[0]);
+    expect(await processor.status(ids[0])).toMatchObject({
+      result: { failure: { code: 'BUSY' } },
+    });
+    now.mockRestore();
+    await Promise.all(ids.map((id) => processor.cancel(id)));
+    await ioRedis.del('mediaEncodeLock');
+  }, 60_000);
+
+  it('does not let an abandoned job hold up the next one', async () => {
+    const file = phoneMov('next.mov', 'libx264');
+    const abandoned = await submit('next.mov');
+    await ioRedis.del(`mediaJobPolled:${abandoned}`);
+    expect(existsSync(file)).toBe(true);
+    expect((await convert('next.mov'))?.status).toBe('completed');
+    await new LocalMediaProcessor().cancel(abandoned);
+  }, 60_000);
+
+  it('refuses a video that is too heavy before it is queued', async () => {
+    // 8K at 10 fps for four and a half minutes, by repeating six seconds of it
+    const part = join(root, 'part.mov');
+    ffmpeg(
+      ...['-f', 'lavfi', '-i', 'color=size=7680x4320:rate=10:duration=6'],
+      ...['-c:v', 'libx264', '-preset', 'ultrafast', part]
     );
-    expect(all.filter((p) => p.status === 'rejected')).toHaveLength(2);
-    expect((await convert('noise.mov'))?.failure?.code).toBe('INVALID');
+    ffmpeg(
+      ...['-stream_loop', '44', '-i', part, '-c', 'copy'],
+      join(uploads, 'heavy.mov')
+    );
+    const id = await submit('heavy.mov');
+    expect(await ioRedis.zrange('mediaJobs', 0, -1)).not.toContain(id);
+    expect(await new LocalMediaProcessor().status(id)).toMatchObject({
+      result: { failure: { code: 'TOO_HEAVY' } },
+    });
+    expect(existsSync(join(uploads, 'heavy.mp4'))).toBe(false);
   }, 60_000);
 });
 

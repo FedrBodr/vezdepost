@@ -80,6 +80,16 @@ export function useUppyUploader(props: {
             'mov_invalid',
             'Could not read the video: the file is damaged'
           );
+        case 'TOO_HEAVY':
+          return t(
+            'mov_too_heavy',
+            'The video is too heavy: lower its resolution or length'
+          );
+        case 'INTERRUPTED':
+          return t(
+            'mov_interrupted',
+            'The server restarted before it finished the video, upload it again'
+          );
         case 'BUSY':
           return t(
             'mov_busy',
@@ -98,6 +108,8 @@ export function useUppyUploader(props: {
 
     const uppy2 = new Uppy({
       autoProceed: true,
+      // @ts-ignore the other strings stay as they are
+      locale: { strings: { cancel: t('cancel', 'Cancel') } },
       restrictions: {
         // maxNumberOfFiles: 5,
         // allowedFileTypes: allowedFileTypes.split(','),

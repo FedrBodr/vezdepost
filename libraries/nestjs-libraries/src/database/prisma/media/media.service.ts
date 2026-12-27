@@ -96,7 +96,12 @@ export class MediaService {
     private _temporalService: TemporalService
   ) {}
 
+  // Deleting a media that is still being processed is how an uploader cancels
   async deleteMedia(org: string, id: string) {
+    const media = await this._mediaRepository.getMediaStatus(org, id);
+    if (media?.status === 'processing') {
+      await this.failMedia(org, media, 'CANCELLED: The upload was cancelled');
+    }
     return this._mediaRepository.deleteMedia(org, id);
   }
 
@@ -267,6 +272,8 @@ export class MediaService {
     error: string
   ) {
     await this._mediaRepository.finishProcessing(org, media.id, { error });
+    // a job that is still running must not lose its source under its feet
+    await this.processor?.cancel?.(media.id);
     if (!USABLE_AS_IS.has(extname(media.name).toLowerCase())) {
       await this.removeSource(media);
     }
@@ -382,7 +389,8 @@ export class MediaService {
   // a worker without the processor configured never leaves an upload hanging
   async submitProcessing(mediaId: string) {
     const media = await this._mediaRepository.getMediaById(mediaId);
-    if (!media) {
+    // cancelled before the workflow got to it
+    if (!media || media.status !== 'processing') {
       return null;
     }
 
@@ -501,7 +509,7 @@ export class MediaService {
 
   async failProcessing(mediaId: string, error: string) {
     const media = await this._mediaRepository.getMediaById(mediaId);
-    if (!media) {
+    if (!media || media.status !== 'processing') {
       return;
     }
 

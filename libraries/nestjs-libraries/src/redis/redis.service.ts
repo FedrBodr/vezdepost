@@ -3,32 +3,93 @@ import { Redis } from 'ioredis';
 // Create a mock Redis implementation for testing environments
 class MockRedis {
   private data: Map<string, any> = new Map();
+  private expiresAt: Map<string, number> = new Map();
 
-  async get(key: string) {
-    return this.data.get(key);
+  // Synchronous, so that a command never interleaves with another one
+  private read(key: string) {
+    return this.has(key) ? this.data.get(key) : undefined;
   }
 
-  async set(key: string, value: any) {
+  private has(key: string) {
+    if ((this.expiresAt.get(key) ?? Infinity) <= Date.now()) {
+      this.data.delete(key);
+      this.expiresAt.delete(key);
+    }
+    return this.data.has(key);
+  }
+
+  async get(key: string) {
+    return this.read(key);
+  }
+
+  async set(key: string, value: any, ...args: Array<string | number>) {
+    if (args.includes('NX') && this.has(key)) {
+      return null;
+    }
+    if (args.includes('XX') && !this.has(key)) {
+      return null;
+    }
     this.data.set(key, value);
+    this.expiresAt.delete(key);
+    if (args.includes('EX')) {
+      await this.pexpire(key, +args[args.indexOf('EX') + 1] * 1000);
+    }
+    if (args.includes('PX')) {
+      await this.pexpire(key, +args[args.indexOf('PX') + 1]);
+    }
     return 'OK';
   }
 
   async del(key: string) {
     this.data.delete(key);
+    this.expiresAt.delete(key);
     return 1;
   }
 
+  async getdel(key: string) {
+    const value = this.read(key);
+    this.del(key);
+    return value;
+  }
+
   async rpush(key: string, value: any) {
-    this.data.set(key, [...(this.data.get(key) || []), value]);
+    this.data.set(key, [...(this.read(key) || []), value]);
     return this.data.get(key).length;
   }
 
   async lrange(key: string, start: number, end: number) {
-    const list = this.data.get(key) || [];
+    const list = this.read(key) || [];
     return list.slice(start, end === -1 ? undefined : end + 1);
   }
 
-  async expire() {
+  async zadd(key: string, score: number, member: string) {
+    const scores = this.read(key) || {};
+    this.data.set(key, { ...scores, [member]: +score });
+    return member in scores ? 0 : 1;
+  }
+
+  async zrange(key: string, start: number, end: number) {
+    const members = Object.entries<number>(this.read(key) || {})
+      .sort(([a, x], [b, y]) => x - y || (a < b ? -1 : 1))
+      .map(([member]) => member);
+    return members.slice(start, +end === -1 ? undefined : +end + 1);
+  }
+
+  async zrem(key: string, member: string) {
+    const { [member]: removed, ...rest } = this.read(key) || {};
+    this.data.set(key, rest);
+    return removed === undefined ? 0 : 1;
+  }
+
+  async expire(key: string, seconds: number) {
+    return this.pexpire(key, seconds * 1000);
+  }
+
+  async pexpire(key: string, ms: number) {
+    if (!this.has(key)) {
+      return 0;
+    }
+    this.expiresAt.set(key, Date.now() + +ms);
     return 1;
   }
 

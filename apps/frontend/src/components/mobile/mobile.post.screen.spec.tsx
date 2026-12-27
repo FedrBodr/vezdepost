@@ -309,6 +309,28 @@ describe('MobilePostScreen', () => {
     expect(screen.getByText('🎬')).toBeTruthy();
   });
 
+  it('cancels a video that is being converted', async () => {
+    let signal: AbortSignal | undefined;
+    upload.mockImplementationOnce(
+      (_file: File, onProcessing: () => void, given: AbortSignal) => {
+        signal = given;
+        onProcessing();
+        return new Promise((resolve) =>
+          given.addEventListener('abort', () => resolve(null))
+        );
+      }
+    );
+    render(<MobilePostScreen />);
+    fireEvent.change(screen.getByLabelText('Добавить фото или видео'), {
+      target: { files: [new File(['v'], 'clip.mov')] },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Отменить' }));
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+    expect(signal?.aborted).toBe(true);
+    expect(screen.queryByText('🎬')).toBeNull();
+    expect(screen.queryByText(/clip\.mov/)).toBeNull();
+  });
+
   it('remembers selected channels between visits', () => {
     localStorage.setItem('vz-mobile-channels', JSON.stringify(['tg-1', 'gone']));
     render(<MobilePostScreen />);
