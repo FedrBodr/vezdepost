@@ -77,7 +77,9 @@ export const ProjectGroupView: FC<{
             />
             <span className="truncate text-[14px] font-[600]">{name}</span>
             {!collapsed && (
-              <span className="text-[12px] text-textItemBlur">{count}</span>
+              <span className="shrink-0 whitespace-nowrap text-[12px] text-textItemBlur">
+                {count}
+              </span>
             )}
           </button>
           {!collapsed && actions}

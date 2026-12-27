@@ -98,10 +98,15 @@ export const PicksSocialsComponent: FC<{
     return !f.inBetweenSteps && !f.disabled;
   });
 
+  const setOpen = (id: string, isOpen: boolean) =>
+    setToggled((all) => ({ ...all, [id]: isOpen }));
+
   const toggleIntegration = (integration: Integrations) => () => {
     if (exising.integration) {
       return;
     }
+    // stays open after its last channel is unselected
+    setOpen(integration.customer?.id || NO_PROJECT, true);
     addOrRemoveSelectedIntegration(integration, {});
   };
 
@@ -121,8 +126,10 @@ export const PicksSocialsComponent: FC<{
     groups.map((group) => {
       const selected = group.values.filter(isSelected);
       const allSelected = selected.length === group.values.length;
+      // a selected channel is never hidden, unless the user folds its project
       const isOpen =
-        toggled[group.id] ?? (!onlyProject || group.id === project);
+        toggled[group.id] ??
+        (!onlyProject || group.id === project || !!selected.length);
 
       return (
         <ProjectGroupView
@@ -131,19 +138,20 @@ export const PicksSocialsComponent: FC<{
           count={`${selected.length} / ${group.values.length}`}
           titled={titled}
           isOpen={isOpen}
-          toggle={() => setToggled({ ...toggled, [group.id]: !isOpen })}
+          toggle={() => setOpen(group.id, !isOpen)}
           className={className}
           actions={
             !exising.integration && (
               <button
                 type="button"
                 className="shrink-0 text-[12px] font-[600] hover:underline"
-                onClick={() =>
+                onClick={() => {
+                  setOpen(group.id, true);
                   // the channels that are already picked keep their settings
                   group.values
                     .filter((p) => allSelected || !isSelected(p))
-                    .forEach((p) => addOrRemoveSelectedIntegration(p, {}))
-                }
+                    .forEach((p) => addOrRemoveSelectedIntegration(p, {}));
+                }}
               >
                 {allSelected
                   ? t('project_unselect_all', 'Unselect all')

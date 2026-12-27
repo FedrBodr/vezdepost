@@ -125,6 +125,31 @@ describe.each([true, false])('channels of the editor, list: %s', (list) => {
     expect(localStorage.length).toBe(0);
   });
 
+  it('also opens a project with a channel that is already selected', () => {
+    useLaunchStore.getState().addOrRemoveSelectedIntegration(channels[1], {});
+    render(<PicksSocialsComponent list={list} project="p2" />);
+    expect(opened()).toEqual(['Alpha', 'Beta']);
+
+    // unselecting it does not fold the project under the cursor
+    fireEvent.click(screen.getAllByText('Select all')[0]);
+    fireEvent.click(screen.getAllByText('Unselect all')[0]);
+    expect(selected()).toEqual([]);
+    expect(opened()).toEqual(['Alpha', 'Beta']);
+
+    fireEvent.click(title('Alpha'));
+    expect(opened()).toEqual(['Beta']);
+  });
+
+  it('opens a folded project when all of it is selected', () => {
+    render(<PicksSocialsComponent list={list} />);
+    fireEvent.click(title('Alpha'));
+    expect(opened()).toEqual(['Beta', 'No project']);
+
+    fireEvent.click(screen.getAllByText('Select all')[0]);
+    expect(selected()).toEqual(['vk-alpha', 'tg-alpha']);
+    expect(opened()).toEqual(['Alpha', 'Beta', 'No project']);
+  });
+
   it('opens the channels without a project', () => {
     render(<PicksSocialsComponent list={list} project="none" />);
     expect(opened()).toEqual(['No project']);
@@ -145,6 +170,16 @@ describe.each([true, false])('channels of the editor, list: %s', (list) => {
     expect(opened()).toEqual(['Alpha', 'Beta']);
     expect(screen.queryByText('Select all')).toBeNull();
     expect(screen.queryByText('Unselect all')).toBeNull();
+  });
+});
+
+describe('unselecting a channel', () => {
+  it('does not fold its project', () => {
+    useLaunchStore.getState().addOrRemoveSelectedIntegration(channels[1], {});
+    render(<PicksSocialsComponent list={true} project="p2" />);
+    fireEvent.click(screen.getByText('vk-alpha'));
+    expect(selected()).toEqual([]);
+    expect(opened()).toEqual(['Alpha', 'Beta']);
   });
 });
 
