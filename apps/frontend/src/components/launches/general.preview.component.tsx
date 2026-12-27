@@ -166,7 +166,13 @@ export const GeneralPreviewComponent: FC<{
       : stripHtmlValidation('none', p.content);
     const maximumCharacters =
       field?.limit?.max ?? props.maximumCharacters ?? 10_000;
-    const exceeded = field?.limit
+    // A text the provider sends as several messages is not cropped.
+    const isSplit = analysis?.diagnostics.some(
+      ({ code }) => code === 'text-split'
+    );
+    const exceeded = isSplit
+      ? false
+      : field?.limit
       ? measureContent(visibleText, field.limit).exceeded
       : visibleText.length > maximumCharacters;
     const finalValue = exceeded

@@ -16,7 +16,9 @@ import { Bot, MaxError } from '@maxhub/max-bot-api';
 import { readMediaSourceBuffer } from '@gitroom/helpers/utils/media.source';
 import { timer } from '@gitroom/helpers/utils/timer';
 import {
+  MAX_TEXT_LIMIT,
   maxTextTooLongMessage,
+  splitMaxMessageHtml,
   toMaxMessageHtml,
 } from '@gitroom/helpers/utils/max.constraints';
 import {
@@ -259,18 +261,56 @@ export class MaxProvider extends SocialAbstract implements SocialProvider {
     post: PostDetails,
     replyMid?: string
   ) {
+    const texts = splitMaxMessageHtml(toMaxMessageHtml(post.message));
+    // Checked before anything is sent, so a post never goes out halfway
+    // because of a part that can not fit.
+    const tooLong = texts.find((text) => text.length > MAX_TEXT_LIMIT.max);
+    if (tooLong) {
+      throw new BadBody(
+        'max-error',
+        JSON.stringify({ size: tooLong.length }),
+        Buffer.from('{}'),
+        maxTextTooLongMessage(tooLong.length, MAX_TEXT_LIMIT.max)
+      );
+    }
     const attachments = await this.buildAttachments(post.media);
 
     const { message }: any = await this.sendWhenAttachmentsReady(
       Number(accessToken),
       {
-        text: toMaxMessageHtml(post.message),
+        text: texts[0],
         format: 'html',
         ...(replyMid ? { link: { type: 'reply', mid: replyMid } } : {}),
         ...(attachments.length ? { attachments } : {}),
       }
     );
 
+    for (let sent = 1; sent < texts.length; sent++) {
+      try {
+        await this.sendWhenAttachmentsReady(Number(accessToken), {
+          text: texts[sent],
+          format: 'html',
+        });
+      } catch (error: any) {
+        // The first messages are already in the channel. Any other error would
+        // make the workflow publish the whole post again and duplicate them.
+        const reason =
+          error instanceof MaxError ? error.description : error?.message;
+        throw new BadBody(
+          'max-error',
+          JSON.stringify({ sent, total: texts.length, message: reason }),
+          Buffer.from('{}'),
+          `Пост вышел в MAX не полностью: опубликовано сообщений — ${sent} из ${
+            texts.length
+          }, отправка следующего не удалась${
+            reason ? ` (${reason})` : ''
+          }. Не публикуйте пост целиком ещё раз, иначе начало повторится: проверьте канал и отправьте недостающий текст отдельным постом.`,
+          error instanceof MaxError ? error.status : undefined
+        );
+      }
+    }
+
+    // Comments and analytics refer to the first message.
     return message?.body?.mid ?? message?.mid;
   }
 

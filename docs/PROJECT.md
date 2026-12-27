@@ -37,6 +37,7 @@ Document: project-overview
 - `deploy/autodeploy.sh` + compose-файлы — прод-инфраструктура
 - `docs/devops/`, `docs/server-scripts/` — runbooks и скрипты сервера
 - `docs/superpowers/` — планы/спеки фич (например, MAX-провайдер)
+- `docs/decisions.md` — решения с причинами и отвергнутыми вариантами
 
 ### Quick post API
 

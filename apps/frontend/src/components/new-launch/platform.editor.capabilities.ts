@@ -42,6 +42,8 @@ export interface EditorCounterV2 {
   fieldLabel: string;
   measured: number;
   limit: ContentLimit;
+  /** Over the limit, but the provider sends it as several messages. */
+  split?: boolean;
 }
 
 export interface EditorDestinationCapabilityV2 {
@@ -272,6 +274,12 @@ const resolveDestination = (
             fieldLabel: activeField.label,
             measured: measurement.measured,
             limit: activeField.limit,
+            ...(diagnostics.some(
+              ({ code, field }) =>
+                code === 'text-split' && field === activeField.key
+            )
+              ? { split: true }
+              : {}),
           },
         }
       : {}),
