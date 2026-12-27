@@ -20,6 +20,8 @@ export interface AddEditModalProps {
   integrations: Integrations[];
   allIntegrations?: Integrations[];
   selectedChannels?: string[];
+  // the project picked in the calendar, NO_PROJECT for the channels without one
+  project?: string | null;
   set?: any;
   focusedChannel?: string;
   addEditSets?: (data: any) => void;
