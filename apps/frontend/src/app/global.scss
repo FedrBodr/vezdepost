@@ -849,6 +849,11 @@ html[dir='rtl'] [dir='ltr'] {
   width: 100% !important;
 }
 
+// the bar lets clicks through to what is under it, all but its cancel button
+.uppyChange .uppy-StatusBar-actions {
+  pointer-events: auto;
+}
+
 .btnSub:disabled .arrow-change {
   display: none !important;
 }
