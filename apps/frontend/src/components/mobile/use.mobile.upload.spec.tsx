@@ -57,8 +57,31 @@ describe('useMobileUpload', () => {
     vi.useRealTimers();
     await expect(done).resolves.toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock).toHaveBeenLastCalledWith('/media/m1', {
-      method: 'DELETE',
+    expect(fetchMock).toHaveBeenLastCalledWith('/media/m1/cancel', {
+      method: 'POST',
+    });
+  });
+
+  it('gives nothing back when "ready" arrives after the cancel', async () => {
+    vi.useFakeTimers();
+    let finish: (value: unknown) => void = () => undefined;
+    fetchMock
+      .mockResolvedValueOnce(
+        answer({ id: 'm1', path: '/u/a.mov', status: 'processing' })
+      )
+      .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+      .mockResolvedValue(answer({ id: 'm1' }));
+    const { result } = renderHook(() => useMobileUpload());
+    const controller = new AbortController();
+    const done = result.current(mov(), vi.fn(), controller.signal);
+    await vi.advanceTimersByTimeAsync(2_000);
+    vi.useRealTimers();
+    expect(fetchMock).toHaveBeenLastCalledWith('/media/m1/status');
+    controller.abort();
+    finish(answer({ id: 'm1', path: '/u/a.mp4', status: 'ready' }));
+    await expect(done).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenLastCalledWith('/media/m1/cancel', {
+      method: 'POST',
     });
   });
 

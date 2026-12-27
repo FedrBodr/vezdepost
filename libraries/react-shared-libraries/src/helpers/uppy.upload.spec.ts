@@ -39,7 +39,26 @@ describe('WaitForMediaProcessing', () => {
     uppy.cancelAll();
     // the screen is released: "complete" comes, with nothing in it
     expect(await complete).toMatchObject({ successful: [], failed: [] });
-    expect(fetch).toHaveBeenLastCalledWith('/media/m1', { method: 'DELETE' });
+    expect(fetch).toHaveBeenLastCalledWith('/media/m1/cancel', {
+      method: 'POST',
+    });
+  });
+
+  it('cancels a conversion that ends at the same moment', async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    const fetch = vi.fn((_url: string, init?: RequestInit) =>
+      init
+        ? Promise.resolve({ ok: true })
+        : new Promise((resolve) => (finish = resolve))
+    );
+    const { uppy, complete } = upload(fetch);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    uppy.cancelAll();
+    finish(answer({ id: 'm1', name: 'a.mp4', status: 'ready' }));
+    expect(await complete).toMatchObject({ successful: [], failed: [] });
+    expect(fetch).toHaveBeenLastCalledWith('/media/m1/cancel', {
+      method: 'POST',
+    });
   });
 
   it('never cancels a conversion that ran to its end', async () => {

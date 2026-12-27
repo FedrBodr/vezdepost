@@ -41,6 +41,14 @@ export class MediaController {
     return this._mediaService.deleteMedia(org.id, id);
   }
 
+  @Post('/:id/cancel')
+  cancelUpload(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string
+  ) {
+    return this._mediaService.cancelUpload(org.id, id);
+  }
+
   @Post('/generate-video')
   generateVideo(
     @GetOrgFromRequest() org: Organization,

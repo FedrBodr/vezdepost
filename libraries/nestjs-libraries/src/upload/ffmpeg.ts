@@ -94,22 +94,36 @@ export const acquireEncodeLock = async (owner: string) => {
 export const isEncoding = async (owner: string) =>
   !!(await ioRedis.get(ENCODE_LOCK))?.startsWith(`${owner}:`);
 
-// Extends before it looks: seeing the own token afterwards means the whole TTL
-// is ahead, and extending the lock of somebody else does no harm
-export const renewEncodeLock = async (token: string) => {
-  await ioRedis.pexpire(ENCODE_LOCK, ENCODE_LOCK_TTL_MS);
-  return (await ioRedis.get(ENCODE_LOCK)) === token;
-};
+// Comparing and acting is one step inside Redis: a holder that slept through
+// its lease must not touch the lock of whoever has it now
+const RENEW_OWN =
+  "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) end return 0";
+const DELETE_OWN =
+  "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0";
+
+/** False when the lock is lost: the holder has to stop. */
+export const renewEncodeLock = async (token: string) =>
+  (await ioRedis.eval(
+    RENEW_OWN,
+    1,
+    ENCODE_LOCK,
+    token,
+    ENCODE_LOCK_TTL_MS
+  )) === 1;
 
 export const releaseEncodeLock = async (token: string) => {
-  if (await renewEncodeLock(token)) {
-    await ioRedis.del(ENCODE_LOCK);
-  }
+  await ioRedis.eval(DELETE_OWN, 1, ENCODE_LOCK, token);
 };
 
-// An ffmpeg outlives a crashed Node process. Only the holder of the lock may
-// encode, so whatever still runs when it changes hands is such a leftover
-const removeAbandonedEncodes = async () => {
+/**
+ * An ffmpeg outlives a crashed Node process. Only the holder of the lock may
+ * encode, so whatever still runs when it changes hands is such a leftover. Only
+ * for the holder: called by anybody else, it kills a live encode.
+ */
+export const removeAbandonedEncodes = async (token: string) => {
+  if (!(await renewEncodeLock(token))) {
+    throw new Error('The encode lock is lost');
+  }
   await runProcess('pkill', ['-KILL', '-f', `${encodeRoot()}/`]).catch(
     () => undefined
   );
@@ -145,7 +159,7 @@ export const withEncodeLock = async <T>(
     renew().catch(() => undefined);
   }, ENCODE_LOCK_RENEW_MS);
   try {
-    await removeAbandonedEncodes();
+    await removeAbandonedEncodes(token);
     return await withTempDir(
       (dir) => job(controller.signal, dir),
       encodeRoot()

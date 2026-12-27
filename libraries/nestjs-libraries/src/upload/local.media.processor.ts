@@ -18,6 +18,7 @@ import {
   isEncoding,
   ProcessTimeout,
   releaseEncodeLock,
+  removeAbandonedEncodes,
   renewEncodeLock,
   runProcess,
   SAFE_INPUT,
@@ -58,10 +59,15 @@ type Probe = {
   height: number;
   durationSeconds: number;
   fps: number;
+  // really in the file, whatever its headers say; 0 when not counted
+  frames: number;
   hdr: boolean;
 };
 
-export const probeVideo = async (path: string): Promise<Probe> => {
+export const probeVideo = async (
+  path: string,
+  countFrames = false
+): Promise<Probe> => {
   const { streams, format } = JSON.parse(
     await runProcess(
       'ffprobe',
@@ -71,8 +77,10 @@ export const probeVideo = async (path: string): Promise<Probe> => {
         ...SAFE_INPUT,
         '-select_streams',
         'v:0',
+        // reads the file through without decoding it
+        ...(countFrames ? ['-count_packets'] : []),
         '-show_entries',
-        'stream=width,height,color_transfer,avg_frame_rate:format=duration',
+        'stream=width,height,color_transfer,avg_frame_rate,nb_read_packets:format=duration',
         '-of',
         'json',
         path,
@@ -85,12 +93,13 @@ export const probeVideo = async (path: string): Promise<Probe> => {
   if (!video?.width || !video?.height || !(durationSeconds > 0)) {
     throw new Error('No video stream');
   }
-  const [frames, seconds] = String(video.avg_frame_rate).split('/').map(Number);
+  const [count, seconds] = String(video.avg_frame_rate).split('/').map(Number);
   return {
     width: video.width,
     height: video.height,
     durationSeconds,
-    fps: frames / seconds || MAX_OUTPUT_FPS,
+    fps: count / seconds || MAX_OUTPUT_FPS,
+    frames: Number(video.nb_read_packets) || 0,
     hdr: HDR_TRANSFERS.includes(video.color_transfer),
   };
 };
@@ -102,7 +111,7 @@ export const buildMp4Args = (
   input: string,
   output: string,
   { short_side_max, long_side_max, video }: MediaProcessorJob['rules'],
-  { width, height, fps, hdr }: Omit<Probe, 'durationSeconds'>
+  { width, height, fps, hdr }: Pick<Probe, 'width' | 'height' | 'fps' | 'hdr'>
 ) => {
   const maxFps = Math.min(video?.fps_max || MAX_OUTPUT_FPS, MAX_OUTPUT_FPS);
   const ratio = `min(1,min(${short_side_max}/min(iw,ih),${long_side_max}/max(iw,ih)))`;
@@ -113,7 +122,9 @@ export const buildMp4Args = (
     '-threads',
     width * height > 1920 * 1080 ? '2' : '1',
     '-max_pixels',
-    String(MAX_PIXELS),
+    // the frames may not grow past the size the clip was let in with; decoders
+    // round the size up to whole blocks
+    String(Math.min(MAX_PIXELS, (width + 64) * (height + 64))),
     ...SAFE_INPUT,
     '-i',
     input,
@@ -252,6 +263,28 @@ export class LocalMediaProcessor implements IMediaProcessor {
     if (entry?.result?.status === 'completed') {
       await this.removeOutput(entry.job);
     }
+    if (entry?.attempts && !entry.result) {
+      // not awaited: a dead process keeps its lock for up to half a minute
+      this.stopAbandoned(id).catch((err) =>
+        console.error(`Could not stop converting media ${id}:`, err)
+      );
+    }
+  }
+
+  // A live process stops its ffmpeg by itself, a dead one cannot
+  private async stopAbandoned(id: string) {
+    while (await isEncoding(id)) {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+    }
+    // whoever has the lock by now has cleaned up on taking it
+    const token = await acquireEncodeLock('cleanup');
+    if (token) {
+      try {
+        await removeAbandonedEncodes(token);
+      } finally {
+        await releaseEncodeLock(token);
+      }
+    }
   }
 
   private async read(id: string): Promise<LocalJob | null> {
@@ -319,6 +352,10 @@ export class LocalMediaProcessor implements IMediaProcessor {
         return await releaseEncodeLock(token);
       }
       if (late || entry.attempts >= MAX_ATTEMPTS) {
+        // no run follows that would stop the ffmpeg of the dead process
+        if (entry.attempts) {
+          await removeAbandonedEncodes(token);
+        }
         await this.finish(id, entry, this.expired(entry));
         return await releaseEncodeLock(token);
       }
@@ -347,7 +384,7 @@ export class LocalMediaProcessor implements IMediaProcessor {
             reference: id,
             status: 'completed',
             actions: ['transcode'],
-            output: await this.convert(entry, signal, dir),
+            output: await this.convert(entry, token, signal, dir),
           };
         } catch (err) {
           if (signal.aborted) {
@@ -421,15 +458,17 @@ export class LocalMediaProcessor implements IMediaProcessor {
       throw new ProcessingFailure('TOO_LARGE', 'The video is too large');
     }
 
-    const input = await probeVideo(source).catch((err) => {
+    const input = await probeVideo(source, true).catch((err) => {
       console.error(`Could not read media ${job.reference}:`, err);
       throw new ProcessingFailure('INVALID', 'The video file is damaged');
     });
     if (input.durationSeconds > QUICKTIME_MAX_SECONDS) {
       throw new ProcessingFailure('TOO_LONG', 'The video is too long');
     }
+    // the time table of a MOV can be forged to look short, the frames cannot
     const { width, height, fps, durationSeconds } = input;
-    if (width * height * fps * durationSeconds > QUICKTIME_MAX_PIXELS) {
+    const frames = Math.max(input.frames, fps * durationSeconds);
+    if (width * height * frames > QUICKTIME_MAX_PIXELS) {
       throw new ProcessingFailure('TOO_HEAVY', 'The video is too heavy');
     }
     return input;
@@ -437,6 +476,7 @@ export class LocalMediaProcessor implements IMediaProcessor {
 
   private async convert(
     { job, input }: LocalJob,
+    token: string,
     signal: AbortSignal,
     dir: string
   ) {
@@ -454,6 +494,9 @@ export class LocalMediaProcessor implements IMediaProcessor {
       throw new ProcessingFailure('INVALID', 'The video file is damaged');
     }
     signal.throwIfAborted();
+    if (!(await renewEncodeLock(token))) {
+      throw new Error('The encode lock is lost');
+    }
     try {
       await copyFile(output, target);
     } catch (err) {

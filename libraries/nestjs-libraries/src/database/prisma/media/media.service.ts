@@ -96,7 +96,17 @@ export class MediaService {
     private _temporalService: TemporalService
   ) {}
 
-  // Deleting a media that is still being processed is how an uploader cancels
+  // The uploader changed their mind before the media got anywhere. Unlike a
+  // plain delete it takes the file as well, even if the processing has just ended
+  async cancelUpload(org: string, id: string) {
+    const media = await this.getMediaStatus(org, id);
+    if (media.status === 'ready') {
+      await this.removeSource(media);
+    }
+    await this.deleteMedia(org, id);
+    return { id };
+  }
+
   async deleteMedia(org: string, id: string) {
     const media = await this._mediaRepository.getMediaStatus(org, id);
     if (media?.status === 'processing') {

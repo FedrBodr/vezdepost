@@ -64,7 +64,7 @@ export const useMobileUpload = () => {
         data = await waitForMedia(fetch, data, {
           isActive: () => !signal?.aborted,
         });
-        if (signal?.aborted && data.status !== 'ready') {
+        if (signal?.aborted) {
           return null;
         }
       }

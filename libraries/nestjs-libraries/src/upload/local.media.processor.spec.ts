@@ -355,6 +355,114 @@ describe.skipIf(!hasFfmpeg)('LocalMediaProcessor (real ffmpeg)', () => {
   }, 60_000);
 });
 
+describe.skipIf(!hasFfmpeg)('a MOV with forged headers', () => {
+  // The time table (stts) claims one frame; the frames themselves are all there
+  it('is weighed by the frames it really has', async () => {
+    const part = join(root, 'forged-part.mov');
+    const file = join(uploads, 'forged.mov');
+    ffmpeg(
+      ...['-f', 'lavfi', '-i', 'color=size=7680x4320:rate=10:duration=6'],
+      ...['-c:v', 'libx264', '-preset', 'ultrafast', '-bf', '0', part]
+    );
+    ffmpeg(...['-stream_loop', '44', '-i', part, '-c', 'copy'], file);
+    const bytes = readFileSync(file);
+    const stts = bytes.lastIndexOf('stts');
+    // one entry: 1 frame lasting one tick
+    bytes.writeUInt32BE(1, stts + 8);
+    bytes.writeUInt32BE(1, stts + 12);
+    bytes.writeUInt32BE(1, stts + 16);
+    writeFileSync(file, bytes);
+
+    const forged = await probeVideo(file, true);
+    expect(forged.fps * forged.durationSeconds).toBeLessThan(100);
+    expect(forged.frames).toBeGreaterThan(2_000);
+    expect((await convert('forged.mov'))?.failure?.code).toBe('TOO_HEAVY');
+  }, 60_000);
+
+  it('cannot hide bigger frames behind a small first one', () => {
+    const args = buildMp4Args('/in.mov', '/out.mp4', RULES, {
+      ...{ width: 640, height: 360, fps: 30, hdr: false },
+    });
+    expect(args[args.indexOf('-max_pixels') + 1]).toBe(String(704 * 424));
+  });
+});
+
+describe('cancelling an upload', () => {
+  const setup = async (status: string) => {
+    const { MediaService } = await import(
+      '@gitroom/nestjs-libraries/database/prisma/media/media.service'
+    );
+    const name = `cancel-${status}.mp4`;
+    const file = join(uploads, name);
+    writeFileSync(file, 'x');
+    const row: any = {
+      id: `cancel-${status}`,
+      name,
+      path: `https://app.test/uploads/${name}`,
+      status,
+    };
+    const repository = {
+      getMediaStatus: vi.fn(async (org: string, id: string) =>
+        org === 'owner' && id === row.id && !row.deleted ? { ...row } : null
+      ),
+      finishProcessing: vi.fn(async () => (row.status = 'failed')),
+      deleteMedia: vi.fn(async () => (row.deleted = true)),
+    };
+    const service = new MediaService(
+      repository as any,
+      ...([null, null, null, null] as [any, any, any, any])
+    );
+    const cancel = vi.spyOn((service as any).processor, 'cancel');
+    return { service, repository, row, file, cancel };
+  };
+
+  it('removes a video that became ready at that very moment', async () => {
+    const { service, row, file } = await setup('ready');
+    await service.cancelUpload('owner', row.id);
+    expect(row.deleted).toBe(true);
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it.each(['processing', 'ready'])(
+    'gives another organization neither the status nor the cancel (%s)',
+    async (status) => {
+      const { service, repository, row, file, cancel } = await setup(status);
+      for (const call of [
+        service.getMediaStatus('stranger', row.id),
+        service.cancelUpload('stranger', row.id),
+      ]) {
+        await expect(call).rejects.toMatchObject({ status: 404 });
+      }
+      // a plain delete is refused by the "where" of the repository
+      await service.deleteMedia('stranger', row.id);
+      expect(repository.deleteMedia).toHaveBeenCalledWith('stranger', row.id);
+      expect(repository.finishProcessing).not.toHaveBeenCalled();
+      expect(cancel).not.toHaveBeenCalled();
+      expect(existsSync(file)).toBe(true);
+    }
+  );
+
+  it('looks media up within the organization only', async () => {
+    const { MediaRepository } = await import(
+      '@gitroom/nestjs-libraries/database/prisma/media/media.repository'
+    );
+    const media = {
+      findFirst: vi.fn(),
+      update: vi.fn(),
+    };
+    const repository = new MediaRepository({ model: { media } } as any);
+    repository.getMediaStatus('org', 'm');
+    repository.deleteMedia('org', 'm');
+    repository.finishProcessing('org', 'm', {});
+    for (const [{ where }] of [
+      ...media.findFirst.mock.calls,
+      ...media.update.mock.calls,
+    ]) {
+      expect(where).toMatchObject({ id: 'm', organizationId: 'org' });
+    }
+  });
+});
+
 describe.skipIf(!hasFfmpeg)('uploading a MOV', () => {
   const stream = (file: string) =>
     Readable.toWeb(Readable.from([readFileSync(file)])) as any;

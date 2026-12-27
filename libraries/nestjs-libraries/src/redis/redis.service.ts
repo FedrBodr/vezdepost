@@ -93,6 +93,20 @@ class MockRedis {
     return 1;
   }
 
+  // Knows one shape of a script only: act on the key if it holds the token
+  async eval(
+    script: string,
+    _keys: number,
+    key: string,
+    token: string,
+    ms?: number
+  ) {
+    if (this.read(key) !== token) {
+      return 0;
+    }
+    return script.includes("'del'") ? this.del(key) : this.pexpire(key, +ms!);
+  }
+
   // Add other Redis methods as needed for your tests
 }
 

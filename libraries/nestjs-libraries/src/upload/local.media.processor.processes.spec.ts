@@ -23,8 +23,8 @@ import { join } from 'path';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 
-// Real Node processes with real ffmpeg. They share the in-memory Redis of this
-// one, served over a socket.
+// Real Node processes with real ffmpeg. They share the Redis that REDIS_URL
+// points at, or else the in-memory one of this process, served over a socket.
 const hasFfmpeg = (() => {
   try {
     return execFileSync('ffmpeg', ['-hide_banner', '-encoders'], {
@@ -101,7 +101,9 @@ const startProcess = async () => {
     {
       env: {
         ...process.env,
-        REDIS_URL: `redis://127.0.0.1:${(redis.address() as AddressInfo).port}`,
+        REDIS_URL:
+          process.env.REDIS_URL ||
+          `redis://127.0.0.1:${(redis.address() as AddressInfo).port}`,
       },
       execArgv: [],
       stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
@@ -155,6 +157,7 @@ const startProcess = async () => {
       });
     },
     status: (name: string) => ask('status', name),
+    cancel: (name: string) => ask('cancel', name),
   };
 };
 
@@ -203,10 +206,13 @@ describe.skipIf(!hasFfmpeg)('LocalMediaProcessor in two processes', () => {
   });
 
   afterEach(async () => {
+    // before anything is killed here: a leftover must not go unnoticed
+    const left = encodes();
     children.forEach((child) => child.kill('SIGKILL'));
     spawnSync('pkill', ['-KILL', '-f', `${temp}/postiz-encode/`]);
     await ioRedis.del('mediaEncodeLock');
     await ioRedis.del('mediaJobs');
+    expect(left).toEqual([]);
   });
 
   afterAll(() => {
@@ -252,14 +258,30 @@ describe.skipIf(!hasFfmpeg)('LocalMediaProcessor in two processes', () => {
     });
     expect(encodes()).toHaveLength(1);
 
+    const [second] = encodes();
     await crash(two.child);
+    expect(encodes()).toEqual([second]);
     const three = await startProcess();
     await until(async () => (await three.status('c')).result);
     expect(await three.status('c')).toMatchObject({
       status: 'completed',
       result: { status: 'failed', failure: { code: 'INTERRUPTED' } },
     });
+    // the job is over, and so is the ffmpeg of its last process
+    expect(encodes()).toEqual([]);
   }, 120_000);
+
+  it('stops the ffmpeg of a dead process when the upload is cancelled', async () => {
+    const [one, two] = await Promise.all([startProcess(), startProcess()]);
+    await one.submit('e');
+    await one.status('e');
+    await until(() => encodes().length);
+    await crash(one.child);
+    expect(encodes()).toHaveLength(1);
+    await two.cancel('e');
+    await until(() => !encodes().length, 1_500);
+    expect(existsSync(join(uploads, 'e.mp4'))).toBe(false);
+  }, 60_000);
 
   it('stops the ffmpeg of the other process when the upload is cancelled', async () => {
     const one = await startProcess();
@@ -292,7 +314,7 @@ describe.skipIf(!hasFfmpeg)('LocalMediaProcessor in two processes', () => {
     expect(await service.checkProcessing('d', 'd')).toBe(false);
     expect(existsSync(join(uploads, 'd.mov'))).toBe(true);
 
-    await service.deleteMedia('org', 'd');
+    await service.cancelUpload('org', 'd');
     await until(() => !encodes().length, 5_000);
     await until(() => !readdirSync(join(temp, 'postiz-encode')).length);
     expect(row).toMatchObject({ status: 'failed', deleted: true });
