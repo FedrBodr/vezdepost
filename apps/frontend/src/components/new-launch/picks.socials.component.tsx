@@ -1,6 +1,6 @@
 'use client';
 
-import { FC } from 'react';
+import React, { FC, ReactNode, useState } from 'react';
 import clsx from 'clsx';
 import SafeImage from '@gitroom/react/helpers/safe.image';
 import { useLaunchStore } from '@gitroom/frontend/components/new-launch/store';
@@ -9,6 +9,12 @@ import { useExistingData } from '@gitroom/frontend/components/launches/helpers/u
 import ImageWithFallback from '@gitroom/react/helpers/image.with.fallback';
 import { Check } from '@gitroom/frontend/components/launches/tags.component';
 import { Integrations } from '@gitroom/frontend/components/launches/calendar.context';
+import {
+  NO_PROJECT,
+  useProjectGroups,
+} from '@gitroom/frontend/components/launches/helpers/use.projects';
+import { ProjectGroupView } from '@gitroom/frontend/components/launches/project.group';
+import { useT } from '@gitroom/react/translation/get.transation.service.client';
 
 const PlatformBadge: FC<{ integration: Integrations }> = ({ integration }) => {
   return integration.identifier === 'youtube' ? (
@@ -61,8 +67,12 @@ export const IntegrationListRow: FC<{
 export const PicksSocialsComponent: FC<{
   toolTip?: boolean;
   list?: boolean;
-}> = ({ toolTip, list }) => {
+  // only this project starts open, without it all of them do
+  project?: string | null;
+}> = ({ toolTip, list, project }) => {
+  const t = useT();
   const exising = useExistingData();
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
 
   const {
     locked,
@@ -95,21 +105,71 @@ export const PicksSocialsComponent: FC<{
     addOrRemoveSelectedIntegration(integration, {});
   };
 
+  const isSelected = (integration: Integrations) =>
+    selectedIntegrations.some((p) => p.integration.id === integration.id);
+
+  const groups = useProjectGroups(availableIntegrations);
+  const titled = groups.some((p) => p.id !== NO_PROJECT);
+  // an existing post shows all of its channels
+  const onlyProject =
+    !exising.integration && groups.some((p) => p.id === project);
+
+  const renderGroups = (
+    className: string,
+    renderIntegration: (integration: Integrations) => ReactNode
+  ) =>
+    groups.map((group) => {
+      const selected = group.values.filter(isSelected);
+      const allSelected = selected.length === group.values.length;
+      const isOpen =
+        toggled[group.id] ?? (!onlyProject || group.id === project);
+
+      return (
+        <ProjectGroupView
+          key={group.id}
+          project={group}
+          count={`${selected.length} / ${group.values.length}`}
+          titled={titled}
+          isOpen={isOpen}
+          toggle={() => setToggled({ ...toggled, [group.id]: !isOpen })}
+          className={className}
+          actions={
+            !exising.integration && (
+              <button
+                type="button"
+                className="shrink-0 text-[12px] font-[600] hover:underline"
+                onClick={() =>
+                  // the channels that are already picked keep their settings
+                  group.values
+                    .filter((p) => allSelected || !isSelected(p))
+                    .forEach((p) => addOrRemoveSelectedIntegration(p, {}))
+                }
+              >
+                {allSelected
+                  ? t('project_unselect_all', 'Unselect all')
+                  : t('project_select_all', 'Select all')}
+              </button>
+            )
+          }
+        >
+          {group.values.map(renderIntegration)}
+        </ProjectGroupView>
+      );
+    });
+
   if (list) {
     return (
       <div
         className={clsx(
-          'flex flex-col gap-[4px]',
+          'flex flex-col gap-[12px]',
           locked && 'opacity-50 pointer-events-none'
         )}
       >
-        {availableIntegrations.map((integration) => (
+        {renderGroups('flex flex-col gap-[4px]', (integration) => (
           <IntegrationListRow
             key={integration.id}
             integration={integration}
-            selected={selectedIntegrations.some(
-              (p) => p.integration.id === integration.id
-            )}
+            selected={isSelected(integration)}
             onClick={toggleIntegration(integration)}
           />
         ))}
@@ -121,23 +181,23 @@ export const PicksSocialsComponent: FC<{
     <div className={clsx('flex', locked && 'opacity-50 pointer-events-none')}>
       <div className="flex flex-1">
         <div className="innerComponent flex-1 flex">
-          <div className="flex flex-wrap gap-[12px] flex-1">
-            {availableIntegrations.map((integration) => (
+          <div className="flex flex-col gap-[12px] flex-1 min-w-0">
+            {renderGroups('flex flex-wrap gap-[12px]', (integration) => (
               <div
                 key={integration.id}
                 className="flex gap-[8px] items-center"
                 {...(toolTip && {
                   'data-tooltip-id': 'tooltip',
-                  'data-tooltip-content': integration.name,
+                  'data-tooltip-content': integration.customer?.name
+                    ? `${integration.name} · ${integration.customer.name}`
+                    : integration.name,
                 })}
               >
                 <div
                   onClick={toggleIntegration(integration)}
                   className={clsx(
                     'cursor-pointer border-[2px] relative rounded-full flex justify-center items-center bg-fifth filter transition-all duration-500',
-                    selectedIntegrations.findIndex(
-                      (p) => p.integration.id === integration.id
-                    ) === -1
+                    !isSelected(integration)
                       ? 'grayscale border-transparent'
                       : 'border-[#622FF6]'
                   )}
@@ -147,9 +207,7 @@ export const PicksSocialsComponent: FC<{
                     src={integration.picture || '/no-picture.jpg'}
                     className={clsx(
                       'rounded-full transition-all min-w-[42px] border-[1.5px] min-h-[42px]',
-                      selectedIntegrations.findIndex(
-                        (p) => p.integration.id === integration.id
-                      ) === -1
+                      !isSelected(integration)
                         ? 'border-transparent'
                         : 'border-[#000]'
                     )}

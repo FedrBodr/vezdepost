@@ -22,7 +22,7 @@ export const useProjectName = () => {
 // account has no projects, the channels then look like a plain list.
 export const ProjectGroupView: FC<{
   project: Project;
-  count: number;
+  count: ReactNode;
   titled: boolean;
   isOpen: boolean;
   toggle: () => void;
