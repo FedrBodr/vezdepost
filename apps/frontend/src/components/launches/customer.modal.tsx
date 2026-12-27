@@ -155,7 +155,9 @@ export const CustomerModal: FC<{
             onClick={() => moveToProject(project)}
             className={clsx(
               'shrink-0 min-h-[42px] px-[16px] rounded-[8px] text-[14px] text-start truncate',
-              project.id === current ? 'bg-boxFocused' : 'hover:bg-boxHover'
+              project.id === current
+                ? 'text-textItemFocused bg-boxFocused'
+                : 'hover:bg-boxHover'
             )}
           >
             {projectName(project)}
