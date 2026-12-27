@@ -112,3 +112,36 @@ describe('PublicIntegrationsController.createPost validation', () => {
     expect(postsService.createPost).toHaveBeenCalledOnce();
   });
 });
+
+describe('PublicIntegrationsController.listIntegration groups', () => {
+  const list = (group?: string) =>
+    new PublicIntegrationsController(
+      {
+        getIntegrationsList: vi.fn().mockResolvedValue([
+          {
+            id: 'grouped',
+            token: 'secret-token',
+            customer: { id: 'cust-1', name: 'Acme', orgId: 'org-1' },
+          },
+          { id: 'free', token: 'secret-token', customer: null },
+        ]),
+      } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any
+    ).listIntegration(org, group);
+
+  it('filters by a group, by "none", and lists everything without a filter', async () => {
+    expect((await list('cust-1')).map((p) => p.id)).toEqual(['grouped']);
+    expect((await list('none')).map((p) => p.id)).toEqual(['free']);
+    expect((await list()).map((p) => p.id)).toEqual(['grouped', 'free']);
+  });
+
+  it('returns only the id and name of the group and no tokens', async () => {
+    const channels = await list();
+    expect(channels[0].customer).toEqual({ id: 'cust-1', name: 'Acme' });
+    expect(JSON.stringify(channels)).not.toContain('secret');
+  });
+});

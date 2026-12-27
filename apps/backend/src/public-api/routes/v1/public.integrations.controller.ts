@@ -292,7 +292,11 @@ export class PublicIntegrationsController {
   ) {
     Sentry.metrics.count('public_api-request', 1);
     return (await this._integrationService.getIntegrationsList(org.id))
-      .filter((integration) => !group || integration.customer?.id === group)
+      // "none" asks for the channels without a group
+      .filter(
+        (integration) =>
+          !group || (integration.customer?.id || 'none') === group
+      )
       .map((integration) => ({
         id: integration.id,
         name: integration.customName || integration.name,
