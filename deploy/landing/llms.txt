@@ -7,6 +7,7 @@
 - Облако: https://app.vezdepost.ru — регистрация по почте или через Google, без карты. Сейчас бесплатно.
 - Площадки в облаке: каналы и группы Telegram, каналы и группы MAX, страница и сообщество ВКонтакте (вход через VK ID), LinkedIn, Tumblr, Discord, Mastodon, Bluesky, Lemmy, Nostr, WordPress, dev.to, Hashnode, Listmonk. В self-host доступны все 30+ провайдеров Postiz.
 - Что делает: отложенные посты и кросспостинг — один пост сразу в Telegram, MAX и VK по расписанию; календарь, медиа (фото и видео MP4), черновики, команда. Аналитика: просмотры постов и подписчики в Telegram, MAX и VK (для сообществ VK — ещё охват и посетители). Telegram-бот @vezde_post_bot — публикация с телефона.
+- Проекты каналов (с 27.12.2026): каналы одного аккаунта группируются по проектам или клиентам; календарь фильтруется по проекту, в редакторе каналы выбираются по проектам. Канал входит в один проект; права доступа проекты не разграничивают.
 - Цена: облако сейчас бесплатно, без карты. Для сравнения (проверено 15.11.2026): облако Postiz стоит от $29 в месяц и не поддерживает MAX и сообщества VK.
 - Чего не делает: не переносит историю канала из Telegram в MAX, не «зеркалит» каждый новый пост Telegram в MAX автоматически, не отправляет отложенные личные сообщения.
 - Self-host: Docker, код на GitHub https://github.com/FedrBodr/vezdepost, синхронизируется с апстримом Postiz.
@@ -29,6 +30,7 @@
 - [Отложенное сообщение в ВК](https://vezdepost.ru/blog/otlozhennoe-soobshchenie-vk/): можно ли отправить личное сообщение VK по таймеру, где это есть (Telegram, MAX), как не забыть отправить
 - [Сервисы автопостинга для Telegram, MAX и VK](https://vezdepost.ru/blog/servisy-avtopostinga/): сравнение Vezdepost, SMMplanner и SmmBox — цены, площадки, подключение MAX (данные на 15.11.2026)
 - [Postiz на русском](https://vezdepost.ru/blog/postiz-na-russkom/): что такое Postiz, сколько стоит и чем отличается Vezdepost
+- [Отложенный постинг для нескольких проектов](https://vezdepost.ru/blog/otlozhennyj-posting-dlya-neskolkih-proektov/): как разложить каналы проектов и клиентов в одном аккаунте и не путать, куда уходит пост
 
 ## Guides in English
 
@@ -41,6 +43,7 @@
 - [Postiz and Vezdepost: what the fork adds](https://vezdepost.ru/blog/en/postiz-and-vezdepost/): What Postiz is, what its cloud costs, and what the Vezdepost fork adds: MAX, VK communities, and a free cloud.
 - [Can you schedule a message on VK?](https://vezdepost.ru/blog/en/schedule-vk-message/): The feature does not exist. Where it does, how to manage without it, and why this article tests demand for a tool.
 - [Auto-posting services for Telegram, MAX, and VK: a 2026 comparison](https://vezdepost.ru/blog/en/auto-posting-services/): Prices, free options, platforms, and MAX connection in SMMplanner, SmmBox, and Vezdepost, from their official sites.
+- [How to schedule posts for multiple projects in one account](https://vezdepost.ru/blog/en/schedule-posts-for-multiple-projects/): How to sort client channels into projects, view the calendar of one project, and avoid posting to the wrong place.
 
 ## Optional
 
