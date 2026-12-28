@@ -45,6 +45,7 @@ vi.mock('./skool/skool.provider', emptyProvider);
 vi.mock('./whop/whop.provider', emptyProvider);
 vi.mock('./mewe/mewe.provider', emptyProvider);
 vi.mock('./tumblr/tumblr.provider', emptyProvider);
+vi.mock('./wechat/wechat.provider', emptyProvider);
 
 vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
   useT: () => (_key: string, fallback: string) => fallback,

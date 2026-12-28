@@ -69,6 +69,7 @@ describe('Batch 0 platform capability resolution', () => {
       'listmonk',
       'gmb',
       'dribbble',
+      'wechat',
     ]);
   });
 
@@ -1174,6 +1175,22 @@ describe('Batch 0 platform capability resolution', () => {
         capability,
       }).body.value
     ).toBe('<p>Hello <strong>world</strong></p>');
+  });
+
+  it('resolves wechat as an HTML article that keeps formatting and pictures in the text', () => {
+    const capability = resolvePlatformCapabilityV2(ctx('wechat'));
+    expect(capability).toMatchObject({
+      verification: 'verified',
+      variant: 'article',
+      media: { type: 'optional', images: { min: 1 } },
+    });
+    expect(capability.fields[0].limit?.max).toBe(19_999);
+    const canonicalHtml =
+      '<h2>A</h2><p><em>B</em></p><img src="https://cdn.test/a.png">';
+    expect(
+      normalizePlatformFields({ canonicalHtml, settings: {}, capability }).body
+        .value
+    ).toBe(canonicalHtml);
   });
 
   it('resolves listmonk as a verified HTML campaign profile requiring subject and list', () => {

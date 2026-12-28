@@ -18,6 +18,10 @@ Postiz has three established patterns. Choosing the right one determines 80% of 
 | **OAuth + page picker** | `isBetweenSteps = true` | Facebook, LinkedIn Page, Instagram, GMB, YouTube, Tumblr, VK Group | After OAuth the user picks one of N pages/groups/channels; one channel = one picked entity |
 | **Bot connect (web3)** | `isWeb3 = true` | Telegram, MAX | No OAuth; bot added as channel admin, handshake via `/connect <word>` + backend polling endpoint |
 
+**Rolling out dark:** `explicitEnableOnly = true` hides the provider from the catalogue and refuses
+connections until `ENABLED_SOCIAL_INTEGRATIONS` names it (WeChat). Without the flag a disabled
+provider is still listed, as unavailable.
+
 A fourth axis: `customFields()` (self-hosted instances like Mastodon/WordPress — user enters URL/keys) and `isChromeExtension` (cookie-based). Rarely needed.
 
 **Extending an existing provider to a second entity type** (personal → pages/groups): subclass it

@@ -367,6 +367,14 @@ const htmlArticleBody = (max: number): TextFieldCapability => ({
   },
 });
 
+// draft/add takes less than 20,000 characters of HTML:
+// developers.weixin.qq.com/doc/service/api/draftbox/draftmanage/api_draft_add.html
+const wechatBody = (): TextFieldCapability => ({
+  ...body(19_999, 'html', telegramFormatting),
+  limit: { max: 19_999, unit: 'utf16-code-units', source: 'platform' },
+  inlineImages: true,
+});
+
 const gmbBody = (): TextFieldCapability => ({
   ...body(1_500, 'plain', plainFormatting),
   limit: { max: 1_500, unit: 'utf16-code-units', source: 'platform' },
@@ -1085,6 +1093,26 @@ const profiles: Record<string, PlatformCapabilityProfileV2> = {
       },
     },
   },
+  wechat: {
+    identifier: 'wechat',
+    displayName: 'WeChat',
+    verification: 'verified',
+    evidenceDate: '2026-12-28',
+    defaultVariant: 'article',
+    variants: {
+      article: {
+        key: 'article',
+        fields: [wechatBody()],
+        structuredFields: [
+          { key: 'title', label: 'Title', required: true },
+          { key: 'author', label: 'Author', required: false },
+          { key: 'digest', label: 'Digest', required: false },
+        ],
+        media: { type: 'optional', images: { min: 1 } },
+        delivery: { longMediaText: 'not-applicable', stripRawUrls: false },
+      },
+    },
+  },
   bluesky: {
     identifier: 'bluesky',
     displayName: 'Bluesky',
@@ -1213,6 +1241,7 @@ export const PROFILE_IDENTIFIERS = deepFreeze([
   'listmonk',
   'gmb',
   'dribbble',
+  'wechat',
 ] as const);
 
 export const PLATFORM_CAPABILITY_PROFILES = deepFreeze(profiles);

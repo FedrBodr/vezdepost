@@ -242,6 +242,7 @@ export interface SocialProvider
     integration: Integration
   ): Promise<PendingCheckResponse>;
   isWeb3?: boolean;
+  explicitEnableOnly?: boolean; // Hidden and unavailable until ENABLED_SOCIAL_INTEGRATIONS names it
   isChromeExtension?: boolean;
   extensionCookies?: { name: string; domain: string }[];
   editor: 'none' | 'normal' | 'markdown' | 'html';
