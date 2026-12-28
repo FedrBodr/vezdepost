@@ -1,0 +1,87 @@
+<!--
+{
+  "title": "Cross-posting to MAX: publish to Telegram, MAX, and VK at once",
+  "h1": "Cross-posting to MAX: how to publish to Telegram, MAX, and VK at once",
+  "description": "Two ways to cross-post to MAX: a mirror bot and a scheduler. Which one to choose, how to publish one post to Telegram, MAX, and VK, and what happens to formatting.",
+  "translationOf": "krossposting-v-max",
+  "order": 2,
+  "published": "2026-12-28",
+  "updated": "2026-12-28",
+  "lead": "Many authors and companies that reach a Russian-speaking audience run the same channel in two or three places: Telegram, MAX, and VK. Publishing every post three times is slow and invites mistakes. Here is how cross-posting works, which method suits you, and how to set it up.",
+  "card": "Mirror bot or scheduler: how they differ, which to choose, and how to set one up in 10 minutes.",
+  "related": ["auto-posting-services", "schedule-post-in-max", "move-telegram-channel-to-max"]
+}
+-->
+<h2 id="what-is-it">What cross-posting is</h2>
+<p><strong>Cross-posting</strong> means publishing the same material on several platforms. With MAX, people usually need one of two things: to copy posts from a Telegram channel to MAX, or to publish every post to Telegram, MAX, and VK from the start.</p>
+<p>These are two different tools, and they are often confused.</p>
+
+<h2 id="two-ways">Two ways: a mirror bot and a scheduler</h2>
+<div class="table-wrap">
+<table>
+  <thead>
+    <tr><th></th><th>Mirror bot</th><th>Scheduler</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>How it works</td><td>You publish in Telegram, and the bot copies the post to MAX</td><td>You write the post in the service, and it publishes to every selected channel</td></tr>
+    <tr><td>Where you write</td><td>In Telegram, as usual</td><td>In one window of the service</td></tr>
+    <tr><td>Schedule</td><td>Depends on Telegram: the copy follows the original</td><td>One calendar for all platforms</td></tr>
+    <tr><td>Different text per platform</td><td>No, the copy matches the original</td><td>Yes, you can edit the text for each channel</td></tr>
+    <tr><td>Best when</td><td>Telegram is your main channel and MAX is there just in case</td><td>Every platform matters and you want to manage them from one place</td></tr>
+  </tbody>
+</table>
+</div>
+<p>A mirror is handy if you do not want to change your habits. A scheduler is better if you have several channels and want to see the whole schedule on one screen.</p>
+
+<h2 id="setup">How to publish to Telegram, MAX, and VK at the same time</h2>
+<p>We will use <a href="https://app.vezdepost.ru">Vezdepost</a> as the example, an open-source scheduler with MAX support. It is free for now.</p>
+<h3>1. Connect your channels</h3>
+<ul>
+  <li><strong>Telegram.</strong> “Add Channel” → Telegram → channel or group. Vezdepost explains how to add the bot as an administrator with posting rights and asks you to publish a check command once.</li>
+  <li><strong>MAX.</strong> “Add Channel” → MAX. It works the same way: the Vezdepost bot becomes a channel administrator that can read and send messages, and you publish a check command.</li>
+  <li><strong>VK.</strong> Connect a community by signing in with VK ID, then choose which community to publish as.</li>
+</ul>
+<p>Account passwords are not needed. You can revoke access at any time: remove the bot from the channel or disconnect the app in your VK settings.</p>
+<h3>2. Create a post and select channels</h3>
+<p>Write the text, attach a photo or video, and select all the channels you need. If one platform needs different text, say longer for VK and shorter for MAX, edit it for that channel only.</p>
+<h3>3. Choose the time</h3>
+<p>Set the date and time. The post goes into the shared calendar and is published in all channels automatically. The calendar shows every platform at once, so gaps and duplicates are easy to spot.</p>
+
+<h2 id="formatting">Formatting and media</h2>
+<p>Platforms treat text formatting differently:</p>
+<ul>
+  <li><strong>Telegram and MAX</strong> support bold, italics, links, photos, and videos.</li>
+  <li><strong>VK</strong> publishes community posts as plain text, without bold or italics. Links work.</li>
+</ul>
+<p>An MP4 video goes to Telegram, MAX, and VK communities from the same post.</p>
+<p>Vezdepost converts formatting to what each platform supports, so one post looks right everywhere. If an emphasis matters and VK would drop it, reword that part in the VK version.</p>
+
+<h2 id="analytics">How to compare platforms after publishing</h2>
+<p>Cross-posting only helps if you know where people read you. The analytics section of Vezdepost collects this for each channel:</p>
+<ul>
+  <li><strong>Telegram:</strong> views and reactions for posts in public channels, and the number of subscribers;</li>
+  <li><strong>MAX:</strong> post views and the number of subscribers;</li>
+  <li><strong>VK:</strong> views, likes, reposts, and comments for posts, followers, plus reach and visitors for communities.</li>
+</ul>
+<p>You can see where the same post gets more views and where your effort pays off.</p>
+
+<h2 id="other-platforms">Other platforms you can connect</h2>
+<p>Besides Telegram, MAX, and VK, the Vezdepost cloud supports LinkedIn, Tumblr, Discord, Mastodon, Bluesky, Lemmy, Nostr, blogs on WordPress, dev.to, and Hashnode, and Listmonk newsletters. If you host Vezdepost on your own server, you get all 30+ platforms of Postiz, the project it is based on.</p>
+
+<h2 id="limits">What Vezdepost does not do yet</h2>
+<p>Here are the limits, so you can choose the right tool:</p>
+<ul>
+  <li>Vezdepost <strong>does not automatically copy</strong> posts published directly in Telegram. It is a scheduler: it publishes what you create in it.</li>
+  <li>Vezdepost <strong>does not move the archive</strong> of old posts from Telegram to MAX. We explain how to move without losing subscribers in <a href="/blog/en/move-telegram-channel-to-max/">“How to move a Telegram channel to MAX”</a>.</li>
+  <li>Odnoklassniki and Dzen are not supported yet. Dzen has its own sync with a public Telegram channel, which you can turn on in the Dzen settings.</li>
+</ul>
+
+<h2 id="faq">Frequently asked questions</h2>
+<dl class="faq">
+  <dt>Can I cross-post from Telegram to MAX for free?</dt>
+  <dd>Yes. You can forward posts by hand or use the free plans of bots. Vezdepost is completely free for now, and you can host your own copy without limits.</dd>
+  <dt>Can I cross-post from VK to MAX?</dt>
+  <dd>Through a scheduler, yes: create a post in Vezdepost and select both the VK community and the MAX channel. Vezdepost cannot automatically copy posts published directly in VK.</dd>
+  <dt>Will identical posts on different platforms count as spam?</dt>
+  <dd>Publishing the same material in your own channels on different platforms is normal practice. Audiences differ, though, so it is worth adapting at least the first line and the call to action.</dd>
+</dl>

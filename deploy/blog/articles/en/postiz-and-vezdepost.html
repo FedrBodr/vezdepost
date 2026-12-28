@@ -1,0 +1,100 @@
+<!--
+{
+  "title": "Postiz and Vezdepost: what the Russian-focused fork adds",
+  "h1": "Postiz and Vezdepost: what the fork adds",
+  "description": "Postiz is an open-source social media scheduler. What its cloud costs, how good its Russian interface is, and what the Vezdepost fork adds: MAX, VK communities, a free cloud.",
+  "translationOf": "postiz-na-russkom",
+  "order": 7,
+  "published": "2026-12-28",
+  "updated": "2026-12-28",
+  "lead": "Postiz is one of the best-known open-source post schedulers: a calendar, publishing to dozens of social networks, teamwork, and analytics. Here is what it can do, what it costs, whether it has a Russian interface, and why we made Vezdepost, a Postiz fork for Telegram, MAX, and VK.",
+  "card": "What Postiz is, what its cloud costs, and what the Vezdepost fork adds: MAX, VK communities, and a free cloud.",
+  "related": ["auto-posting-services", "cross-posting-to-max", "schedule-post-in-max"]
+}
+-->
+<div class="answer">
+  <p><strong>In short:</strong> Postiz is an open-source social media scheduler with its code on GitHub. You can switch its interface to Russian, but the Postiz cloud is paid (from $29 a month) and does not support MAX. <a href="https://app.vezdepost.ru">Vezdepost</a> is an open-source Postiz fork: the same scheduler plus MAX, VK communities, an improved Russian translation, and a free cloud.</p>
+</div>
+
+<h2 id="what-is-it">What Postiz is</h2>
+<p><strong>Postiz</strong> schedules posts for social networks and messengers. It is developed by Gitroom, and the source code is open on GitHub (<code>gitroomhq/postiz-app</code>) under the AGPL-3.0 license.</p>
+<p>What Postiz can do:</p>
+<ul>
+  <li>plan posts in a calendar and publish them on schedule;</li>
+  <li>send one post to several social networks at once;</li>
+  <li>store media and drafts;</li>
+  <li>support teamwork and collect channel analytics;</li>
+  <li>connect AI agents that prepare and publish posts.</li>
+</ul>
+<p>You can use Postiz in two ways: in the cloud at postiz.com or on your own server.</p>
+
+<h2 id="price">What Postiz costs</h2>
+<p>The Postiz cloud is paid. The pricing page (checked on November 15, 2026) listed these prices:</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Plan</th><th>Per month</th><th>Per month, billed yearly</th></tr></thead>
+  <tbody>
+    <tr><td>Standard</td><td>$29</td><td>$23</td></tr>
+    <tr><td>Team</td><td>$39</td><td>$31</td></tr>
+    <tr><td>Pro</td><td>$49</td><td>$39</td></tr>
+    <tr><td>Ultimate</td><td>$99</td><td>$79</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Every plan has a 7-day trial. The cloud has no free plan. Check current prices at <a href="https://postiz.com/pricing">postiz.com/pricing</a>.</p>
+<p>You can host Postiz on your own server for free, since the code is open. The server, updates, backups, and the connection of every social network are then up to you. Many platforms require you to create a developer app and get it approved.</p>
+
+<h2 id="russian">Does Postiz have a Russian interface?</h2>
+<p>Yes, you can choose Russian in the Postiz interface. The community translates it, so some screens and hints may stay in English or read like machine translation. Postiz help and documentation are in English.</p>
+<p>In Vezdepost we improve the Russian translation: we translate new screens, emails, and hints, and name platforms the way users in Russia do.</p>
+
+<h2 id="platforms">Which platforms Postiz supports</h2>
+<p>Postiz works with more than thirty platforms, including Telegram, Discord, Facebook, Instagram, Threads, LinkedIn, Bluesky, X, TikTok, YouTube, Pinterest, Reddit, Mastodon, WordPress, dev.to, and Hashnode. VK is supported for a personal page.</p>
+<p>What Postiz lacks that matters for an audience in Russia:</p>
+<ul>
+  <li><strong>the MAX messenger</strong>, neither channels nor groups;</li>
+  <li><strong>VK communities</strong> as a separate channel, that is, publishing as a community rather than a personal page.</li>
+</ul>
+
+<h2 id="vezdepost">How Vezdepost differs from Postiz</h2>
+<p><a href="https://app.vezdepost.ru">Vezdepost</a> is an open-source Postiz fork. It is the same scheduler with the same calendar, editor, and teamwork, with additions for Telegram, MAX, and VK:</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th></th><th>Postiz (cloud)</th><th>Vezdepost (cloud)</th></tr></thead>
+  <tbody>
+    <tr><td>Price</td><td>from $29 a month, 7-day trial</td><td>free for now, no card</td></tr>
+    <tr><td>MAX</td><td>no</td><td>channels and groups, photos and MP4 videos</td></tr>
+    <tr><td>VK</td><td>personal page</td><td>personal page and communities</td></tr>
+    <tr><td>Telegram</td><td>channels and groups</td><td>channels and groups, plus the @vezde_post_bot bot for posting from a phone</td></tr>
+    <tr><td>Telegram, MAX, and VK analytics</td><td>none for Telegram and VK; MAX is not supported</td><td>post views and subscribers on all three</td></tr>
+    <tr><td>Russian interface</td><td>community translation</td><td>improved for these platforms</td></tr>
+    <tr><td>Code</td><td>open, AGPL-3.0</td><td>open, AGPL-3.0</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Vezdepost pulls changes from Postiz once a week, so new features of the original reach the fork too. The Vezdepost cloud runs on servers in Russia, and support is based there as well. We do not rename Postiz’s internal modules and variables: if you have deployed Postiz before, Vezdepost deploys the same way.</p>
+<p>The Vezdepost cloud currently offers Telegram, MAX, VK, LinkedIn, Tumblr, Discord, Mastodon, Bluesky, Lemmy, Nostr, WordPress, dev.to, Hashnode, and Listmonk. On your own server, all Postiz platforms are available.</p>
+
+<h2 id="get-started">How to get started</h2>
+<h3>In the cloud</h3>
+<ol>
+  <li>Sign up at <a href="https://app.vezdepost.ru">app.vezdepost.ru</a> with an email address or Google.</li>
+  <li>Click “Add Channel” and start with Telegram or MAX. It takes a couple of minutes.</li>
+  <li>Create a post, select channels, and choose a time.</li>
+</ol>
+<h3>On your own server</h3>
+<p>The Vezdepost code is open on <a href="https://github.com/FedrBodr/vezdepost">GitHub</a>. It deploys with Docker, just like Postiz. If you need help deploying it on your infrastructure, message the author on Telegram: <a href="https://t.me/FedrBodr">@FedrBodr</a>.</p>
+
+<h2 id="faq">Frequently asked questions</h2>
+<dl class="faq">
+  <dt>Is Postiz free?</dt>
+  <dd>The Postiz code is free and open, and you can host it yourself. The cloud version at postiz.com is paid, from $29 a month, with a 7-day trial.</dd>
+  <dt>Is Postiz available in Russian?</dt>
+  <dd>Yes, the interface settings include Russian. Vezdepost improves and extends the translation.</dd>
+  <dt>Does Postiz support MAX?</dt>
+  <dd>No. The Vezdepost fork adds MAX support: you can publish on schedule to MAX channels and groups together with Telegram and VK.</dd>
+  <dt>Can I switch from Postiz to Vezdepost?</dt>
+  <dd>Yes. They are built the same way, so the workflow is familiar. In the Vezdepost cloud you connect channels again: sign up and add them in a few clicks.</dd>
+  <dt>Do the licenses of Vezdepost and Postiz differ?</dt>
+  <dd>No. Both projects are distributed under AGPL-3.0, and the Postiz copyright notices are kept.</dd>
+</dl>
