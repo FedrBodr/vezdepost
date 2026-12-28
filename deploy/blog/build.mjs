@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Сборщик блога vezdepost.ru. Без зависимостей: читает статьи из
-// deploy/blog/articles/*.html (JSON-метаданные в первом комментарии + тело
+// deploy/blog/articles/*.html (русские) и articles/en/*.html (переводы; поле
+// translationOf — slug русской статьи) (JSON-метаданные в первом комментарии + тело
 // статьи), пишет готовые страницы в deploy/landing/blog/ и обновляет
 // deploy/landing/sitemap.xml. Исходники лежат вне deploy/landing, поэтому
 // Caddy их не раздаёт.
@@ -13,17 +14,80 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SITE = 'https://vezdepost.ru';
-const AUTHOR = 'Дмитрий Федоренко';
 const AUTHOR_URL = 'https://t.me/FedrBodr';
 const OG_IMAGE = `${SITE}/assets/vezdepost-og.png`;
 // Public seller requisites. The address is the region and town only, never a street.
-const LEGAL_ADDRESS = 'Кировская область, г. Яранск';
-const LEGAL_REQUISITES = `ИП Рокина Татьяна Сергеевна · ИНН 433903178209 · ОГРНИП 326430000074285<br>${LEGAL_ADDRESS} · <a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/Tatasi3D">Telegram @Tatasi3D</a>`;
+const LEGAL_CONTACTS = '<a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/Tatasi3D">Telegram @Tatasi3D</a>';
+
+const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+// Всё, что различается между русским и английским блогом. Меню — копия меню
+// лендинга на том же языке (сверяет build.spec.ts).
+const LOCALES = {
+  ru: {
+    base: '/blog/',
+    ogLocale: 'ru_RU',
+    author: 'Дмитрий Федоренко',
+    menu: { preview: 'Скриншоты', steps: 'Как начать', platforms: 'Платформы', pricing: 'Цены', faq: 'FAQ', services: 'Услуги', blog: 'Блог' },
+    homeLabel: 'Vezdepost — на главную',
+    menuLabel: 'Разделы сайта',
+    languageLabel: 'Язык',
+    openApp: 'Открыть приложение',
+    footerAbout: 'Vezdepost — открытый планировщик постов для Telegram, MAX, VK и 30+ платформ. Форк <a href="https://github.com/gitroomhq/postiz-app">Postiz</a> (AGPL-3.0), исходный код — <a href="https://github.com/FedrBodr/vezdepost">github.com/FedrBodr/vezdepost</a>.',
+    footerLinks: { home: 'Главная', privacy: 'Политика конфиденциальности', contact: 'Написать автору' },
+    legal: `ИП Рокина Татьяна Сергеевна · ИНН 433903178209 · ОГРНИП 326430000074285<br>Кировская область, г. Яранск · ${LEGAL_CONTACTS}`,
+    ctaLabel: 'Попробовать Vezdepost',
+    ctaTitle: 'Один пост — сразу в Telegram, MAX и VK',
+    ctaText: 'Vezdepost публикует по расписанию во все подключённые каналы из одного окна. Сейчас бесплатно, код открыт.',
+    ctaButton: 'Запланировать первый пост',
+    updated: 'обновлено',
+    minutes: 'мин',
+    read: 'чтения',
+    toc: 'Содержание',
+    related: 'Читайте также',
+    breadcrumbs: 'Навигационная цепочка',
+    blogTitle: 'Блог Vezdepost — отложенный постинг в Telegram, MAX и VK',
+    blogDescription: 'Практические гайды: как планировать посты в Telegram, MAX и VK, вести каналы на нескольких площадках и не делать одну работу трижды.',
+    blogName: 'Блог Vezdepost',
+    blogHeading: 'Блог <span class="grad-text">Vezdepost</span>',
+    blogLead: 'Гайды по отложенному постингу и кросспостингу в Telegram, MAX и VK — коротко, по шагам и без воды.',
+    formatDate: (y, m, d) => `${d} ${MONTHS[m - 1]} ${y}`,
+  },
+  en: {
+    base: '/blog/en/',
+    ogLocale: 'en_US',
+    author: 'Dmitry Fedorenko',
+    menu: { preview: 'Screenshots', steps: 'How to get started', platforms: 'Platforms', pricing: 'Pricing', faq: 'FAQ', services: 'Services', blog: 'Blog' },
+    homeLabel: 'Vezdepost home page',
+    menuLabel: 'Site sections',
+    languageLabel: 'Language',
+    openApp: 'Open the app',
+    footerAbout: 'Vezdepost is an open-source post scheduler for Telegram, MAX, VK, and 30+ platforms. A fork of <a href="https://github.com/gitroomhq/postiz-app">Postiz</a> (AGPL-3.0); source code: <a href="https://github.com/FedrBodr/vezdepost">github.com/FedrBodr/vezdepost</a>.',
+    footerLinks: { home: 'Home', privacy: 'Privacy Policy', contact: 'Message the author' },
+    legal: `Sole proprietor T. S. Rokina · INN 433903178209 · OGRNIP 326430000074285<br>Yaransk, Kirov Region · ${LEGAL_CONTACTS}`,
+    ctaLabel: 'Try Vezdepost',
+    ctaTitle: 'One post, straight to Telegram, MAX, and VK',
+    ctaText: 'Vezdepost publishes on schedule to all your connected channels from one place. Free for now, open source.',
+    ctaButton: 'Schedule your first post',
+    updated: 'updated',
+    minutes: 'min',
+    read: 'read',
+    toc: 'Contents',
+    related: 'Read next',
+    breadcrumbs: 'Breadcrumbs',
+    blogTitle: 'Vezdepost blog: scheduling posts in Telegram, MAX, and VK',
+    blogDescription: 'Practical guides to scheduling posts in Telegram, MAX, and VK, running channels on several platforms, and not doing the same work three times.',
+    blogName: 'Vezdepost blog',
+    blogHeading: '<span class="grad-text">Vezdepost</span> blog',
+    blogLead: 'Short step-by-step guides to scheduling and cross-posting in Telegram, MAX, and VK.',
+    formatDate: (y, m, d) => `${MONTHS_EN[m - 1]} ${d}, ${y}`,
+  },
+};
 
 const here = dirname(fileURLToPath(import.meta.url));
 const articlesDir = join(here, 'articles');
 const landingDir = join(here, '..', 'landing');
-const blogDir = join(landingDir, 'blog');
 const sitemapPath = join(landingDir, 'sitemap.xml');
 
 const REQUIRED = ['title', 'h1', 'description', 'published', 'updated', 'lead', 'card'];
@@ -39,11 +103,7 @@ const escapeHtml = (value) =>
 
 const stripTags = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
-const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
-const formatDate = (iso) => {
-  const [y, m, d] = iso.split('-').map(Number);
-  return `${d} ${MONTHS[m - 1]} ${y}`;
-};
+const formatDate = (iso, t) => t.formatDate(...iso.split('-').map(Number));
 
 // JSON внутри <script> не должен содержать «</» — экранируем «<».
 const jsonLd = (data) => JSON.stringify(data, null, 2).replace(/</g, '\\u003c');
@@ -76,13 +136,15 @@ export const parseArticle = (slug, source) => {
   return { slug, ...meta, related: meta.related || [], body, toc, minutes: Math.max(1, Math.round(words / 180)) };
 };
 
-export const loadArticles = () => {
-  const articles = readdirSync(articlesDir)
+export const loadArticles = (lang = 'ru') => {
+  const { base } = LOCALES[lang];
+  const dir = lang === 'ru' ? articlesDir : join(articlesDir, lang);
+  const articles = readdirSync(dir)
     .filter((name) => name.endsWith('.html'))
     .map((name) => {
       const slug = name.replace(/\.html$/, '');
       if (!SLUG_RE.test(slug)) throw new Error(`${name}: slug только из латиницы, цифр и дефисов`);
-      return parseArticle(slug, readFileSync(join(articlesDir, name), 'utf8'));
+      return { ...parseArticle(slug, readFileSync(join(dir, name), 'utf8')), lang, path: `${base}${slug}/` };
     })
     // новые сверху; при одной дате — по необязательному полю order, затем по slug
     .sort((a, b) =>
@@ -93,8 +155,9 @@ export const loadArticles = () => {
     for (const rel of article.related) {
       if (!slugs.has(rel)) throw new Error(`${article.slug}: related ссылается на несуществующую статью «${rel}»`);
     }
-    for (const m of article.body.matchAll(/href="\/blog\/([^"#/]+)\/?(?:#[^"]*)?"/g)) {
-      if (!slugs.has(m[1])) throw new Error(`${article.slug}: ссылка на несуществующую статью /blog/${m[1]}/`);
+    for (const m of article.body.matchAll(/href="(\/blog\/[^"#]*)/g)) {
+      const linked = m[1].startsWith(base) ? m[1].slice(base.length).replace(/\/$/, '') : '';
+      if (!slugs.has(linked)) throw new Error(`${article.slug}: ссылка на несуществующую статью ${m[1]}`);
     }
   }
   return articles;
@@ -118,8 +181,13 @@ const GTM_BODY = `<!-- Google Tag Manager (noscript) -->
 height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <!-- End Google Tag Manager (noscript) -->`;
 
-const head = ({ title, description, url, ogType, ld, extra = '' }) => `<!doctype html>
-<html lang="ru">
+// paths — адрес этой же страницы на каждом языке: для hreflang и переключателя.
+const head = ({ lang, paths, title, description, url, ogType, ld, extra = '' }) => {
+  const t = LOCALES[lang];
+  const languageLink = (code, label) =>
+    `<a href="${paths[code]}" hreflang="${code}"${code === lang ? ' aria-current="true"' : ''} aria-label="${label}">${code.toUpperCase()}</a>`;
+  return `<!doctype html>
+<html lang="${lang}">
 <head>
 ${GTM_HEAD}
 <meta charset="utf-8">
@@ -127,6 +195,8 @@ ${GTM_HEAD}
 <title>${escapeHtml(title)}</title>
 <meta name="description" content="${escapeHtml(description)}">
 <link rel="canonical" href="${url}">
+<link rel="alternate" hreflang="ru" href="${SITE}${paths.ru}">
+<link rel="alternate" hreflang="en" href="${SITE}${paths.en}">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="192x192" href="/assets/favicon-192.png">
 <link rel="icon" type="image/png" sizes="120x120" href="/assets/favicon-120.png">
@@ -136,7 +206,7 @@ ${GTM_HEAD}
 <meta property="og:type" content="${ogType}">
 <meta property="og:url" content="${url}">
 <meta property="og:site_name" content="Vezdepost">
-<meta property="og:locale" content="ru_RU">
+<meta property="og:locale" content="${t.ogLocale}">
 <meta property="og:image" content="${OG_IMAGE}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -154,31 +224,36 @@ ${GTM_BODY}
 
 <header class="site-header">
   <div class="wrap nav">
-    <a class="nav-logo" href="/" aria-label="Vezdepost — на главную">
+    <a class="nav-logo" href="/" aria-label="${t.homeLabel}">
       <img src="/assets/vezdepost-logo.png" alt="" width="28" height="28">
       <span class="grad-text">Vezdepost</span>
     </a>
-    <nav class="nav-links" aria-label="Разделы сайта">
-      <a class="nav-wide" href="/#preview">Скриншоты</a>
-      <a class="nav-wide" href="/#steps">Как начать</a>
-      <a href="/#platforms">Платформы</a>
-      <a href="/#pricing">Цены</a>
-      <a class="nav-wide" href="/#faq">FAQ</a>
-      <a class="nav-wide" href="/#services">Услуги</a>
-      <a href="/blog/">Блог</a>
+    <nav class="nav-links" aria-label="${t.menuLabel}">
+      <a class="nav-wide" href="/#preview">${t.menu.preview}</a>
+      <a class="nav-wide" href="/#steps">${t.menu.steps}</a>
+      <a href="/#platforms">${t.menu.platforms}</a>
+      <a href="/#pricing">${t.menu.pricing}</a>
+      <a class="nav-wide" href="/#faq">${t.menu.faq}</a>
+      <a class="nav-wide" href="/#services">${t.menu.services}</a>
+      <a href="${t.base}">${t.menu.blog}</a>
     </nav>
-    <div class="language-space nav-wide" aria-hidden="true"><span>RU</span>/<span>EN</span></div>
-    <a class="btn btn-primary btn-small" href="https://app.vezdepost.ru">Открыть приложение</a>
+    <div class="language-switcher" role="group" aria-label="${t.languageLabel}">
+      ${languageLink('ru', 'Русский')}
+      <span aria-hidden="true">/</span>
+      ${languageLink('en', 'English')}
+    </div>
+    <a class="btn btn-primary btn-small" href="https://app.vezdepost.ru">${t.openApp}</a>
   </div>
 </header>
 `;
+};
 
-const footer = `
+const footer = (t) => `
 <footer class="site-footer">
   <div class="wrap">
-    <p>Vezdepost — открытый планировщик постов для Telegram, MAX, VK и 30+ платформ. Форк <a href="https://github.com/gitroomhq/postiz-app">Postiz</a> (AGPL-3.0), исходный код — <a href="https://github.com/FedrBodr/vezdepost">github.com/FedrBodr/vezdepost</a>.</p>
-    <p><a href="/">Главная</a> · <a href="/blog/">Блог</a> · <a href="/privacy">Политика конфиденциальности</a> · <a href="https://t.me/FedrBodr">Написать автору</a></p>
-    <p>${LEGAL_REQUISITES}</p>
+    <p>${t.footerAbout}</p>
+    <p><a href="/">${t.footerLinks.home}</a> · <a href="${t.base}">${t.menu.blog}</a> · <a href="/privacy">${t.footerLinks.privacy}</a> · <a href="https://t.me/FedrBodr">${t.footerLinks.contact}</a></p>
+    <p>${t.legal}</p>
   </div>
 </footer>
 
@@ -187,16 +262,17 @@ const footer = `
 </html>
 `;
 
-const cta = `
-<aside class="cta" aria-label="Попробовать Vezdepost">
-  <p class="cta-title">Один пост — сразу в Telegram, MAX и VK</p>
-  <p>Vezdepost публикует по расписанию во все подключённые каналы из одного окна. Сейчас бесплатно, код открыт.</p>
-  <a class="btn btn-primary" href="https://app.vezdepost.ru">Запланировать первый пост</a>
+const cta = (t) => `
+<aside class="cta" aria-label="${t.ctaLabel}">
+  <p class="cta-title">${t.ctaTitle}</p>
+  <p>${t.ctaText}</p>
+  <a class="btn btn-primary" href="https://app.vezdepost.ru">${t.ctaButton}</a>
 </aside>
 `;
 
-export const renderArticle = (article, bySlug) => {
-  const url = `${SITE}/blog/${article.slug}/`;
+export const renderArticle = (article, bySlug, paths) => {
+  const t = LOCALES[article.lang];
+  const url = `${SITE}${article.path}`;
   const ld = [
     {
       '@context': 'https://schema.org',
@@ -205,10 +281,10 @@ export const renderArticle = (article, bySlug) => {
       description: article.description,
       datePublished: article.published,
       dateModified: article.updated,
-      inLanguage: 'ru',
+      inLanguage: article.lang,
       mainEntityOfPage: url,
       image: OG_IMAGE,
-      author: { '@type': 'Person', name: AUTHOR, url: AUTHOR_URL },
+      author: { '@type': 'Person', name: t.author, url: AUTHOR_URL },
       publisher: { '@type': 'Organization', name: 'Vezdepost', url: `${SITE}/`, logo: { '@type': 'ImageObject', url: `${SITE}/assets/vezdepost-logo.png` } },
     },
     {
@@ -216,7 +292,7 @@ export const renderArticle = (article, bySlug) => {
       '@type': 'BreadcrumbList',
       itemListElement: [
         { '@type': 'ListItem', position: 1, name: 'Vezdepost', item: `${SITE}/` },
-        { '@type': 'ListItem', position: 2, name: 'Блог', item: `${SITE}/blog/` },
+        { '@type': 'ListItem', position: 2, name: t.menu.blog, item: `${SITE}${t.base}` },
         { '@type': 'ListItem', position: 3, name: article.h1, item: url },
       ],
     },
@@ -226,11 +302,11 @@ export const renderArticle = (article, bySlug) => {
 `;
   const dates =
     article.updated === article.published
-      ? `<time datetime="${article.published}">${formatDate(article.published)}</time>`
-      : `обновлено <time datetime="${article.updated}">${formatDate(article.updated)}</time>`;
+      ? `<time datetime="${article.published}">${formatDate(article.published, t)}</time>`
+      : `${t.updated} <time datetime="${article.updated}">${formatDate(article.updated, t)}</time>`;
   const toc = article.toc.length
-    ? `<nav class="toc" aria-label="Содержание">
-  <p class="toc-title">Содержание</p>
+    ? `<nav class="toc" aria-label="${t.toc}">
+  <p class="toc-title">${t.toc}</p>
   <ol>
 ${article.toc.map((item) => `    <li><a href="#${item.id}">${escapeHtml(item.text)}</a></li>`).join('\n')}
   </ol>
@@ -238,79 +314,79 @@ ${article.toc.map((item) => `    <li><a href="#${item.id}">${escapeHtml(item.tex
 `
     : '';
   const related = article.related.length
-    ? `<section class="related" aria-label="Читайте также">
-  <h2 class="related-title">Читайте также</h2>
+    ? `<section class="related" aria-label="${t.related}">
+  <h2 class="related-title">${t.related}</h2>
   <ul class="cards">
 ${article.related.map((slug) => card(bySlug.get(slug))).join('\n')}
   </ul>
 </section>
 `
     : '';
-  return `${head({ title: article.title, description: article.description, url, ogType: 'article', ld, extra })}
+  return `${head({ lang: article.lang, paths, title: article.title, description: article.description, url, ogType: 'article', ld, extra })}
 <main class="wrap article-wrap">
-  <nav class="breadcrumbs" aria-label="Навигационная цепочка"><a href="/">Vezdepost</a> <span aria-hidden="true">/</span> <a href="/blog/">Блог</a></nav>
+  <nav class="breadcrumbs" aria-label="${t.breadcrumbs}"><a href="/">Vezdepost</a> <span aria-hidden="true">/</span> <a href="${t.base}">${t.menu.blog}</a></nav>
   <article class="article">
     <h1>${escapeHtml(article.h1)}</h1>
-    <p class="meta">${escapeHtml(AUTHOR)} · ${dates} · ${article.minutes} мин чтения</p>
+    <p class="meta">${escapeHtml(t.author)} · ${dates} · ${article.minutes} ${t.minutes} ${t.read}</p>
     <p class="lead">${article.lead}</p>
 ${toc}
 ${article.body}
-${cta}
+${cta(t)}
   </article>
 ${related}</main>
-${footer}`;
+${footer(t)}`;
 };
 
 const card = (article) => `    <li class="card">
-      <a href="/blog/${article.slug}/">
+      <a href="${article.path}">
         <span class="card-title">${escapeHtml(article.h1)}</span>
         <span class="card-text">${escapeHtml(article.card)}</span>
-        <span class="card-meta">${formatDate(article.updated)} · ${article.minutes} мин</span>
+        <span class="card-meta">${formatDate(article.updated, LOCALES[article.lang])} · ${article.minutes} ${LOCALES[article.lang].minutes}</span>
       </a>
     </li>`;
 
-export const renderIndex = (articles) => {
-  const url = `${SITE}/blog/`;
-  const title = 'Блог Vezdepost — отложенный постинг в Telegram, MAX и VK';
-  const description = 'Практические гайды: как планировать посты в Telegram, MAX и VK, вести каналы на нескольких площадках и не делать одну работу трижды.';
+export const renderIndex = (articles, lang = 'ru') => {
+  const t = LOCALES[lang];
+  const url = `${SITE}${t.base}`;
+  const paths = { ru: LOCALES.ru.base, en: LOCALES.en.base };
   const ld = {
     '@context': 'https://schema.org',
     '@type': 'Blog',
-    name: 'Блог Vezdepost',
+    name: t.blogName,
     url,
-    inLanguage: 'ru',
+    inLanguage: lang,
     publisher: { '@type': 'Organization', name: 'Vezdepost', url: `${SITE}/` },
     blogPost: articles.map((a) => ({
       '@type': 'BlogPosting',
       headline: a.h1,
-      url: `${SITE}/blog/${a.slug}/`,
+      url: `${SITE}${a.path}`,
       datePublished: a.published,
       dateModified: a.updated,
     })),
   };
-  return `${head({ title, description, url, ogType: 'website', ld })}
+  return `${head({ lang, paths, title: t.blogTitle, description: t.blogDescription, url, ogType: 'website', ld })}
 <main class="wrap">
   <section class="blog-hero">
-    <h1>Блог <span class="grad-text">Vezdepost</span></h1>
-    <p>Гайды по отложенному постингу и кросспостингу в Telegram, MAX и VK — коротко, по шагам и без воды.</p>
+    <h1>${t.blogHeading}</h1>
+    <p>${t.blogLead}</p>
   </section>
   <ul class="cards cards-index">
 ${articles.map(card).join('\n')}
   </ul>
-${cta}</main>
-${footer}`;
+${cta(t)}</main>
+${footer(t)}`;
 };
 
 export const renderSitemap = (currentSitemap, articles) => {
   const kept = [...currentSitemap.matchAll(/<url>\s*<loc>([^<]+)<\/loc>\s*(?:<lastmod>([^<]+)<\/lastmod>\s*)?<\/url>/g)]
     .map((m) => ({ loc: m[1], lastmod: m[2] }))
     .filter((entry) => !entry.loc.startsWith(`${SITE}/blog/`));
-  const newest = articles.reduce((max, a) => (a.updated > max ? a.updated : max), '0000-00-00');
-  const entries = [
-    ...kept,
-    ...(articles.length ? [{ loc: `${SITE}/blog/`, lastmod: newest }] : []),
-    ...articles.map((a) => ({ loc: `${SITE}/blog/${a.slug}/`, lastmod: a.updated })),
-  ];
+  const newest = (list) => list.reduce((max, a) => (a.updated > max ? a.updated : max), '0000-00-00');
+  const blog = Object.entries(LOCALES).flatMap(([lang, t]) => {
+    const list = articles.filter((a) => a.lang === lang);
+    return list.length ? [{ loc: `${SITE}${t.base}`, lastmod: newest(list) }, ...list.map((a) => ({ loc: `${SITE}${a.path}`, lastmod: a.updated }))] : [];
+  });
+  const entries = [...kept, ...blog];
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${entries
@@ -321,14 +397,27 @@ ${entries
 };
 
 export const buildOutputs = () => {
-  const articles = loadArticles();
-  const bySlug = new Map(articles.map((a) => [a.slug, a]));
-  const outputs = new Map();
-  outputs.set(join(blogDir, 'index.html'), renderIndex(articles));
-  for (const article of articles) {
-    outputs.set(join(blogDir, article.slug, 'index.html'), renderArticle(article, bySlug));
+  const ru = loadArticles('ru');
+  const en = loadArticles('en');
+  // У каждой русской статьи ровно один перевод: иначе переключатель языка вёл бы в 404.
+  const pairs = new Map(ru.map((a) => [a.slug, { ru: a.path }]));
+  for (const article of en) {
+    const pair = pairs.get(article.translationOf);
+    if (!pair || pair.en) throw new Error(`en/${article.slug}: translationOf «${article.translationOf}» — нет такой статьи или она уже переведена`);
+    pair.en = article.path;
   }
-  outputs.set(sitemapPath, renderSitemap(readFileSync(sitemapPath, 'utf8'), articles));
+  for (const [slug, pair] of pairs) {
+    if (!pair.en) throw new Error(`${slug}: нет перевода в articles/en (поле translationOf)`);
+  }
+  const outputs = new Map();
+  for (const [lang, articles] of [['ru', ru], ['en', en]]) {
+    const bySlug = new Map(articles.map((a) => [a.slug, a]));
+    outputs.set(join(landingDir, LOCALES[lang].base, 'index.html'), renderIndex(articles, lang));
+    for (const article of articles) {
+      outputs.set(join(landingDir, article.path, 'index.html'), renderArticle(article, bySlug, pairs.get(article.translationOf || article.slug)));
+    }
+  }
+  outputs.set(sitemapPath, renderSitemap(readFileSync(sitemapPath, 'utf8'), [...ru, ...en]));
   return outputs;
 };
 
