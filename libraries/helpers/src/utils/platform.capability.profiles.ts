@@ -214,7 +214,10 @@ const maxBody = (): TextFieldCapability => ({
 const maxPost = (): PostVariantCapability => ({
   ...simpleVariant('post', MAX_TEXT_LIMIT.max, 'html', maxMessengerFormatting, {
     type: 'optional',
-    images: { min: 1, max: 10 },
+    images: { min: 1, max: 12 },
+    videos: { min: 1, max: 12 },
+    mixed: true,
+    maxTotal: 12,
   }),
   fields: [maxBody()],
 });
@@ -549,6 +552,9 @@ const profiles: Record<string, PlatformCapabilityProfileV2> = {
         simpleVariant('post', 16_384, 'plain', plainFormatting, {
           type: 'optional',
           images: { min: 1, max: 10 },
+          videos: { min: 1, max: 10 },
+          mixed: true,
+          maxTotal: 10,
         })
       ),
     },
