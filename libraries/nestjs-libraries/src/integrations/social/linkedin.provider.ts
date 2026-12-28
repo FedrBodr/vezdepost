@@ -27,6 +27,10 @@ import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorato
 // The Marketing API version of the /rest endpoints, LinkedIn serves a version
 // for a year: https://learn.microsoft.com/en-us/linkedin/marketing/versioning
 export const LINKEDIN_API_VERSION = '202611';
+// Creating a comment stays on its old version on purpose: the current
+// socialActions comments docs ask for the *_feed scopes, which our app does not
+// request.
+export const LINKEDIN_COMMENTS_API_VERSION = '202306';
 
 // Travels through the workflow history between postPending, checkPostStatus
 // and finalizePost - keep it small JSON (media urns and the post content, never
@@ -791,7 +795,7 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
       {
         method: 'POST',
         headers: {
-        'LinkedIn-Version': '202306',
+        'LinkedIn-Version': LINKEDIN_COMMENTS_API_VERSION,
         'X-Restli-Protocol-Version': '2.0.0',
         'Content-Type': 'application/json',
           Authorization: `Bearer ${accessToken}`,
