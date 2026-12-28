@@ -22,6 +22,10 @@ Postiz has three established patterns. Choosing the right one determines 80% of 
 connections until `ENABLED_SOCIAL_INTEGRATIONS` names it (WeChat). Without the flag a disabled
 provider is still listed, as unavailable.
 
+**Connection errors:** `authenticate` may return a string to refuse a connection. The custom-fields
+form shows a generic text instead of it, unless the provider sets `showConnectionErrors = true`. Set
+it only when every string is written for the user and holds no keys or tokens (WeChat).
+
 A fourth axis: `customFields()` (self-hosted instances like Mastodon/WordPress — user enters URL/keys) and `isChromeExtension` (cookie-based). Rarely needed.
 
 **Extending an existing provider to a second entity type** (personal → pages/groups): subclass it

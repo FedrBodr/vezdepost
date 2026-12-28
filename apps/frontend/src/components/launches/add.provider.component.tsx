@@ -98,7 +98,7 @@ export const submitCustomFieldConnection = async ({
   onboarding?: boolean;
   data: FieldValues;
   connectPath?: string;
-  onFailed: (message?: string) => void;
+  onFailed: (message?: string, details?: string) => void;
   onCompleted: () => void;
   onRedirect: (url: string) => void;
 }) => {
@@ -132,6 +132,14 @@ export const submitCustomFieldConnection = async ({
     });
     const connectResult = await connectResponse.json().catch(() => ({}));
     if (!connectResponse.ok) {
+      // The server marks the errors a provider wrote for the user
+      if (
+        connectResult.showToUser === true &&
+        typeof connectResult.msg === 'string'
+      ) {
+        onFailed(undefined, connectResult.msg);
+        return;
+      }
       onFailed(
         getSafeCustomFieldConnectionFailureMessage(
           identifier,
@@ -298,7 +306,7 @@ export const CustomVariables: FC<{
   identifier: string;
   gotoUrl(url: string): void;
   onboarding?: boolean;
-  onStartFailure?: (safeMessage: string) => void;
+  onStartFailure?: (safeMessage: string, details?: string) => void;
   onCompleted?: () => void;
 }> = (props) => {
   const {
@@ -353,15 +361,15 @@ export const CustomVariables: FC<{
   });
   const submit = useCallback(
     async (data: FieldValues) => {
-      const failStart = (message?: string) => {
+      const failStart = (message?: string, details?: string) => {
         const safeMessage = t(
           message || 'could_not_connect_to_platform',
           message || 'Не удалось подключить платформу'
         );
         if (onStartFailure) {
-          onStartFailure(safeMessage);
+          onStartFailure(safeMessage, details);
         } else {
-          toaster.show(safeMessage, 'warning');
+          toaster.show(details || safeMessage, 'warning');
         }
       };
       await submitCustomFieldConnection({
@@ -651,7 +659,9 @@ export const AddProviderComponent: FC<{
         runAnalyticsSafely(() => analytics.clicked(connectionContext));
 
         const onboardingParam = onboarding ? 'onboarding=true' : '';
-        const showStartFailure = (safeMessage: string) => {
+        // `details` is only shown: analytics gets the generic message, the
+        // text of a platform may name the server address
+        const showStartFailure = (safeMessage: string, details?: string) => {
           runAnalyticsSafely(() =>
             analytics.failed(identifier, 'start', safeMessage)
           );
@@ -663,7 +673,9 @@ export const AddProviderComponent: FC<{
             withCloseButton: true,
             children: (
               <div className="flex flex-col gap-[10px] pt-[4px] text-[14px]">
-                <p className="text-textColor/80">{safeMessage}</p>
+                <p className="text-textColor/80">
+                  {details || safeMessage}
+                </p>
                 <ChannelSupportLink
                   platform={identifier}
                   source="connection_error"

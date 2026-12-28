@@ -14,6 +14,7 @@ vi.mock('@gitroom/helpers/utils/timer', () => ({
   timer: vi.fn().mockResolvedValue(undefined),
 }));
 
+import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
 import { BadBody, Disconnect } from '../social.abstract';
 import { WechatDto } from '../../dtos/posts/providers-settings/wechat.dto';
 import { MemoryKeyValueStore } from './telegram.kv.store';
@@ -307,6 +308,114 @@ describe('WechatProvider draft', () => {
   });
 });
 
+describe('WechatProvider limits and clean-up', () => {
+  const content = async (message: string) => {
+    const { body } = api({});
+    await provider.postPending(
+      'wx123',
+      TOKEN,
+      post({
+        message,
+        media: [],
+        settings: {
+          title: 'Заголовок',
+          main_image: { id: '1', path: `${UPLOADS}/cover.png` },
+        },
+      })
+    );
+    return body('draft/add').articles[0].content;
+  };
+
+  it('sends only its own attributes', async () => {
+    expect(
+      await content(
+        '<h2 onclick="x()" style="position:fixed">Глава</h2>' +
+          '<ol start="3" class="a"><li onclick="x()">пункт</li></ol>' +
+          '<ol start="x"><li>пункт</li></ol>' +
+          '<p id="a" onclick="x()">Текст<br class="b"></p>' +
+          '<a href="https://mp.weixin.qq.com/s/1" onclick="x()">статья</a>'
+      )
+    ).toBe(
+      '<h2>Глава</h2><ol start="3"><li>пункт</li></ol><ol><li>пункт</li></ol>' +
+        '<p style="margin:0 0 1em">Текст<br></p>' +
+        '<a href="https://mp.weixin.qq.com/s/1">статья</a>'
+    );
+  });
+
+  it('keeps a tag the author typed as text', async () => {
+    expect(
+      await content(
+        stripHtmlValidation(
+          'html',
+          '<p>Код &lt;script&gt;alert(1)&lt;/script&gt; и &lt;div onclick="x()"&gt;блок&lt;/div&gt;</p>'
+        )
+      )
+    ).toContain('Код &lt;script&gt;alert(1)&lt;/script&gt; и');
+    const typed = await content(
+      '<p>a</p><iframe src="https://evil.test"></iframe><svg onload="x()"></svg>'
+    );
+    expect(typed).not.toMatch(/<(iframe|svg)/);
+  });
+
+  it('bounds the size of a picture and explains a refusal', async () => {
+    api({});
+    await provider.postPending('wx123', TOKEN, post());
+    for (const [, options] of mocks.readMedia.mock.calls) {
+      expect(options).toMatchObject({ maxBytes: 10 * 1024 * 1024 });
+    }
+
+    mocks.readMedia.mockRejectedValue(new Error('Remote media is too large'));
+    const { paths } = api({});
+    const error = await provider
+      .postPending('wx123', TOKEN, post())
+      .catch((err) => err);
+    expect(error).toBeInstanceOf(BadBody);
+    expect(error.message).toContain('не больше 10 МБ');
+    expect(paths()).not.toContain('draft/add');
+  });
+
+  it('refuses too many pictures before reading any of them', async () => {
+    const images = (count: number) =>
+      Array.from(
+        { length: count },
+        (_, i) => `<img src="${UPLOADS}/${i}.png">`
+      ).join('');
+    const { calls } = api({});
+    await expect(
+      provider.postPending('wx123', TOKEN, post({ message: images(50) }))
+    ).rejects.toThrow('WeChat: 51. Оставьте не больше 50');
+    expect(mocks.readMedia).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+
+    await provider.postPending('wx123', TOKEN, post({ message: images(49) }));
+    expect(mocks.readMedia).toHaveBeenCalledTimes(51);
+  });
+
+  it('gives every repeated attempt its own timer', async () => {
+    const { calls } = api({
+      'draft/add': [reply({}, 500), { media_id: 'draft-1' }],
+    });
+    await provider.postPending('wx123', TOKEN, post());
+
+    const signals = calls
+      .filter(({ path }) => path === 'draft/add')
+      .map(({ init }) => init.signal);
+    expect(signals).toHaveLength(2);
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+    expect(signals[1]).toBeInstanceOf(AbortSignal);
+    expect(signals[0]).not.toBe(signals[1]);
+  });
+
+  it('does not blame only the keys when the token is refused twice', async () => {
+    const { paths } = api({ 'draft/add': { errcode: 40001 } });
+    const error = await provider
+      .postPending('wx123', TOKEN, post())
+      .catch((err) => err);
+    expect(error.message).toContain('токен доступа. Повторите попытку');
+    expect(paths().filter((path) => path === 'draft/add')).toHaveLength(2);
+  });
+});
+
 describe('WechatProvider publishing', () => {
   const pending = async () => {
     const [{ pendingData }] = await provider.postPending(
@@ -466,6 +575,31 @@ describe('WechatProvider publishing', () => {
     expect(
       paths().filter((path) => path === 'freepublish/submit')
     ).toHaveLength(1);
+  });
+
+  it('looks the article up when WeChat accepts it without a publish_id', async () => {
+    const { paths } = api({
+      'freepublish/submit': { errcode: 0 },
+      'freepublish/batchget': {
+        item: [
+          {
+            article_id: 'article-1',
+            update_time: Math.floor(Date.now() / 1000),
+            content: {
+              news_item: [
+                { title: 'Заголовок', url: 'https://mp.weixin.qq.com/s/1' },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    const sent: any = await submitted();
+    expect(sent.pendingData.publishId).toBeUndefined();
+    expect(
+      await provider.checkPostStatus(TOKEN, sent.pendingData, integration)
+    ).toMatchObject({ status: 'completed', postId: 'article-1' });
+    expect(paths()).not.toContain('freepublish/get');
   });
 
   it('may submit again when there was no token to submit with', async () => {

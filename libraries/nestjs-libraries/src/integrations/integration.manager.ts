@@ -162,16 +162,20 @@ export class IntegrationManager {
       .map(([from]) => from);
   }
 
+  // Everything registered except `explicitEnableOnly` providers that
+  // ENABLED_SOCIAL_INTEGRATIONS does not name.
+  getAnnouncedSocialIntegrations() {
+    return socialIntegrationList.filter(
+      (p) =>
+        !p.explicitEnableOnly || this.isSocialIntegrationAllowed(p.identifier)
+    );
+  }
+
   async getAllIntegrations() {
     return {
       social: await Promise.all(
-        socialIntegrationList
-          .filter(
-            (p) =>
-              !this.isHiddenProvider(p.identifier) &&
-              (!p.explicitEnableOnly ||
-                this.isSocialIntegrationAllowed(p.identifier))
-          )
+        this.getAnnouncedSocialIntegrations()
+          .filter((p) => !this.isHiddenProvider(p.identifier))
           .map(async (p) => ({
             name: p.name,
             identifier: p.identifier,

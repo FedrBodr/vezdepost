@@ -175,7 +175,8 @@ export class BadBody extends ApplicationFailure {
 
 export class NotEnoughScopes {
   constructor(
-    public message = 'Not enough scopes, when choosing a provider, please add all the scopes'
+    public message = 'Not enough scopes, when choosing a provider, please add all the scopes',
+    public showToUser = false
   ) {}
 }
 

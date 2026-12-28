@@ -104,7 +104,7 @@ describe('provider connection analytics', () => {
     expect(source).toMatch(
       /if \(!isExternal\) \{[\s\S]{0,120}analytics\.started\(connectionContext\)/
     );
-    expect(source).toContain('onStartFailure(safeMessage)');
+    expect(source).toContain('onStartFailure(safeMessage, details)');
     expect(source).not.toContain(
       "toaster.show('Could not start the channel connection', 'warning')"
     );
@@ -262,6 +262,33 @@ describe('provider connection analytics', () => {
     });
 
     expect(onFailed).toHaveBeenCalledWith(undefined);
+  });
+
+  it('hands over an error the server marked as written for the user', async () => {
+    const msg = 'WeChat не нашёл аккаунт с таким AppID';
+    const connect = async (identifier: string, body: unknown) => {
+      const onFailed = vi.fn();
+      await submitCustomFieldConnection({
+        fetcher: vi
+          .fn()
+          .mockResolvedValueOnce(response(true, { url: 'connection-state' }))
+          .mockResolvedValueOnce(response(false, body)),
+        identifier,
+        data: { token: 'credential-value' },
+        onFailed,
+        onCompleted: vi.fn(),
+        onRedirect: vi.fn(),
+      });
+      return onFailed.mock.calls;
+    };
+
+    expect(await connect('any-provider', { msg, showToUser: true })).toEqual([
+      [undefined, msg],
+    ]);
+    expect(await connect('any-provider', { msg })).toEqual([[undefined]]);
+    expect(await connect('any-provider', { showToUser: true })).toEqual([
+      [undefined],
+    ]);
   });
 
   it('rebuilds localized custom-field validation when the translator changes', () => {

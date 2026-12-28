@@ -20,6 +20,10 @@ import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/s
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
+import {
+  SAFE_REMOTE_IMAGE_FETCH_BODY_TIMEOUT_MS,
+  SAFE_REMOTE_IMAGE_FETCH_MAX_BYTES,
+} from '@gitroom/helpers/utils/ssrf.safe.fetch';
 import { isAllowedUploadPath } from '@gitroom/helpers/utils/valid.url.path';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { Integration } from '@prisma/client';
@@ -34,6 +38,28 @@ const UPLOAD_TIMEOUT_MS = 60_000;
 // media/uploadimg accepts only jpg/png below 1 MB
 const MAX_IMAGE_BYTES = 1024 * 1024 - 1;
 const IMAGE_WIDTHS = [1920, 1280, 800, 480];
+// Ours, not a WeChat limit: every picture is downloaded and uploaded in turn
+// inside one activity
+const MAX_ARTICLE_IMAGES = 50;
+const ARTICLE_TAGS = [
+  'ul',
+  'ol',
+  'li',
+  'h1',
+  'h2',
+  'h3',
+  'p',
+  'br',
+  'strong',
+  'em',
+  'i',
+  's',
+  'strike',
+  'del',
+  'u',
+  'a',
+  'img',
+];
 
 type WechatCredentials = { appId: string; appSecret: string; name: string };
 
@@ -60,14 +86,18 @@ const EXPIRED_TOKEN_ERRORS = [40001, 40014, 42001];
 
 const ERROR_MESSAGES: Record<number, string> = {
   [-1]: 'WeChat временно недоступен. Повторите попытку позже',
-  40001: 'WeChat не принял ключи: проверьте AppID и AppSecret аккаунта',
+  // also the answer to a revoked access token, when the keys are fine
+  40001:
+    'WeChat не принял ключи или токен доступа. Повторите попытку, а если ошибка останется — проверьте AppID и AppSecret аккаунта',
   40005: 'WeChat не принял формат картинки',
   40007: 'WeChat не нашёл загруженную обложку или черновик',
   40009: 'WeChat не принял картинку: слишком большой размер',
   40013: 'WeChat не нашёл аккаунт с таким AppID',
+  40014: 'WeChat не принял токен доступа. Повторите попытку',
   40125: 'WeChat не принял AppSecret: проверьте его или создайте новый',
   40243:
     'AppSecret заморожен. Разморозьте его в кабинете разработчика WeChat, изменение вступает в силу примерно через 10 минут',
+  42001: 'Токен доступа WeChat устарел. Повторите попытку',
   44004: 'WeChat не принимает статью без текста',
   45001: 'WeChat не принял картинку: слишком большой размер',
   45002: 'Статья слишком длинная: WeChat принимает меньше 20 000 знаков',
@@ -138,6 +168,7 @@ export class WechatProvider extends SocialAbstract implements SocialProvider {
   name = 'WeChat';
   isBetweenSteps = false;
   explicitEnableOnly = true;
+  showConnectionErrors = true;
   editor = 'html' as const;
   scopes = [] as string[];
   dto = WechatDto;
@@ -349,15 +380,22 @@ export class WechatProvider extends SocialAbstract implements SocialProvider {
       path.includes('?') ? '&' : '?'
     }access_token=${encodeURIComponent(token)}`;
 
+    const isUpload = typeof body === 'function';
     const data: WechatResponse = await (
       await this.fetch(
         url,
         {
           method: 'POST',
+          // A getter: this.fetch copies the options on every attempt, so each
+          // one gets its own timer instead of the rest of the first one
+          get signal() {
+            return AbortSignal.timeout(
+              isUpload ? UPLOAD_TIMEOUT_MS : REQUEST_TIMEOUT_MS
+            );
+          },
           ...(typeof body === 'function'
-            ? { signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS), body: body() }
+            ? { body: body() }
             : {
-                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(body),
               }),
@@ -385,7 +423,24 @@ export class WechatProvider extends SocialAbstract implements SocialProvider {
 
   // jpg/png below 1 MB goes as is, everything else becomes a smaller JPEG
   private async prepareImage(path: string) {
-    const source = await this.readOrFetch(path);
+    let source: Buffer;
+    try {
+      source = await this.readOrFetch(path, {
+        maxBytes: SAFE_REMOTE_IMAGE_FETCH_MAX_BYTES,
+        bodyTimeoutMs: SAFE_REMOTE_IMAGE_FETCH_BODY_TIMEOUT_MS,
+      });
+    } catch (err) {
+      if (err instanceof BadBody) {
+        throw new BadBody(
+          this.identifier,
+          JSON.stringify(err.details || {}),
+          '{}',
+          'Не удалось прочитать картинку для WeChat. Проверьте, что файл доступен и не больше 10 МБ'
+        );
+      }
+      throw err;
+    }
+
     try {
       const { format } = await sharp(source).metadata();
       if (
@@ -470,10 +525,38 @@ export class WechatProvider extends SocialAbstract implements SocialProvider {
     const attribute = (node: any, name: string): string =>
       (node.attrs || []).find((a: any) => a.name === name)?.value || '';
 
+    const isOwnImage = (src: string) =>
+      /^https?:\/\//i.test(src) && isAllowedUploadPath(src);
+    const imagesOf = (node: any): string[] =>
+      node.nodeName === 'img'
+        ? [attribute(node, 'src')].filter(isOwnImage)
+        : (node.childNodes || []).flatMap(imagesOf);
+
     const convert = async (node: any): Promise<any[]> => {
+      if (node.nodeName === '#text') {
+        return [node];
+      }
+
+      // The normalizer has already removed foreign tags and then decoded
+      // &lt; and &gt;, so a tag outside the list is text typed by the author
+      if (
+        node.nodeName !== '#document-fragment' &&
+        !ARTICLE_TAGS.includes(node.nodeName)
+      ) {
+        return [
+          {
+            nodeName: '#text',
+            value: serialize({
+              nodeName: '#document-fragment',
+              childNodes: [node],
+            } as any),
+          },
+        ];
+      }
+
       if (node.nodeName === 'img') {
         const src = attribute(node, 'src');
-        if (!/^https?:\/\//i.test(src) || !isAllowedUploadPath(src)) {
+        if (!isOwnImage(src)) {
           return [];
         }
         node.attrs = [
@@ -502,6 +585,16 @@ export class WechatProvider extends SocialAbstract implements SocialProvider {
           : [...children, { nodeName: '#text', value: ` (${href})` }];
       }
 
+      // Only the attributes set here reach WeChat, plus the first number of a
+      // numbered list
+      if (node.attrs) {
+        const start = attribute(node, 'start');
+        node.attrs =
+          node.nodeName === 'ol' && /^\d+$/.test(start)
+            ? [{ name: 'start', value: start }]
+            : [];
+      }
+
       // WeChat has no gap between paragraphs of its own
       if (node.nodeName === 'p') {
         node.attrs = [{ name: 'style', value: 'margin:0 0 1em' }];
@@ -513,6 +606,18 @@ export class WechatProvider extends SocialAbstract implements SocialProvider {
     };
 
     const fragment: any = parseFragment(post.message || '');
+    const images = new Set([
+      ...imagesOf(fragment),
+      ...(post.media || []).map(({ path }) => path),
+    ]);
+    if (images.size > MAX_ARTICLE_IMAGES) {
+      throw new BadBody(
+        this.identifier,
+        '{}',
+        '{}',
+        `Слишком много картинок в статье WeChat: ${images.size}. Оставьте не больше ${MAX_ARTICLE_IMAGES}`
+      );
+    }
     await convert(fragment);
 
     let content = serialize(fragment);
@@ -708,6 +813,11 @@ export class WechatProvider extends SocialAbstract implements SocialProvider {
 
     if (submit.errcode) {
       throw this.toError(submit);
+    }
+
+    // Accepted without a number to ask about: look the article up instead
+    if (!submit.publish_id) {
+      return { status: 'pending', pendingData };
     }
 
     return {

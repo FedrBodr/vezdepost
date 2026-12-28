@@ -222,7 +222,10 @@ export class NoAuthIntegrationsController {
     });
 
     if (error) {
-      throw new NotEnoughScopes(error);
+      throw new NotEnoughScopes(
+        error,
+        !!integrationProvider.showConnectionErrors
+      );
     }
 
     if (!id) {
