@@ -159,10 +159,15 @@ ${GTM_BODY}
       <span class="grad-text">Vezdepost</span>
     </a>
     <nav class="nav-links" aria-label="Разделы сайта">
-      <a href="/blog/">Блог</a>
+      <a class="nav-wide" href="/#preview">Скриншоты</a>
+      <a class="nav-wide" href="/#steps">Как начать</a>
       <a href="/#platforms">Платформы</a>
       <a href="/#pricing">Цены</a>
+      <a class="nav-wide" href="/#faq">FAQ</a>
+      <a class="nav-wide" href="/#services">Услуги</a>
+      <a href="/blog/">Блог</a>
     </nav>
+    <div class="language-space nav-wide" aria-hidden="true"><span>RU</span>/<span>EN</span></div>
     <a class="btn btn-primary btn-small" href="https://app.vezdepost.ru">Открыть приложение</a>
   </div>
 </header>

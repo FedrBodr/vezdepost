@@ -55,7 +55,7 @@ gtag('js',new Date());gtag('config','G-NG6Q7F0Z9N');</script>
     --accent3: #5c7cff;
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
+  html.smooth-scroll { scroll-behavior: smooth; }
   .i18n-pending body { visibility: hidden; }
   body {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -791,6 +791,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     applyLanguage('en', false);
   }
 })();
+</script>
+
+<script id="landing-smooth-scroll">
+// Плавная прокрутка — только для кликов на самой странице. При переходе из
+// блога на /#pricing браузер должен открыть раздел сразу, а не пролистывать к нему.
+window.addEventListener('load', function () {
+  setTimeout(function () {
+    document.documentElement.classList.add('smooth-scroll');
+  }, 0);
+});
 </script>
 
 <script>
