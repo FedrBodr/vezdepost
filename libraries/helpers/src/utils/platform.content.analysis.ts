@@ -11,10 +11,11 @@ import {
   normalizePlatformFields,
   normalizedFieldLimitValue,
   normalizedFieldMeasurementValue,
+  splitFieldValue,
   type NormalizePlatformFieldsInput,
   type NormalizedPlatformField,
 } from './platform.content.normalizers';
-import { maxTextTooLongMessage } from './max.constraints';
+import { maxTextSplitMessage, maxTextTooLongMessage } from './max.constraints';
 
 export type AnalyzePlatformContentV2Input = NormalizePlatformFieldsInput & {
   media: ReadonlyArray<{ type?: 'image' | 'video' }>;
@@ -293,7 +294,31 @@ export const analyzePlatformContentV2 = ({
     const isSplitCaption =
       field.key === 'caption' &&
       capability.delivery.longMediaText === 'split-after-media';
-    if (measured.exceeded && !isSplitCaption) {
+    const messages = measured.exceeded
+      ? splitFieldValue(normalized.value, field)
+      : undefined;
+    if (messages) {
+      if (messages.length > 1) {
+        diagnostics.push(
+          fieldDiagnostic(
+            'text-split',
+            'warning',
+            capability,
+            field,
+            maxTextSplitMessage(
+              measured.measured,
+              field.limit.max,
+              messages.length
+            ),
+            {
+              measured: measured.measured,
+              limit: field.limit.max,
+              unit: field.limit.unit,
+            }
+          )
+        );
+      }
+    } else if (measured.exceeded && !isSplitCaption) {
       diagnostics.push(
         fieldDiagnostic(
           'text-too-long',

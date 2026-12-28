@@ -168,7 +168,8 @@ export const InformationComponent: FC<{
           {isGlobal && (
             <div className="grid grid-cols-[auto_auto_auto] text-[14px] font-[500] gap-[8px] items-center">
               {capability.counters.map((counter) => {
-                const exceeded = counter.measured > counter.limit.max;
+                const exceeded =
+                  !counter.split && counter.measured > counter.limit.max;
                 return (
                   <Fragment
                     key={`${counter.targetIntegrationId}-${counter.fieldKey}`}

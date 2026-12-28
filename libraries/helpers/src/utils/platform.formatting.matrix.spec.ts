@@ -45,36 +45,43 @@ describe.each(active)('%s formatting matrix', (identifier) => {
 
 it.each([
   ['telegram', 32_768],
-  ['max', 4000],
+  // sent as several messages instead of being rejected
+  ['max', 4000, 'text-split'],
   ['linkedin', 3000],
   ['tumblr', 32768],
   ['pinterest', 500],
   ['vk', 16384],
   ['vk-group', 16384],
-] as const)('%s accepts its limit and rejects limit + 1', (identifier, max) => {
-  const media = identifier === 'pinterest' ? [{ type: 'image' as const }] : [];
-  const capability = resolvePlatformCapabilityV2({
-    identifier,
-    settings: identifier === 'pinterest' ? { board: 'board' } : {},
-    media,
-  });
-  expect(
-    analyzePlatformContentV2({
-      canonicalHtml: `<p>${'a'.repeat(max)}</p>`,
+] as const)(
+  '%s accepts its limit and reports limit + 1',
+  (identifier, max, code) => {
+    const media =
+      identifier === 'pinterest' ? [{ type: 'image' as const }] : [];
+    const capability = resolvePlatformCapabilityV2({
+      identifier,
       settings: identifier === 'pinterest' ? { board: 'board' } : {},
       media,
-      capability,
-    }).blocking
-  ).toBe(false);
-  expect(
-    analyzePlatformContentV2({
-      canonicalHtml: `<p>${'a'.repeat(max + 1)}</p>`,
-      settings: identifier === 'pinterest' ? { board: 'board' } : {},
-      media,
-      capability,
-    }).diagnostics
-  ).toContainEqual(expect.objectContaining({ code: 'text-too-long' }));
-});
+    });
+    expect(
+      analyzePlatformContentV2({
+        canonicalHtml: `<p>${'a'.repeat(max)}</p>`,
+        settings: identifier === 'pinterest' ? { board: 'board' } : {},
+        media,
+        capability,
+      }).blocking
+    ).toBe(false);
+    expect(
+      analyzePlatformContentV2({
+        canonicalHtml: `<p>${'a'.repeat(max + 1)}</p>`,
+        settings: identifier === 'pinterest' ? { board: 'board' } : {},
+        media,
+        capability,
+      }).diagnostics
+    ).toContainEqual(
+      expect.objectContaining({ code: code ?? 'text-too-long' })
+    );
+  }
+);
 
 it('splits a Telegram media caption only above 1024 visible characters', () => {
   const media = [{ type: 'image' as const }];

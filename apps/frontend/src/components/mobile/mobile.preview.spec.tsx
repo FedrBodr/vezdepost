@@ -4,7 +4,10 @@ import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
-  useT: () => (_key: string, fallback: string) => fallback,
+  useT:
+    () =>
+    (_key: string, fallback: string, values: Record<string, unknown> = {}) =>
+      fallback.replace(/{{(\w+)}}/g, (_match, name) => String(values[name])),
 }));
 
 import { MobilePreview } from './mobile.preview';
@@ -82,7 +85,7 @@ describe('MobilePreview', () => {
     expect(fireEvent.click(screen.getByText('сайт'))).toBe(false);
   });
 
-  it('counts MAX markup and says when the post will not go out', () => {
+  it('shows the messages a long MAX post goes out as', () => {
     render(
       <MobilePreview
         html={`<p>${'а'.repeat(3_995)}<strong>б</strong></p>`}
@@ -90,9 +93,30 @@ describe('MobilePreview', () => {
         channels={[channel('max')]}
       />
     );
+    expect(screen.getByRole('status').textContent).toContain(
+      'уйдёт 2 сообщениями'
+    );
     expect(
-      screen.getByText(/слишком длинный текст, пост не выйдет/).textContent
-    ).toMatch(/^4\s003 \/ 4\s000/);
+      screen
+        .getAllByTestId('preview-text')
+        .map(({ textContent }) => textContent)
+    ).toEqual(['а'.repeat(3_995), 'б']);
+    expect(screen.queryByText(/пост не выйдет/)).toBeNull();
+    expect(screen.getByText(/^4\s003 \/ 4\s000$/)).toBeTruthy();
+  });
+
+  it('says when a MAX post will not go out', () => {
+    render(
+      <MobilePreview
+        html={`<p><a href="https://example.com/${'a'.repeat(4_000)}">x</a></p>`}
+        media={[]}
+        channels={[channel('max')]}
+      />
+    );
+    expect(
+      screen.getByText(/слишком длинный текст, пост не выйдет/)
+    ).toBeTruthy();
+    expect(screen.queryByRole('status')).toBeNull();
   });
 });
 

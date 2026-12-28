@@ -452,3 +452,106 @@ describe('MAX text formatting', () => {
     });
   });
 });
+
+describe('MAX long posts', () => {
+  const paragraph = (letter: string) => letter.repeat(2_500);
+  const longPost = [
+    {
+      id: 'postiz-post',
+      message: `<p>${paragraph('a')}</p><p>${paragraph('b')}</p>`,
+      settings: {},
+      media: [{ type: 'video', path: 'https://media.example/clip.mp4' }],
+    },
+  ] as any;
+  const sent = (mid: string) => ({ message: { body: { mid } } });
+
+  it('sends the parts in order with the media in the first one', async () => {
+    const api = makeApi();
+    api.raw.post
+      .mockResolvedValueOnce(sent('mid.1'))
+      .mockResolvedValueOnce(sent('mid.2'));
+
+    await expect(
+      new MaxProvider(api as any).post('chat-link', '321', longPost)
+    ).resolves.toEqual([expect.objectContaining({ postId: 'mid.1' })]);
+    expect(api.raw.post.mock.calls).toEqual([
+      [
+        'messages',
+        {
+          query: { chat_id: 321 },
+          body: {
+            text: paragraph('a'),
+            format: 'html',
+            attachments: [{ type: 'video', payload: { token: 'video-token' } }],
+          },
+        },
+      ],
+      [
+        'messages',
+        {
+          query: { chat_id: 321 },
+          body: { text: paragraph('b'), format: 'html' },
+        },
+      ],
+    ]);
+  });
+
+  it('replies with the first part of a long comment', async () => {
+    const api = makeApi();
+    api.raw.post.mockResolvedValue(sent('mid.3'));
+
+    await new MaxProvider(api as any).comment(
+      'chat-link',
+      'mid.1',
+      undefined,
+      '321',
+      longPost,
+      {} as any
+    );
+    expect(
+      api.raw.post.mock.calls.map(([, { body }]: any) => body.link)
+    ).toEqual([{ type: 'reply', mid: 'mid.1' }, undefined]);
+  });
+
+  it.each([
+    ['a network failure', new Error('fetch failed'), 'fetch failed'],
+    [
+      'a MAX refusal',
+      new MaxError(429, { code: 'too.many.requests', message: 'Slow down' }),
+      'Slow down',
+    ],
+  ])(
+    'fails for good after %s of the second part',
+    async (_name, error, reason) => {
+      const api = makeApi();
+      api.raw.post
+        .mockResolvedValueOnce(sent('mid.1'))
+        .mockRejectedValueOnce(error);
+
+      const failure = await new MaxProvider(api as any)
+        .post('chat-link', '321', longPost)
+        .catch((err) => err);
+      expect(failure).toMatchObject({ type: 'bad_body', nonRetryable: true });
+      expect(failure.message).toContain('опубликовано сообщений — 1 из 2');
+      expect(failure.message).toContain(reason);
+      expect(api.raw.post).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it('sends nothing when a part can not fit', async () => {
+    const api = makeApi();
+
+    await expect(
+      new MaxProvider(api as any).post('chat-link', '321', [
+        {
+          ...longPost[0],
+          message: `${paragraph('a')} <a href="https://example.com/${'a'.repeat(
+            4_000
+          )}">x</a>`,
+        },
+      ])
+    ).rejects.toMatchObject({ type: 'bad_body', nonRetryable: true });
+    expect(api.uploadVideo).not.toHaveBeenCalled();
+    expect(api.raw.post).not.toHaveBeenCalled();
+  });
+});

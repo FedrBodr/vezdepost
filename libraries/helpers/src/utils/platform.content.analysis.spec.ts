@@ -45,7 +45,7 @@ const analyze = ({
   });
 
 describe('analyzePlatformContentV2', () => {
-  it('counts the MAX limit on the HTML sent, formatting included', () => {
+  it('warns that MAX sends a text over the limit as several messages', () => {
     const link = '<a href="https://example.com/a/very/long/path">x</a>';
     const canonicalHtml = `<p>${link.repeat(80)}</p>`;
     const result = analyze({ canonicalHtml, resolved: capability('max') });
@@ -53,23 +53,41 @@ describe('analyzePlatformContentV2', () => {
 
     expect(result.diagnostics).toEqual([
       {
-        code: 'text-too-long',
-        severity: 'error',
+        code: 'text-split',
+        severity: 'warning',
         destination: 'max',
         variant: 'post',
         field: 'body',
         measured: sentLength,
         limit: 4_000,
         unit: 'utf16-code-units',
-        message: `Пост длиннее лимита MAX: ${sentLength} из 4000 знаков с учётом форматирования. MAX считает не только видимый текст, но и адреса ссылок и выделение жирным. Сократите текст, уберите часть ссылок или выделений либо разбейте пост на несколько.`,
+        message: `Пост длиннее одного сообщения MAX (${sentLength} из 4000 знаков с учётом ссылок и выделений). Уйдёт 2 сообщениями подряд, медиа — в первом.`,
       },
+    ]);
+    expect(result.blocking).toBe(false);
+  });
+
+  it('blocks a MAX post with a link address that fits no message', () => {
+    const result = analyze({
+      canonicalHtml: `<p><a href="https://example.com/${'a'.repeat(
+        4_000
+      )}">x</a></p>`,
+      resolved: capability('max'),
+    });
+
+    expect(result.diagnostics).toEqual([
+      expect.objectContaining({
+        code: 'text-too-long',
+        severity: 'error',
+        message: expect.stringContaining('Пост длиннее лимита MAX'),
+      }),
     ]);
     expect(result.blocking).toBe(true);
   });
 
   // WOK-884: a photo with an events list (~2300 visible characters, a bold
   // link per line) passed the editor but MAX rejected the 4800-character HTML.
-  it('blocks a MAX photo post whose links and bold push the sent HTML over the limit', () => {
+  it('splits a MAX photo post whose links and bold push the sent HTML over the limit', () => {
     const line =
       '🔴<strong>19:00 | </strong><a href="https://t.me/channel_name/1479"><strong>Лекция в клубе</strong></a><strong>.</strong> Бар. <strong>Бесплатно</strong><br>';
     const canonicalHtml = `<p>${line.repeat(45)}</p>`;
@@ -86,15 +104,15 @@ describe('analyzePlatformContentV2', () => {
     expect(visible.length).toBeLessThan(4_000);
     expect(result.diagnostics).toEqual([
       expect.objectContaining({
-        code: 'text-too-long',
-        severity: 'error',
+        code: 'text-split',
+        severity: 'warning',
         destination: 'max',
         limit: 4_000,
         measured: expect.any(Number),
       }),
     ]);
     expect(result.diagnostics[0].measured).toBeGreaterThan(4_000);
-    expect(result.blocking).toBe(true);
+    expect(result.blocking).toBe(false);
   });
 
   it('accepts a MAX post whose sent HTML fits the limit', () => {

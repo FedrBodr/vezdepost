@@ -397,11 +397,20 @@ describe('GeneralPreviewComponent visible-length cropping', () => {
     expect(preview.innerHTML).toContain('https://example.com/path');
   });
 
-  it.each(['telegram', 'max'])(
+  it('does not crop a MAX text that goes out as several messages', () => {
+    const preview = renderPreview(
+      `<p>${'x'.repeat(4_000)} <strong>tail</strong></p>`
+    );
+
+    expect(preview.querySelector('mark')).toBeNull();
+    expect(preview.querySelector('strong')?.textContent).toBe('tail');
+  });
+
+  it.each(['telegram'])(
     'crops %s mention labels with special characters exactly once',
     (identifier) => {
       previewContext.identifier = identifier;
-      const maximumCharacters = identifier === 'telegram' ? 32_768 : 4_000;
+      const maximumCharacters = 32_768;
       previewContext.maximumCharacters = maximumCharacters;
 
       const preview = renderPreview(

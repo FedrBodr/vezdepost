@@ -127,7 +127,7 @@ export const MobilePreview: FC<{
     );
   }
 
-  const { value, notes, counter } = preview;
+  const { value, notes, counter, messages } = preview;
   // Block markup brings its own spacing; without it the line breaks in the
   // text are what the platform shows.
   const hasBlocks = preview.html && /<(?:p|ul|ol|h[1-6])\b/.test(value);
@@ -183,19 +183,38 @@ export const MobilePreview: FC<{
             {t('mobile_preview_empty', 'Текста пока нет.')}
           </div>
         ) : preview.html ? (
-          <div
-            dir="auto"
-            data-testid="preview-text"
-            className={bodyClass}
-            onClick={keepOnPage}
-            dangerouslySetInnerHTML={{ __html: sanitizePostContent(value) }}
-          />
+          <div className="flex flex-col gap-[12px]">
+            {(messages || [value]).map((message, index) => (
+              <div
+                key={index}
+                dir="auto"
+                data-testid="preview-text"
+                className={clsx(
+                  bodyClass,
+                  index > 0 && 'border-t border-newColColor pt-[12px]'
+                )}
+                onClick={keepOnPage}
+                dangerouslySetInnerHTML={{
+                  __html: sanitizePostContent(message),
+                }}
+              />
+            ))}
+          </div>
         ) : (
           <div dir="auto" data-testid="preview-text" className={bodyClass}>
             {value}
           </div>
         )}
       </div>
+      {messages && (
+        <div role="status" className="text-[13px] text-amber-400">
+          {t(
+            'mobile_preview_text_split',
+            'Текст длиннее одного сообщения: уйдёт {{messages}} сообщениями подряд, медиа — в первом.',
+            { messages: messages.length }
+          )}
+        </div>
+      )}
       {notes.map((note) => (
         <div key={note} className="text-[13px] text-amber-400">
           {noteText(note)}

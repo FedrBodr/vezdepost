@@ -17,7 +17,7 @@ import {
   telegramRichMediaEligible,
   type TelegramRichMedia,
 } from './telegram.rich.normalization';
-import { toMaxMessageHtml } from './max.constraints';
+import { splitMaxMessageHtml, toMaxMessageHtml } from './max.constraints';
 
 type HtmlAttribute = {
   name: string;
@@ -903,6 +903,22 @@ export const publishedFieldValue = (
     return normalizeVerifiedHtml(value, 'telegram').normalized;
   }
   return value;
+};
+
+// The messages a published value goes out as when the provider splits a text
+// over the limit; undefined when it does not split or a part still does not fit.
+export const splitFieldValue = (
+  value: string,
+  field: TextFieldCapability
+): string[] | undefined => {
+  if (field.limit?.measuredOn !== 'max-message-html') {
+    return undefined;
+  }
+  const { max } = field.limit;
+  const messages = splitMaxMessageHtml(toMaxMessageHtml(value), max);
+  return messages.every((message) => message.length <= max)
+    ? messages
+    : undefined;
 };
 
 export const containsVisibleRawUrl = (value: string): boolean => {
