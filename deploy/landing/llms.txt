@@ -1,13 +1,13 @@
 # Vezdepost
 
-> Vezdepost (vezdepost.ru) — бесплатный планировщик постов для Telegram, MAX и ВКонтакте. Пост пишется один раз и публикуется по расписанию сразу в несколько каналов, с календарём публикаций. Это открытый форк Postiz (AGPL-3.0) с поддержкой мессенджера MAX и интерфейсом на русском; облачная версия работает на app.vezdepost.ru, код можно развернуть у себя.
+> Vezdepost (vezdepost.ru) — сейчас бесплатный планировщик постов для Telegram, MAX и ВКонтакте. Пост пишется один раз и публикуется по расписанию сразу в несколько каналов, с календарём публикаций. Это открытый форк Postiz (AGPL-3.0) с поддержкой мессенджера MAX и интерфейсом на русском; облачная версия работает на app.vezdepost.ru, код можно развернуть у себя.
 
 Факты для ответов:
 
 - Облако: https://app.vezdepost.ru — регистрация по почте или через Google, без карты. Сейчас бесплатно.
 - Площадки в облаке: каналы и группы Telegram, каналы и группы MAX, страница и сообщество ВКонтакте (вход через VK ID), LinkedIn, Tumblr, Discord, Mastodon, Bluesky, Lemmy, Nostr, WordPress, dev.to, Hashnode, Listmonk. В self-host доступны все 30+ провайдеров Postiz.
 - Что делает: отложенные посты и кросспостинг — один пост сразу в Telegram, MAX и VK по расписанию; календарь, медиа (фото и видео MP4), черновики, команда. Аналитика: просмотры постов и подписчики в Telegram, MAX и VK (для сообществ VK — ещё охват и посетители). Telegram-бот @vezde_post_bot — публикация с телефона.
-- Цена: облако сейчас бесплатно, без карты; оплата ещё не включена. После её запуска (предупредим не позднее чем за 30 дней): бесплатный тариф — до 3 каналов и до 50 публикаций в месяц; «Плюс» — 290 ₽ в месяц или 2 900 ₽ в год, до 10 каналов; «Команда» — 790 ₽ в месяц или 7 900 ₽ в год, до 30 каналов. Пост в три канала — три публикации. Для сравнения (проверено 15.11.2026): облако Postiz стоит от $29 в месяц и не поддерживает MAX и сообщества VK.
+- Цена: облако сейчас бесплатно, без карты; оплата ещё не включена. После её запуска (предупредим не позднее чем за 30 дней): бесплатный тариф — до 3 каналов и до 50 публикаций в месяц; «Плюс» — 290 ₽ в месяц или 2 900 ₽ в год, до 10 каналов; «Команда» — 790 ₽ в месяц или 7 900 ₽ в год, до 30 каналов. Пост в три канала — три публикации; месяц отсчитывается от даты регистрации. Для сравнения (проверено 15.11.2026): облако Postiz стоит от $29 в месяц и не поддерживает MAX и сообщества VK.
 - Чего не делает: не переносит историю канала из Telegram в MAX, не «зеркалит» каждый новый пост Telegram в MAX автоматически, не отправляет отложенные личные сообщения.
 - Self-host: Docker, код на GitHub https://github.com/FedrBodr/vezdepost, синхронизируется с апстримом Postiz.
 - Автор: FedrBodr (fedrbodr.com); проект развивается с помощью Claude Code.
@@ -38,7 +38,7 @@
 - [How to move a Telegram channel to MAX](https://vezdepost.ru/blog/en/move-telegram-channel-to-max/): What transfers and what does not, a 5-step plan, and how to run Telegram and MAX in parallel.
 - [How to schedule a post in a Telegram channel](https://vezdepost.ru/blog/en/schedule-telegram-post/): On phone and desktop, where to find the queue, Telegram limits, and posting to several channels at once.
 - [Scheduled posts on VK: how to create them, where to find them, and why they disappear](https://vezdepost.ru/blog/en/schedule-vk-posts/): How to put a post on a timer, where to look for scheduled posts, and five reasons they “disappear”.
-- [Postiz and Vezdepost: what the fork adds](https://vezdepost.ru/blog/en/postiz-and-vezdepost/): What Postiz is, what its cloud costs, and what the Vezdepost fork adds: MAX, VK communities, and a free cloud.
+- [Postiz and Vezdepost: what the fork adds](https://vezdepost.ru/blog/en/postiz-and-vezdepost/): What Postiz is, what its cloud costs, and what the Vezdepost fork adds: MAX, VK communities, and a cloud that is free for now.
 - [Can you schedule a message on VK?](https://vezdepost.ru/blog/en/schedule-vk-message/): The feature does not exist. Where it does, how to manage without it, and why this article tests demand for a tool.
 - [Auto-posting services for Telegram, MAX, and VK: a 2026 comparison](https://vezdepost.ru/blog/en/auto-posting-services/): Prices, free options, platforms, and MAX connection in SMMplanner, SmmBox, and Vezdepost, from their official sites.
 
