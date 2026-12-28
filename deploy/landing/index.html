@@ -24,7 +24,7 @@ gtag('js',new Date());gtag('config','G-NG6Q7F0Z9N');</script>
 <link rel="icon" type="image/png" sizes="120x120" href="/assets/favicon-120.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
 <meta property="og:title" data-i18n-content="meta.ogTitle" content="Vezdepost — планировщик постов для соцсетей и мессенджеров">
-<meta property="og:description" data-i18n-content="meta.ogDescription" content="Планируй и публикуй посты во все соцсети и мессенджеры из одного окна. Open source, бесплатно, без инвесторов и наценки.">
+<meta property="og:description" data-i18n-content="meta.ogDescription" content="Планируй и публикуй посты во все соцсети и мессенджеры из одного окна. Open source, сейчас бесплатно, без инвесторов и наценки.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://vezdepost.ru/">
 <meta property="og:site_name" content="Vezdepost">
@@ -37,7 +37,7 @@ gtag('js',new Date());gtag('config','G-NG6Q7F0Z9N');</script>
 <meta property="og:image:alt" content="Vezdepost — один пост для 30+ платформ">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" data-i18n-content="meta.ogTitle" content="Vezdepost — планировщик постов для соцсетей и мессенджеров">
-<meta name="twitter:description" data-i18n-content="meta.ogDescription" content="Планируй и публикуй посты во все соцсети и мессенджеры из одного окна. Open source, бесплатно, без инвесторов и наценки.">
+<meta name="twitter:description" data-i18n-content="meta.ogDescription" content="Планируй и публикуй посты во все соцсети и мессенджеры из одного окна. Open source, сейчас бесплатно, без инвесторов и наценки.">
 <meta name="twitter:image" content="https://vezdepost.ru/assets/vezdepost-og.png">
 <meta name="twitter:image:alt" content="Vezdepost — один пост для 30+ платформ">
 <style>
@@ -198,6 +198,7 @@ gtag('js',new Date());gtag('config','G-NG6Q7F0Z9N');</script>
   .price-card li { font-size: 15px; color: var(--muted); padding: 5px 0 5px 26px; position: relative; }
   .price-card li::before { content: "✓"; position: absolute; left: 0; color: var(--accent2); font-weight: 700; }
   .price-card .btn { margin-top: auto; text-align: center; }
+  .price-soon { margin-top: auto; color: var(--dim); font-size: 14px; }
   .honest {
     max-width: 820px; margin: 28px auto 0; text-align: center; color: var(--dim); font-size: 14px;
     border: 1px dashed var(--line); border-radius: 12px; padding: 16px 22px;
@@ -346,40 +347,42 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <section id="pricing" class="alt">
   <div class="wrap">
     <h2 data-i18n="pricing.title">Сколько это стоит</h2>
-    <p class="sub" data-i18n="pricing.subtitle">Бесплатный тариф остаётся. Платные покрывают серверы — без инвесторов и наценки; расходы на инфраструктуру мы публикуем.</p>
+    <p class="sub" data-i18n="pricing.subtitle">Сейчас всё бесплатно: оплата ещё не включена. Ниже — тарифы, которые начнут действовать после её запуска. О дате предупредим не позднее чем за 30 дней.</p>
     <div class="price-grid">
-      <div class="price-card featured">
-        <h3 data-i18n="pricing.cloud.title">Облако</h3>
-        <div class="price-tag grad-text" data-i18n="pricing.cloud.price">0 ₽</div>
-        <p class="desc" data-i18n="pricing.cloud.description">Бесплатный тариф остаётся: до 3 каналов и 50 постов в месяц. Кто зарегистрировался до запуска оплаты, 12 месяцев пользуется сервисом без этих лимитов.</p>
+      <div class="price-card featured" data-plan="free">
+        <h3 data-i18n="pricing.free.title">Бесплатный</h3>
+        <div class="price-tag grad-text" data-i18n="pricing.free.price">0 ₽</div>
+        <p class="desc" data-i18n="pricing.free.description">Останется и после запуска оплаты. Кто зарегистрировался до запуска, ещё 12 месяцев пользуется сервисом без ограничений этого тарифа.</p>
         <ul>
-          <li data-i18n="pricing.cloud.feature1">Ничего не нужно разворачивать</li>
-          <li data-i18n="pricing.cloud.feature2">Обновления и бэкапы — наша забота</li>
-          <li data-i18n="pricing.cloud.feature3">Прозрачная экономика без наценки</li>
+          <li data-i18n="pricing.free.feature1">До 3 каналов</li>
+          <li data-i18n="pricing.free.feature2">До 50 публикаций в месяц</li>
+          <li data-i18n="pricing.free.feature3">Календарь, медиатека и все площадки облака</li>
+          <li data-i18n="pricing.free.feature4">Обновления и бэкапы — наша забота</li>
         </ul>
         <a class="btn btn-primary" href="https://app.vezdepost.ru" data-i18n="nav.openApp">Открыть приложение</a>
       </div>
-      <div class="price-card">
+      <div class="price-card" data-plan="plus">
         <h3 data-i18n="pricing.plus.title">Плюс</h3>
         <div class="price-tag" data-i18n="pricing.plus.price">290 ₽ / мес</div>
-        <p class="desc" data-i18n="pricing.plus.description">Для тех, кто ведёт много каналов и хочет поддержать серверы проекта. Оплата появится после подключения эквайринга.</p>
+        <p class="desc" data-i18n="pricing.plus.description">Или 2 900 ₽ в год. Для тех, кто ведёт много каналов.</p>
         <ul>
           <li data-i18n="pricing.plus.feature1">До 10 каналов</li>
-          <li data-i18n="pricing.plus.feature2">Посты без лимита</li>
-          <li data-i18n="pricing.plus.feature3">AI-помощник, API и вебхуки</li>
+          <li data-i18n="pricing.plus.feature2">Публикации без лимита</li>
+          <li data-i18n="pricing.plus.feature3">Публичный API и вебхуки</li>
         </ul>
-        <a class="btn btn-ghost" href="https://app.vezdepost.ru" data-i18n="nav.openApp">Открыть приложение</a>
+        <p class="price-soon" data-i18n="pricing.paymentsOff">Оплата ещё не включена, сейчас облако бесплатно.</p>
       </div>
-      <div class="price-card">
+      <div class="price-card" data-plan="team">
         <h3 data-i18n="pricing.team.title">Команда</h3>
         <div class="price-tag" data-i18n="pricing.team.price">790 ₽ / мес</div>
-        <p class="desc" data-i18n="pricing.team.description">Для агентств и редакций: несколько человек и много каналов в одном пространстве.</p>
+        <p class="desc" data-i18n="pricing.team.description">Или 7 900 ₽ в год. Для редакций и агентств: несколько человек в одном пространстве.</p>
         <ul>
           <li data-i18n="pricing.team.feature1">До 30 каналов</li>
-          <li data-i18n="pricing.team.feature2">Участники команды и роли</li>
-          <li data-i18n="pricing.team.feature3">Приоритетная поддержка</li>
+          <li data-i18n="pricing.team.feature2">Всё, что в тарифе «Плюс»</li>
+          <li data-i18n="pricing.team.feature3">Участники команды и роли</li>
+          <li data-i18n="pricing.team.feature4">Приоритетная поддержка</li>
         </ul>
-        <a class="btn btn-ghost" href="https://app.vezdepost.ru" data-i18n="nav.openApp">Открыть приложение</a>
+        <p class="price-soon" data-i18n="pricing.paymentsOff">Оплата ещё не включена, сейчас облако бесплатно.</p>
       </div>
       <div class="price-card">
         <h3 data-i18n="pricing.selfHost.title">Self-host</h3>
@@ -393,7 +396,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <a class="btn btn-ghost" href="https://github.com/FedrBodr/vezdepost" data-i18n="pricing.selfHost.instructions">Инструкция на GitHub</a>
       </div>
     </div>
-    <p class="honest" data-i18n="pricing.honest">Честно: это не бизнес, а открытый проект. Автору сейчас ничего не нужно — серверы оплачены из его кармана на пару месяцев вперёд, а там посмотрим, как пойдёт. Если понадобится подписка, она покроет ровно расходы на инфраструктуру — без наценки. И только если проект по-настоящему вырастет, часть подписки пойдёт на время человека, который его поддерживает.</p>
+    <p class="chips-note" data-i18n="pricing.count">Как считаем публикации: один пост в три канала — это три публикации. Каждый комментарий к посту или следующая часть цепочки считается отдельной публикацией.</p>
+    <p class="honest" data-i18n="pricing.honest">Честно: это не бизнес, а открытый проект. Сейчас серверы оплачены из кармана автора. Платные тарифы нужны, чтобы покрыть расходы на инфраструктуру, — без инвесторов и наценки. И только если проект по-настоящему вырастет, часть подписки пойдёт на время человека, который его поддерживает.</p>
   </div>
 </section>
 
@@ -408,7 +412,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       </details>
       <details>
         <summary data-i18n="faq.free.question">Это правда бесплатно?</summary>
-        <p data-i18n="faq.free.answer">Сейчас — да, полностью: серверы оплачены автором из своего кармана на пару месяцев вперёд. Self-host бесплатен навсегда — код открыт под AGPL-3.0. Если облаку когда-нибудь понадобится подписка, она в сумме покроет только серверы — без наценки, и чем больше подписчиков, тем ниже цена для каждого. Оплачивать время мейнтейнера имеет смысл, только если сервис сильно вырастет — сейчас автору ничего не нужно. А если до этого дойдёт, ориентир простой: рыночная зарплата founding engineer — человека, который в технологическом стартапе один тащит продукт целиком: код, серверы, релизы и поддержку. Ровно одна такая зарплата — и не больше.</p>
+        <p data-i18n="faq.free.answer">Сейчас — да, полностью: оплата ещё не включена, серверы оплачены автором из своего кармана. О запуске платных тарифов предупредим не позднее чем за 30 дней. Бесплатный тариф останется: до 3 каналов и до 50 публикаций в месяц. Кто зарегистрировался до запуска, ещё 12 месяцев пользуется сервисом без этих ограничений. Self-host бесплатен навсегда — код открыт под AGPL-3.0. Подписка покрывает только серверы — без наценки. Оплачивать время мейнтейнера имеет смысл, только если сервис сильно вырастет — сейчас автору ничего не нужно. А если до этого дойдёт, ориентир простой: рыночная зарплата founding engineer — человека, который в технологическом стартапе один тащит продукт целиком: код, серверы, релизы и поддержку. Ровно одна такая зарплата — и не больше.</p>
       </details>
       <details>
         <summary data-i18n="faq.platforms.question">Какие платформы поддерживаются?</summary>
@@ -492,7 +496,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       'meta.title': 'Vezdepost — планировщик постов для соцсетей и мессенджеров',
       'meta.description': 'Vezdepost — open-source планировщик публикаций: Telegram, MAX, X, VK и 30+ платформ. AI-developed форк Postiz с поддержкой российских мессенджеров.',
       'meta.ogTitle': 'Vezdepost — планировщик постов для соцсетей и мессенджеров',
-      'meta.ogDescription': 'Планируй и публикуй посты во все соцсети и мессенджеры из одного окна. Open source, бесплатно, без инвесторов и наценки.',
+      'meta.ogDescription': 'Планируй и публикуй посты во все соцсети и мессенджеры из одного окна. Open source, сейчас бесплатно, без инвесторов и наценки.',
       'nav.preview': 'Скриншоты',
       'nav.steps': 'Как начать',
       'nav.platforms': 'Платформы',
@@ -538,25 +542,29 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       'platforms.other': '…и другие',
       'platforms.note': 'Полный актуальный список — внутри приложения. * VK — через провайдер апстрима, где доступен.',
       'pricing.title': 'Сколько это стоит',
-      'pricing.subtitle': 'Бесплатный тариф остаётся. Платные покрывают серверы — без инвесторов и наценки; расходы на инфраструктуру мы публикуем.',
-      'pricing.cloud.title': 'Облако',
-      'pricing.cloud.price': '0 ₽',
-      'pricing.cloud.description': 'Бесплатный тариф остаётся: до 3 каналов и 50 постов в месяц. Кто зарегистрировался до запуска оплаты, 12 месяцев пользуется сервисом без этих лимитов.',
-      'pricing.cloud.feature1': 'Ничего не нужно разворачивать',
-      'pricing.cloud.feature2': 'Обновления и бэкапы — наша забота',
-      'pricing.cloud.feature3': 'Прозрачная экономика без наценки',
+      'pricing.subtitle': 'Сейчас всё бесплатно: оплата ещё не включена. Ниже — тарифы, которые начнут действовать после её запуска. О дате предупредим не позднее чем за 30 дней.',
+      'pricing.free.title': 'Бесплатный',
+      'pricing.free.price': '0 ₽',
+      'pricing.free.description': 'Останется и после запуска оплаты. Кто зарегистрировался до запуска, ещё 12 месяцев пользуется сервисом без ограничений этого тарифа.',
+      'pricing.free.feature1': 'До 3 каналов',
+      'pricing.free.feature2': 'До 50 публикаций в месяц',
+      'pricing.free.feature3': 'Календарь, медиатека и все площадки облака',
+      'pricing.free.feature4': 'Обновления и бэкапы — наша забота',
       'pricing.plus.title': 'Плюс',
       'pricing.plus.price': '290 ₽ / мес',
-      'pricing.plus.description': 'Для тех, кто ведёт много каналов и хочет поддержать серверы проекта. Оплата появится после подключения эквайринга.',
+      'pricing.plus.description': 'Или 2 900 ₽ в год. Для тех, кто ведёт много каналов.',
       'pricing.plus.feature1': 'До 10 каналов',
-      'pricing.plus.feature2': 'Посты без лимита',
-      'pricing.plus.feature3': 'AI-помощник, API и вебхуки',
+      'pricing.plus.feature2': 'Публикации без лимита',
+      'pricing.plus.feature3': 'Публичный API и вебхуки',
       'pricing.team.title': 'Команда',
       'pricing.team.price': '790 ₽ / мес',
-      'pricing.team.description': 'Для агентств и редакций: несколько человек и много каналов в одном пространстве.',
+      'pricing.team.description': 'Или 7 900 ₽ в год. Для редакций и агентств: несколько человек в одном пространстве.',
       'pricing.team.feature1': 'До 30 каналов',
-      'pricing.team.feature2': 'Участники команды и роли',
-      'pricing.team.feature3': 'Приоритетная поддержка',
+      'pricing.team.feature2': 'Всё, что в тарифе «Плюс»',
+      'pricing.team.feature3': 'Участники команды и роли',
+      'pricing.team.feature4': 'Приоритетная поддержка',
+      'pricing.paymentsOff': 'Оплата ещё не включена, сейчас облако бесплатно.',
+      'pricing.count': 'Как считаем публикации: один пост в три канала — это три публикации. Каждый комментарий к посту или следующая часть цепочки считается отдельной публикацией.',
       'pricing.selfHost.title': 'Self-host',
       'pricing.selfHost.price': '0 ₽',
       'pricing.selfHost.description': 'Код полностью открыт (AGPL-3.0). Разверни на своём сервере и пользуйся без ограничений.',
@@ -564,13 +572,13 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       'pricing.selfHost.feature2': 'Docker-развёртывание',
       'pricing.selfHost.feature3': 'Синхронизация с апстримом Postiz',
       'pricing.selfHost.instructions': 'Инструкция на GitHub',
-      'pricing.honest': 'Честно: это не бизнес, а открытый проект. Автору сейчас ничего не нужно — серверы оплачены из его кармана на пару месяцев вперёд, а там посмотрим, как пойдёт. Если понадобится подписка, она покроет ровно расходы на инфраструктуру — без наценки. И только если проект по-настоящему вырастет, часть подписки пойдёт на время человека, который его поддерживает.',
+      'pricing.honest': 'Честно: это не бизнес, а открытый проект. Сейчас серверы оплачены из кармана автора. Платные тарифы нужны, чтобы покрыть расходы на инфраструктуру, — без инвесторов и наценки. И только если проект по-настоящему вырастет, часть подписки пойдёт на время человека, который его поддерживает.',
       'faq.title': 'Частые вопросы',
       'faq.subtitle': 'Коротко о главном.',
       'faq.difference.question': 'Чем Vezdepost отличается от Postiz?',
       'faq.difference.answer': 'Vezdepost — открытый форк Postiz с фокусом на российские платформы: добавлена поддержка мессенджера MAX, интерфейс на русском, хостинг и поддержка в РФ. Форк регулярно синхронизируется с апстримом, так что все новые возможности Postiz появляются и здесь.',
       'faq.free.question': 'Это правда бесплатно?',
-      'faq.free.answer': 'Сейчас — да, полностью: серверы оплачены автором из своего кармана на пару месяцев вперёд. Self-host бесплатен навсегда — код открыт под AGPL-3.0. Если облаку когда-нибудь понадобится подписка, она в сумме покроет только серверы — без наценки, и чем больше подписчиков, тем ниже цена для каждого. Оплачивать время мейнтейнера имеет смысл, только если сервис сильно вырастет — сейчас автору ничего не нужно. А если до этого дойдёт, ориентир простой: рыночная зарплата founding engineer — человека, который в технологическом стартапе один тащит продукт целиком: код, серверы, релизы и поддержку. Ровно одна такая зарплата — и не больше.',
+      'faq.free.answer': 'Сейчас — да, полностью: оплата ещё не включена, серверы оплачены автором из своего кармана. О запуске платных тарифов предупредим не позднее чем за 30 дней. Бесплатный тариф останется: до 3 каналов и до 50 публикаций в месяц. Кто зарегистрировался до запуска, ещё 12 месяцев пользуется сервисом без этих ограничений. Self-host бесплатен навсегда — код открыт под AGPL-3.0. Подписка покрывает только серверы — без наценки. Оплачивать время мейнтейнера имеет смысл, только если сервис сильно вырастет — сейчас автору ничего не нужно. А если до этого дойдёт, ориентир простой: рыночная зарплата founding engineer — человека, который в технологическом стартапе один тащит продукт целиком: код, серверы, релизы и поддержку. Ровно одна такая зарплата — и не больше.',
       'faq.platforms.question': 'Какие платформы поддерживаются?',
       'faq.platforms.answer': 'Больше тридцати: Telegram, MAX, X, Instagram, VK, YouTube, TikTok, LinkedIn, Mastodon, Bluesky и другие. Актуальный список всегда виден внутри приложения при подключении канала.',
       'faq.safety.question': 'Мои токены и данные в безопасности?',
@@ -655,25 +663,29 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       'platforms.other': '…and others',
       'platforms.note': 'The complete current list is available in the app. * VK uses the upstream provider where available.',
       'pricing.title': 'How much does it cost?',
-      'pricing.subtitle': 'The free plan stays. Paid plans cover the servers — no investors, no markup; we publish our infrastructure costs.',
-      'pricing.cloud.title': 'Cloud',
-      'pricing.cloud.price': '0 ₽',
-      'pricing.cloud.description': 'The free plan stays: up to 3 channels and 50 posts a month. Anyone who signed up before payments launch keeps using the service without these limits for 12 months.',
-      'pricing.cloud.feature1': 'Nothing to deploy',
-      'pricing.cloud.feature2': 'Updates and backups handled for you',
-      'pricing.cloud.feature3': 'Transparent economics with no markup',
+      'pricing.subtitle': 'Everything is free for now: payments are not enabled yet. Below are the plans that take effect once they launch. We will announce the date at least 30 days in advance.',
+      'pricing.free.title': 'Free',
+      'pricing.free.price': '₽0',
+      'pricing.free.description': 'It stays after payments launch. If you sign up before the launch, you use the service without this plan’s limits for another 12 months.',
+      'pricing.free.feature1': 'Up to 3 channels',
+      'pricing.free.feature2': 'Up to 50 publications a month',
+      'pricing.free.feature3': 'Calendar, media library, and every platform in the cloud',
+      'pricing.free.feature4': 'Updates and backups handled for you',
       'pricing.plus.title': 'Plus',
-      'pricing.plus.price': '290 ₽ / month',
-      'pricing.plus.description': 'For people who run many channels and want to support the project servers. Payment will open once acquiring is connected.',
+      'pricing.plus.price': '₽290 / month',
+      'pricing.plus.description': 'Or ₽2,900 a year. For people who run many channels.',
       'pricing.plus.feature1': 'Up to 10 channels',
-      'pricing.plus.feature2': 'Unlimited posts',
-      'pricing.plus.feature3': 'AI assistant, API and webhooks',
+      'pricing.plus.feature2': 'Unlimited publications',
+      'pricing.plus.feature3': 'Public API and webhooks',
       'pricing.team.title': 'Team',
-      'pricing.team.price': '790 ₽ / month',
-      'pricing.team.description': 'For agencies and newsrooms: several people and many channels in one workspace.',
+      'pricing.team.price': '₽790 / month',
+      'pricing.team.description': 'Or ₽7,900 a year. For newsrooms and agencies: several people in one workspace.',
       'pricing.team.feature1': 'Up to 30 channels',
-      'pricing.team.feature2': 'Team members and roles',
-      'pricing.team.feature3': 'Priority support',
+      'pricing.team.feature2': 'Everything in Plus',
+      'pricing.team.feature3': 'Team members and roles',
+      'pricing.team.feature4': 'Priority support',
+      'pricing.paymentsOff': 'Payments are not enabled yet; the cloud is free for now.',
+      'pricing.count': 'How we count: one post sent to three channels is three publications. Each comment on a post or next part of a thread is a separate publication.',
       'pricing.selfHost.title': 'Self-hosted',
       'pricing.selfHost.price': 'Free',
       'pricing.selfHost.description': 'The code is fully open under AGPL-3.0. Deploy it on your own server and use it without limits.',
@@ -681,13 +693,13 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       'pricing.selfHost.feature2': 'Docker deployment',
       'pricing.selfHost.feature3': 'Synced with upstream Postiz',
       'pricing.selfHost.instructions': 'Instructions on GitHub',
-      'pricing.honest': 'Honestly, this is an open project, not a business. The author needs nothing from it right now: the servers are paid out of pocket for a few months, and then we will see how it goes. If a subscription becomes necessary, it will cover infrastructure costs only, with no markup. Only if the project genuinely grows would part of it support the time of the person maintaining it.',
+      'pricing.honest': 'Honestly, this is an open project, not a business. Right now the author pays for the servers out of pocket. Paid plans are there to cover infrastructure costs, with no investors or markup. Only if the project genuinely grows would part of the subscription support the time of the person maintaining it.',
       'faq.title': 'Frequently asked questions',
       'faq.subtitle': 'The essentials, briefly.',
       'faq.difference.question': 'How is Vezdepost different from Postiz?',
       'faq.difference.answer': 'Vezdepost is an open Postiz fork focused on regional platforms: it adds support for the MAX messenger, a Russian interface, and hosting and support in Russia. The fork is synchronized with upstream regularly, so new Postiz features arrive here too.',
       'faq.free.question': 'Is it really free?',
-      'faq.free.answer': 'Yes, completely free for now: the author has paid for the servers out of pocket for a few months. Self-hosting stays free because the code is available under AGPL-3.0. If the cloud service ever needs a subscription, the total will cover server costs only, with no markup, and each user’s share will fall as the user base grows. Supporting maintainer time would make sense only if the service grows substantially; nothing is needed now. If that happens, the benchmark is simple: the market compensation of one founding engineer — the person who owns the whole product in a technology startup, including code, servers, releases, and support. One such role, and no more.',
+      'faq.free.answer': 'Yes, completely free for now: payments are not enabled yet, and the author pays for the servers out of pocket. We will announce the launch of paid plans at least 30 days in advance. The free plan stays: up to 3 channels and up to 50 publications a month. If you sign up before the launch, you use the service without these limits for another 12 months. Self-hosting stays free because the code is available under AGPL-3.0. The subscription covers server costs only, with no markup. Supporting maintainer time would make sense only if the service grows substantially; nothing is needed now. If that happens, the benchmark is simple: the market compensation of one founding engineer — the person who owns the whole product in a technology startup, including code, servers, releases, and support. One such role, and no more.',
       'faq.platforms.question': 'Which platforms are supported?',
       'faq.platforms.answer': 'More than thirty, including Telegram, MAX, X, Instagram, VK, YouTube, TikTok, LinkedIn, Mastodon, Bluesky, and others. The current list is always visible when you connect a channel in the app.',
       'faq.safety.question': 'Are my tokens and data safe?',

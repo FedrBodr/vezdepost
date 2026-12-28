@@ -1,0 +1,44 @@
+# Landing pricing and offer Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
+
+**Goal:** Одинаковые цены и лимиты на лендинге и в оферте, RU и EN, без заглушек.
+
+**Architecture:** Статичный HTML с i18n-словарями. Эталон значений — таблица `TARIFFS` в `deploy/landing/index.spec.ts`; тесты сверяют с ней карточки, оферту и `llms.txt`.
+
+**Tech Stack:** HTML, vitest, jsdom.
+
+**Spec:** `docs/superpowers/specs/2026-12-28-landing-pricing-offer-design.md`
+
+## Global Constraints
+
+- Не менять `pricing.ts`, compose и код оплаты.
+- Слова «зарплата» нет нигде, кроме FAQ «Это правда бесплатно?» (`docs/PROJECT.md`).
+- Текст в разметке равен русскому словарю: без JS страница должна читаться.
+
+## Review Focus
+
+- Страница без JS (робот банка) показывает старый текст — тест «разметка = словарь ru».
+- Число поменяли в RU и забыли в EN — тест идёт по обоим языкам.
+- Тариф обещает AI при выключенном ключе — тест сверяется с `docker-compose.yaml`.
+- Карточки не помещаются на 360 px — проверка в браузере.
+
+### Task 1: Перенос PR #20 и #11
+
+- [x] cherry-pick `72decd978`, `b7b92c960`; конфликты в пользу prod плюс ссылка на `/terms/`; `node deploy/blog/build.mjs`.
+- [x] `pnpm exec vitest run deploy/landing deploy/blog deploy/production-config.spec.ts`
+
+### Task 2: Цены и лимиты совпадают
+
+**Files:** Modify `deploy/landing/index.html`, `deploy/landing/terms/index.html`, `deploy/landing/llms.txt`; Test `deploy/landing/index.spec.ts`
+
+**Interfaces:** `.price-card[data-plan="free|plus|team"]`; ключи оферты `price.now`, `price.free`, `price.paid`, `price.count`, `price.early`.
+
+- [x] Тесты блока «tariffs» с таблицей `TARIFFS`: карточки, оферта, `llms.txt`, счёт публикаций, «оплата не включена», 30 дней, нет заглушек и НДС, нет AI, разметка = словарь ru. Тест PR #11 «publishes no prices of its own» удалить: он охранял отсутствие цен.
+- [x] Запустить, убедиться, что падают по сути.
+- [x] Править тексты до зелёного.
+- [x] Обновить `docs/PROJECT.md`, коммит.
+
+### Task 3: Проверка в браузере
+
+- [x] Скриншоты `#pricing`, FAQ и `/terms/` на 360, 390, 768, 1280 px, RU и EN; горизонтальной прокрутки нет.

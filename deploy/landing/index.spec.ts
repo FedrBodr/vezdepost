@@ -766,16 +766,6 @@ describe('terms of service and public offer', () => {
     expect(document.querySelector('#price a')?.getAttribute('href')).toBe('/#pricing');
   });
 
-  it('publishes no prices of its own: plans are priced only where users see them', () => {
-    // Paid plans are not on sale yet; a price may appear here only together
-    // with the same price on the landing #pricing section.
-    const { window } = createTerms();
-    for (const language of ['ru', 'en'] as const) {
-      const { translations } = window.__termsI18n;
-      expect(translations[language]['price.paid']).not.toMatch(/\d\s*(₽|руб|RUB)/);
-    }
-  });
-
   it('names the seller once in the English contacts', () => {
     const { document } = createTerms({ locale: 'en-US' });
     const contacts = document.querySelector('[data-i18n-html="contacts.body"]')?.textContent || '';
@@ -797,6 +787,208 @@ describe('terms of service and public offer', () => {
     expect(
       readFileSync(join(process.cwd(), 'deploy/landing/sitemap.xml'), 'utf8')
     ).toContain('<loc>https://vezdepost.ru/terms/</loc>');
+  });
+});
+
+// The proposed tariffs, pending the owner's approval. This table is the
+// reference: change a value here and the tests list every place on the landing,
+// in the offer and in llms.txt that still shows the old one.
+const TARIFFS = {
+  free: { month: 0, year: 0, channels: 3, posts: 50 },
+  plus: { month: 290, year: 2900, channels: 10 },
+  team: { month: 790, year: 7900, channels: 30 },
+};
+const NOTICE_DAYS = 30;
+const EARLY_USER_MONTHS = 12;
+
+describe('tariffs on the landing and in the offer', () => {
+  const languages = ['ru', 'en'] as const;
+  type Language = (typeof languages)[number];
+
+  const normalize = (text?: string | null) =>
+    (text || '').replace(/\s+/g, ' ').trim();
+  const money = (language: Language, value: number) =>
+    language === 'ru'
+      ? `${String(value).replace(/\B(?=(\d{3})+$)/g, ' ')} ₽`
+      : `₽${value.toLocaleString('en-US')}`;
+  const amounts = (text: string) =>
+    (text.match(/₽\d[\d,]*|\d[\d ]*₽/g) || []).map((match) =>
+      Number(match.replace(/\D/g, ''))
+    );
+  const channels = (language: Language, value: number) =>
+    language === 'ru'
+      ? new RegExp(`до ${value} (подключённых )?каналов`, 'i')
+      : new RegExp(`up to ${value} (connected )?channels`, 'i');
+  const postsPerMonth = (language: Language) =>
+    language === 'ru'
+      ? new RegExp(`до ${TARIFFS.free.posts} публикаций в месяц`, 'i')
+      : new RegExp(`up to ${TARIFFS.free.posts} publications (a|per) month`, 'i');
+
+  const landing = (language: Language) => {
+    const page = createLanding();
+    page.window.__landingI18n.applyLanguage(language);
+    return page;
+  };
+  const card = (language: Language, plan: keyof typeof TARIFFS) =>
+    normalize(
+      landing(language).document.querySelector(
+        `#pricing .price-card[data-plan="${plan}"]`
+      )?.textContent
+    );
+  const offer = (language: Language) => {
+    const page = createTerms();
+    page.window.__termsI18n.applyLanguage(language);
+    return page;
+  };
+  const offerPrice = (language: Language) =>
+    normalize(offer(language).document.querySelector('#price')?.textContent);
+
+  it('charges ten months for a year', () => {
+    for (const { month, year } of Object.values(TARIFFS)) {
+      expect(year).toBe(month * 10);
+    }
+  });
+
+  it.each(languages)('shows every price and limit on the %s cards', (language) => {
+    expect(amounts(card(language, 'free'))).toEqual([0]);
+    expect(card(language, 'free')).toMatch(channels(language, TARIFFS.free.channels));
+    expect(card(language, 'free')).toMatch(postsPerMonth(language));
+    for (const plan of ['plus', 'team'] as const) {
+      const { month, year } = TARIFFS[plan];
+      expect(amounts(card(language, plan)), plan).toEqual([month, year]);
+      expect(card(language, plan), plan).toMatch(
+        channels(language, TARIFFS[plan].channels)
+      );
+    }
+  });
+
+  it.each(languages)('repeats the same prices and limits in the %s offer', (language) => {
+    const text = offerPrice(language);
+    const { free, plus, team } = TARIFFS;
+    expect(amounts(text)).toEqual([plus.month, plus.year, team.month, team.year]);
+    for (const { channels: limit } of [free, plus, team]) {
+      expect(text).toMatch(channels(language, limit));
+    }
+    expect(text).toMatch(postsPerMonth(language));
+  });
+
+  it('repeats the same prices and limits in llms.txt', () => {
+    const text = normalize(
+      readFileSync(join(process.cwd(), 'deploy/landing/llms.txt'), 'utf8')
+    );
+    for (const plan of ['plus', 'team'] as const) {
+      expect(text).toContain(money('ru', TARIFFS[plan].month));
+      expect(text).toContain(money('ru', TARIFFS[plan].year));
+      expect(text).toMatch(channels('ru', TARIFFS[plan].channels));
+    }
+    expect(text).toMatch(channels('ru', TARIFFS.free.channels));
+    expect(text).toMatch(postsPerMonth('ru'));
+  });
+
+  it.each(languages)('repeats the free limits in the %s FAQ', (language) => {
+    const answer =
+      landing(language).window.__landingI18n.translations[language][
+        'faq.free.answer'
+      ];
+    expect(answer).toMatch(channels(language, TARIFFS.free.channels));
+    expect(answer).toMatch(postsPerMonth(language));
+  });
+
+  // countPostsFromDay counts Post rows: one per channel and per thread part.
+  it.each(languages)('explains in %s that every channel is a separate publication', (language) => {
+    const rule =
+      language === 'ru'
+        ? /в три канала.*три публикации.*(комментарий|часть цепочки).*отдельн/i
+        : /three channels.*three publications.*(comment|thread).*separate/i;
+    expect(normalize(landing(language).document.querySelector('#pricing')?.textContent)).toMatch(rule);
+    expect(offerPrice(language)).toMatch(rule);
+  });
+
+  it.each(languages)('says in %s that payments are off and the launch is announced in advance', (language) => {
+    const off =
+      language === 'ru' ? /оплата( в сервисе)? (ещё )?не включена/i : /payments are not (enabled|open) yet/i;
+    const notice =
+      language === 'ru'
+        ? new RegExp(`за ${NOTICE_DAYS} дней`)
+        : new RegExp(`${NOTICE_DAYS} days`);
+    const free = language === 'ru' ? /сейчас.*бесплатн/i : /free/i;
+    const { document, window } = landing(language);
+    const texts = {
+      subtitle: normalize(document.querySelector('#pricing .sub')?.textContent),
+      faq: window.__landingI18n.translations[language]['faq.free.answer'],
+      offer: offerPrice(language),
+    };
+    for (const [place, text] of Object.entries(texts)) {
+      expect(text, place).toMatch(off);
+      expect(text, place).toMatch(notice);
+      expect(text, place).toMatch(free);
+    }
+    for (const plan of ['plus', 'team'] as const) {
+      expect(card(language, plan), plan).toMatch(off);
+    }
+    expect(normalize(document.querySelector('.badge')?.textContent)).toMatch(
+      language === 'ru' ? /сейчас бесплатно/ : /free for now/
+    );
+  });
+
+  it.each(languages)('keeps the early users promise the same in %s', (language) => {
+    const promise =
+      language === 'ru'
+        ? new RegExp(`${EARLY_USER_MONTHS} месяцев`)
+        : new RegExp(`${EARLY_USER_MONTHS} months`);
+    expect(card(language, 'free')).toMatch(promise);
+    expect(offerPrice(language)).toMatch(promise);
+    expect(
+      landing(language).window.__landingI18n.translations[language]['faq.free.answer']
+    ).toMatch(promise);
+  });
+
+  it.each(languages)('drops the old %s promise of a price split among users', (language) => {
+    const text = Object.values(
+      landing(language).window.__landingI18n.translations[language]
+    ).join(' ');
+    expect(text).not.toMatch(/поровну|тем ниже цена|split equally|share will fall/i);
+    expect(text).not.toMatch(/если .{0,30}понадобится подписка|if a subscription/i);
+  });
+
+  it.each(languages)('promises notice and a protected paid period on %s price changes', (language) => {
+    const changes = normalize(offer(language).document.querySelector('#changes')?.textContent);
+    expect(changes).toMatch(
+      language === 'ru'
+        ? new RegExp(`Об изменении цен.*за ${NOTICE_DAYS} дней.*не применяется к уже оплаченному периоду`)
+        : new RegExp(`price changes.*${NOTICE_DAYS} days.*does not apply to a period already paid for`, 'i')
+    );
+  });
+
+  it.each(languages)('leaves no placeholders or unconfirmed tax claims in %s', (language) => {
+    for (const { document } of [landing(language), offer(language)]) {
+      document.querySelectorAll('script, style').forEach((node) => node.remove());
+      const text = normalize(document.body.textContent);
+      expect(text).not.toMatch(/\[[^\]]*\]|\b(TODO|TBD|XXX)\b|\?\?\?|уточнить|подставить/);
+      expect(text).not.toMatch(/НДС|\bVAT\b/);
+    }
+  });
+
+  it.each(languages)('does not sell the AI assistant in %s while the cloud has no AI key', (language) => {
+    const compose = readFileSync(join(process.cwd(), 'docker-compose.yaml'), 'utf8');
+    expect(compose).toContain("OPENAI_API_KEY: ''");
+    const text = `${normalize(landing(language).document.querySelector('#pricing')?.textContent)} ${offerPrice(language)}`;
+    expect(text).not.toMatch(/\bAI\b|ИИ(?![а-яё])/);
+  });
+
+  it('serves the Russian copy in the markup for readers without JavaScript', () => {
+    for (const [html, { ru }] of [
+      [landingHtml, landing('ru').window.__landingI18n.translations],
+      [termsHtml, offer('ru').window.__termsI18n.translations],
+    ] as const) {
+      const { document } = new JSDOM(html).window;
+      const plain = document.createElement('div');
+      for (const node of document.querySelectorAll('[data-i18n], [data-i18n-html]')) {
+        const key = node.getAttribute('data-i18n') || node.getAttribute('data-i18n-html')!;
+        plain.innerHTML = ru[key];
+        expect(normalize(node.textContent), key).toBe(normalize(plain.textContent));
+      }
+    }
   });
 });
 
