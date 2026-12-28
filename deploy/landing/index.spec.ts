@@ -17,8 +17,8 @@ const termsHtml = readFileSync(
   'utf8'
 );
 
-// Public seller requisites. The address is the region and town only:
-// the seller's home address is never published.
+// Public seller requisites. Footers show the region and town only; the full
+// correspondence address appears in the offer and nowhere else.
 const LEGAL_ADDRESS = {
   ru: 'Кировская область, г. Яранск',
   en: 'Yaransk, Kirov Region',
@@ -27,6 +27,20 @@ const LEGAL_FOOTER = {
   ru: `ИП Рокина Татьяна Сергеевна · ИНН 433903178209 · ОГРНИП 326430000074285<br>${LEGAL_ADDRESS.ru} · <a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/Tatasi3D">Telegram @Tatasi3D</a>`,
   en: `Sole proprietor T. S. Rokina · INN 433903178209 · OGRNIP 326430000074285<br>${LEGAL_ADDRESS.en} · <a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/Tatasi3D">Telegram @Tatasi3D</a>`,
 };
+// Pending from the owner. Put the real address here first: the tests then list
+// every place in the offer that still shows the placeholder.
+const CORRESPONDENCE_ADDRESS = {
+  ru: '[адрес для корреспонденции]',
+  en: '[correspondence address]',
+};
+// Where buyers send claims and questions.
+const MAX_BOT_URL = 'https://max.ru/id772373964340_bot';
+const CLAIM_CONTACTS = [
+  'https://t.me/FedrBodr',
+  'tel:+79963620514',
+  MAX_BOT_URL,
+  'mailto:fedrbodr@gmail.com',
+];
 const PREVIOUS_REQUISITES = [
   'Федоренко',
   'Fedorenko',
@@ -689,10 +703,19 @@ describe('public seller requisites', () => {
     for (const [page, html] of Object.entries(publicPages())) {
       for (const previous of PREVIOUS_REQUISITES) {
         // The blog author byline is authorship, not seller requisites.
-        const checked = html.replace(/Дмитрий Федоренко|Dmitry Fedorenko/g, '');
+        // The MAX bot id contains digits of a previous INN, the link itself is current.
+        const checked = html
+          .replace(/Дмитрий Федоренко|Dmitry Fedorenko/g, '')
+          .replaceAll(MAX_BOT_URL, '');
         expect(checked, `${page}: ${previous}`).not.toContain(previous);
       }
-      expect(html, page).not.toMatch(/ул\.|д\. \d|St\. \d/);
+      const withoutOfferAddress =
+        page === 'terms/index.html'
+          ? html
+              .replaceAll(CORRESPONDENCE_ADDRESS.ru, '')
+              .replaceAll(CORRESPONDENCE_ADDRESS.en, '')
+          : html;
+      expect(withoutOfferAddress, page).not.toMatch(/ул\.|д\. \d|St\. \d/);
     }
   });
 });
@@ -773,6 +796,37 @@ describe('terms of service and public offer', () => {
     expect(contacts.match(/T\. S\. Rokina/g)).toHaveLength(1);
     expect(contacts).toContain('@FedrBodr, acting on behalf of sole proprietor T. S. Rokina');
     expect(contacts).toContain('433903178209');
+  });
+
+  it.each(['ru', 'en'] as const)('lists every claim contact in the %s refund, disputes and contacts', (language) => {
+    const { document } = createTerms({ locale: language === 'ru' ? 'ru-RU' : 'en-US' });
+
+    for (const key of ['refund.how', 'disputes.body', 'contacts.body']) {
+      const links = Array.from(
+        document.querySelectorAll(`[data-i18n-html="${key}"] a`)
+      ).map((link) => link.getAttribute('href'));
+      expect(links, key).toEqual(expect.arrayContaining(CLAIM_CONTACTS));
+    }
+  });
+
+  it.each(['ru', 'en'] as const)('shows the correspondence address in the %s operator and contacts', (language) => {
+    const { document } = createTerms({ locale: language === 'ru' ? 'ru-RU' : 'en-US' });
+
+    for (const key of ['intro.operator', 'contacts.body']) {
+      expect(document.querySelector(`[data-i18n-html="${key}"]`)?.textContent, key).toContain(
+        CORRESPONDENCE_ADDRESS[language]
+      );
+    }
+  });
+
+  // Fails on purpose until the owner sends the address: do not merge before that.
+  it('has no correspondence address placeholder left', () => {
+    const placeholders = termsHtml.split('\n').flatMap((line, index) =>
+      /\[(адрес для корреспонденции|correspondence address)\]/.test(line)
+        ? [`deploy/landing/terms/index.html:${index + 1}`]
+        : []
+    );
+    expect(placeholders).toEqual([]);
   });
 
   it('is linked from the footer of every other public page and from the sitemap', () => {
