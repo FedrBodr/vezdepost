@@ -130,6 +130,8 @@ describe('language selector', () => {
 
     await waitFor(() => expect(i18next.resolvedLanguage).toBe('ar'));
     expect(document.cookie).toContain('i18next=ar');
+    // the proxy must not replace a language the person picked here
+    expect(document.cookie).toContain('i18next-source=chosen');
     expect(document.documentElement.lang).toBe('ar');
     expect(document.documentElement.dir).toBe('rtl');
     await waitFor(() =>
