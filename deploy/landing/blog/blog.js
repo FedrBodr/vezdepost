@@ -38,3 +38,13 @@ document.addEventListener('click', function (e) {
   if (typeof ym === 'function') ym(110559699, 'reachGoal', goal);
   if (typeof gtag === 'function') gtag('event', goal, { link_url: a.href });
 });
+
+// Язык страницы блога переносится на главную, чтобы «Цены» из английской статьи
+// не открывались по-русски. Ключ — тот же, что у переключателя лендинга.
+document.addEventListener('click', function (e) {
+  var a = e.target.closest ? e.target.closest('a') : null;
+  if (!a || a.origin !== location.origin || a.pathname.indexOf('/blog/') === 0) return;
+  try {
+    localStorage.setItem('vezdepost-language', document.documentElement.lang);
+  } catch (error) {}
+});

@@ -1,0 +1,59 @@
+<!--
+{
+  "title": "Can you schedule a message on VK?",
+  "h1": "Can you schedule a message on VK?",
+  "description": "You cannot send a private VK message on a timer: the feature does not exist. Where it does (Telegram, MAX), how not to forget, and why I have not built a tool for it yet.",
+  "translationOf": "otlozhennoe-soobshchenie-vk",
+  "order": 8,
+  "published": "2026-12-28",
+  "updated": "2026-12-28",
+  "lead": "I make Vezdepost, a post scheduler, and found out by accident that thousands of people search for a way to schedule private messages on VK. There is no such feature. Before building a tool for it, I am checking whether anyone needs one, and this article is the check.",
+  "card": "The feature does not exist. Where it does, how to manage without it, and why this article tests demand for a tool.",
+  "related": ["schedule-vk-posts", "schedule-telegram-post", "schedule-post-in-max"]
+}
+-->
+<div class="answer">
+  <p><strong>In short:</strong> you cannot send a <strong>private message</strong> on VK on a timer, whether in the app, on the website, or in group chats (I checked in October 2026, and VK’s updates as of November 2026 did not add it). Only <a href="/blog/en/schedule-vk-posts/">wall posts</a> have a timer. In Telegram and MAX, scheduled sending works in any chat.</p>
+</div>
+
+<h2 id="how-i-found-out">How I found out</h2>
+<p>I make <a href="https://vezdepost.ru">Vezdepost</a>, a free post scheduler for Telegram, MAX, and VK. To promote it, I wrote an article in Russian about scheduled VK posts and opened the Google statistics a couple of months later.</p>
+<p>From September 1 to November 14, 2026, the article got <strong>3,387 impressions</strong> in search. But about <strong>85% of the queries were not about posts</strong>. They were about private messages: “can you send a scheduled message on VK”, “how to send a message on a timer”. People want to write in the evening and send in the morning, or send a greeting exactly at midnight.</p>
+<p>I checked the VK app and website, and there is no such button. Disappearing messages have a timer, but it deletes the message rather than sending it later.</p>
+
+<h2 id="testing-demand">Why I have not built a tool yet</h2>
+<p>My first thought was to build one. Then I looked at what it takes.</p>
+<ul>
+  <li><strong>There is no honest way to send a message for you.</strong> The service would need access to your account and all your chats, and VK is closing message access to third-party apps. In September 2026 new API restrictions stopped even Kate Mobile, a popular VK client, from working.</li>
+  <li><strong>The honest option is a reminder.</strong> You give a bot the text and the time, and at the right moment it sends you the finished text and a link to the chat. You send it yourself in one tap, and nobody gets access to your page.</li>
+</ul>
+<p>I do not want to build even a reminder blindly. So I wrote this article first: <strong>if people come to it, I will build the tool</strong>. If not, Telegram and an alarm clock are enough.</p>
+<div class="note">
+  <p>Do you need such a reminder? Send me one line on <a href="https://t.me/FedrBodr">Telegram</a>: who you wanted to send a scheduled message to, and why. Every message is a vote for building it.</p>
+</div>
+
+<h2 id="what-works">What works today</h2>
+<h3>Telegram</h3>
+<p>Write a message, <strong>hold the send button</strong> (right-click on a computer), and choose “Schedule Message”. In a private chat the same menu has “Send When Online”. It works in groups too; channels are covered in <a href="/blog/en/schedule-telegram-post/">a separate article</a>.</p>
+<h3>MAX</h3>
+<p>MAX has had the same feature since January 26, 2026: hold the send button and choose “Send later” («Отправить позже»). In a channel the option is called “Schedule post” («Запланировать пост»); see <a href="/blog/en/schedule-post-in-max/">how to schedule a post in MAX</a>.</p>
+<h3>VK: a reminder to yourself</h3>
+<ol>
+  <li>Write the text in advance, in your notes or right in the chat’s message field.</li>
+  <li>Set a reminder for the right time. Telegram is handy for this: write the text in “Saved Messages”, hold the send button, and choose “Set a Reminder”. You will get a notification with your text on time.</li>
+  <li>Copy the text to VK and send it.</li>
+</ol>
+<p>If the message is for many people, such as an announcement to subscribers, publish it as a <a href="/blog/en/schedule-vk-posts/">scheduled post</a>: VK does have a timer for those.</p>
+
+<h2 id="risks">Be careful with “scheduled VK message” bots</h2>
+<p>Services that promise to send a private message on a timer ask for your login and password, a VK sign-in with access to messages, or “the link from the address bar”, which hides an access key. With it, the service sees all your chats. Automated sending can get your page restricted, and the service itself may stop working any day. If you have already entered your password, change it and end other sessions in the VK security settings.</p>
+
+<h2 id="faq">Frequently asked questions</h2>
+<dl class="faq">
+  <dt>Can I send a scheduled message on VK?</dt>
+  <dd>No. As of November 2026 VK has no scheduled sending for private messages, whether in the app, on the website, or in group chats. You can only schedule a wall post.</dd>
+  <dt>How do I send a VK message on a timer?</dt>
+  <dd>There is no built-in way. Prepare the text and set yourself a reminder. If the person is on Telegram or MAX, schedule the message there.</dd>
+  <dt>Can Vezdepost send private messages?</dt>
+  <dd>No, and it will not write on your behalf. Vezdepost schedules posts to VK communities and to Telegram and MAX channels: you write once, and it goes out everywhere on time. It is free: <a href="https://app.vezdepost.ru">try it</a>.</dd>
+</dl>

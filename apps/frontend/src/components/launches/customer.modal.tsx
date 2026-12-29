@@ -1,12 +1,99 @@
 'use client';
 
-import React, { FC, useCallback, useEffect, useState } from 'react';
+import React, { FC, FormEvent, useCallback, useState } from 'react';
+import clsx from 'clsx';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { Integration } from '@prisma/client';
-import useSWR from 'swr';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { Button } from '@gitroom/react/form/button';
+import { Input } from '@gitroom/react/form/input';
+import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import {
+  NO_PROJECT,
+  Project,
+  useProjects,
+} from '@gitroom/frontend/components/launches/helpers/use.projects';
+import { useProjectName } from '@gitroom/frontend/components/launches/project.group';
+
+// Creates a project, or renames the one it gets
+export const ProjectNameForm: FC<{
+  project?: Project;
+  onSave: (project: Project) => Promise<void> | void;
+}> = (props) => {
+  const { project, onSave } = props;
+  const t = useT();
+  const fetch = useFetch();
+  const toaster = useToaster();
+  const [name, setName] = useState(project?.name || '');
+  const [loading, setLoading] = useState(false);
+  const save = useCallback(
+    async (e: FormEvent) => {
+      e.preventDefault();
+      if (loading) {
+        return;
+      }
+      setLoading(true);
+      try {
+        const response = await fetch(
+          project
+            ? `/integrations/customers/${project.id}`
+            : '/integrations/customers',
+          {
+            method: project ? 'PUT' : 'POST',
+            body: JSON.stringify({ name: name.trim() }),
+          }
+        );
+        if (!response.ok) {
+          // the length is limited by the field, a 400 is a name that is taken
+          toaster.show(
+            response.status === 400
+              ? t(
+                  'project_name_exists',
+                  'A project with this name already exists'
+                )
+              : t('project_save_error', 'Could not save the project'),
+            'warning'
+          );
+          return;
+        }
+        const id = project?.id || (await response.json()).id;
+        await onSave({ id, name: name.trim() });
+      } catch (err) {
+        toaster.show(
+          t('project_save_error', 'Could not save the project'),
+          'warning'
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [name, project, onSave, loading, t]
+  );
+  return (
+    <form onSubmit={save}>
+      <Input
+        name="name"
+        disableForm={true}
+        autoFocus={true}
+        autoComplete="off"
+        maxLength={100}
+        label={t('project_name', 'Project name')}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+      />
+      <Button
+        type="submit"
+        className="mt-[16px]"
+        loading={loading}
+        disabled={!name.trim()}
+      >
+        {t('save', 'Save')}
+      </Button>
+    </form>
+  );
+};
+
 export const CustomerModal: FC<{
   integration: Integration & {
     customer?: {
@@ -17,66 +104,69 @@ export const CustomerModal: FC<{
   onClose: () => void;
 }> = (props) => {
   const t = useT();
-
   const fetch = useFetch();
+  const toaster = useToaster();
   const { onClose, integration } = props;
-  const [customer, setCustomer] = useState(
-    integration.customer?.name || undefined
-  );
   const modal = useModals();
-  const loadCustomers = useCallback(async () => {
-    return (await fetch('/integrations/customers')).json();
-  }, []);
-  const removeFromCustomer = useCallback(async () => {
-    saveCustomer(true);
-  }, []);
-  const saveCustomer = useCallback(
-    async (removeCustomer?: boolean) => {
-      if (!customer) {
-        return;
-      }
-      await fetch(`/integrations/${integration.id}/customer-name`, {
+  const projectName = useProjectName();
+  const { data: projects, mutate } = useProjects();
+  const [create, setCreate] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const current = integration.customer?.id || NO_PROJECT;
+
+  const moveToProject = useCallback(
+    async (project: Project) => {
+      setLoading(true);
+      const response = await fetch(`/integrations/${integration.id}/group`, {
         method: 'PUT',
         body: JSON.stringify({
-          name: removeCustomer ? '' : customer,
+          group: project.id === NO_PROJECT ? '' : project.id,
         }),
-      });
+      }).catch(() => undefined);
+      mutate();
+      if (!response?.ok) {
+        setLoading(false);
+        setCreate(false);
+        toaster.show(
+          t('project_save_error', 'Could not save the project'),
+          'warning'
+        );
+        return;
+      }
       modal.closeAll();
       onClose();
     },
-    [customer]
+    [integration.id, onClose, mutate, t]
   );
-  const { data } = useSWR('/customers', loadCustomers);
-  return (
-    <div className="relative w-full">
-      <div className="mb-[80px] flex flex-col gap-[6px]">
-        <label htmlFor="customer-name" className="text-[14px] text-white">
-          {t('select_customer_label', 'Select Customer')}
-        </label>
-        <input
-          id="customer-name"
-          list="customer-name-options"
-          value={customer ?? ''}
-          onChange={(e) => setCustomer(e.target.value)}
-          placeholder={t('start_typing', 'Start typing...')}
-          autoComplete="off"
-          className="bg-newBgColorInner h-[42px] border-newTableBorder border rounded-[8px] text-textColor placeholder-textColor px-[16px] text-[14px] outline-none"
-        />
-        <datalist id="customer-name-options">
-          {(data?.map((p: any) => p.name) || []).map((name: string) => (
-            <option key={name} value={name} />
-          ))}
-        </datalist>
-      </div>
 
-      <div className="my-[16px] flex gap-[10px]">
-        <Button onClick={() => saveCustomer()}>{t('save', 'Save')}</Button>
-        {!!integration?.customer?.name && (
-          <Button className="bg-red-700" onClick={removeFromCustomer}>
-            {t('remove_from_customer', 'Remove from customer')}
-          </Button>
-        )}
+  if (create) {
+    return <ProjectNameForm onSave={moveToProject} />;
+  }
+
+  return (
+    <div className="flex flex-col gap-[16px]">
+      <div className="flex flex-col gap-[4px] max-h-[400px] overflow-y-auto scrollbar scrollbar-thumb-fifth scrollbar-track-newBgColor">
+        {[...(projects || []), { id: NO_PROJECT, name: '' }].map((project) => (
+          <button
+            key={project.id}
+            type="button"
+            aria-pressed={project.id === current}
+            disabled={loading || project.id === current}
+            onClick={() => moveToProject(project)}
+            className={clsx(
+              'shrink-0 min-h-[42px] px-[16px] rounded-[8px] text-[14px] text-start truncate',
+              project.id === current
+                ? 'text-textItemFocused bg-boxFocused'
+                : 'hover:bg-boxHover'
+            )}
+          >
+            {projectName(project)}
+          </button>
+        ))}
       </div>
+      <Button disabled={loading} onClick={() => setCreate(true)}>
+        {t('project_create', 'Create project')}
+      </Button>
     </div>
   );
 };

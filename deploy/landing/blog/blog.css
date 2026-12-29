@@ -41,6 +41,11 @@ a:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; border
 .nav-links { display: flex; gap: 22px; margin-left: auto; }
 .nav-links a { font-size: 14px; text-decoration: none; color: var(--dim); }
 .nav-links a:hover { color: var(--text); }
+.language-switcher { display: flex; align-items: center; gap: 5px; color: var(--dim); font-size: 12px; }
+.language-switcher a { padding: 5px 3px; color: var(--dim); font-weight: 700; text-decoration: none; }
+.language-switcher a:hover, .language-switcher a[aria-current] { color: var(--text); }
+/* Полное меню в одну строку помещается от 1060px, уже — короткое, как на лендинге. */
+@media (max-width: 1059px) { .nav-wide { display: none; } }
 
 /* ---------- buttons ---------- */
 .btn { display: inline-block; padding: 13px 26px; border-radius: 10px; font-size: 16px; font-weight: 600;
@@ -48,7 +53,7 @@ a:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; border
 .btn:hover { opacity: .88; transform: translateY(-1px); }
 .btn-primary { background: linear-gradient(120deg, var(--accent1), var(--accent3)); color: #fff; }
 .btn-primary:hover { color: #fff; }
-.btn-small { padding: 8px 16px; font-size: 14px; }
+.btn-small { padding: 8px 18px; font-size: 14px; }
 
 /* ---------- blog index ---------- */
 .blog-hero { padding: 72px 0 36px; }

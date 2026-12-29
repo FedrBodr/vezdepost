@@ -222,6 +222,7 @@ Use the following social media platforms: ${JSON.stringify(
         properties.map((p) => ({
           id: p.id,
           platform: p.identifier,
+          project: p.customer?.name,
           profilePicture: p.picture,
           additionalSettings: p.additionalSettings,
         }))

@@ -42,14 +42,10 @@ const publicPages = (): Record<string, string> => {
       'utf8'
     ),
   };
-  const blogDir = join(process.cwd(), 'deploy/landing/blog');
-  pages['blog/index.html'] = readFileSync(join(blogDir, 'index.html'), 'utf8');
-  for (const entry of readdirSync(blogDir, { withFileTypes: true })) {
-    if (entry.isDirectory()) {
-      pages[`blog/${entry.name}/index.html`] = readFileSync(
-        join(blogDir, entry.name, 'index.html'),
-        'utf8'
-      );
+  const landingDir = join(process.cwd(), 'deploy/landing');
+  for (const file of readdirSync(join(landingDir, 'blog'), { recursive: true, encoding: 'utf8' })) {
+    if (file.endsWith('index.html')) {
+      pages[`blog/${file}`] = readFileSync(join(landingDir, 'blog', file), 'utf8');
     }
   }
   return pages;
@@ -242,7 +238,7 @@ describe('landing translations', () => {
       expect(document.querySelector('#pricing h2')?.textContent).toBe(pricing);
       expect(document.querySelector('#faq h2')?.textContent).toBe(faq);
       expect(document.querySelector('#services h2')?.textContent).toContain(
-        language === 'ru' ? 'до 7 дней' : 'in up to 7 days'
+        language === 'ru' ? 'на ваших серверах' : 'on your own servers'
       );
     }
   );
@@ -649,7 +645,7 @@ declare global {
 describe('public seller requisites', () => {
   it('shows the same requisites footer on every public page', () => {
     for (const [page, html] of Object.entries(publicPages())) {
-      expect(html, page).toContain(LEGAL_FOOTER.ru);
+      expect(html, page).toContain(page.startsWith('blog/en/') ? LEGAL_FOOTER.en : LEGAL_FOOTER.ru);
     }
   });
 
@@ -664,7 +660,7 @@ describe('public seller requisites', () => {
     for (const [page, html] of Object.entries(publicPages())) {
       for (const previous of PREVIOUS_REQUISITES) {
         // The blog author byline is authorship, not seller requisites.
-        const checked = html.replace(/Дмитрий Федоренко/g, '');
+        const checked = html.replace(/Дмитрий Федоренко|Dmitry Fedorenko/g, '');
         expect(checked, `${page}: ${previous}`).not.toContain(previous);
       }
       expect(html, page).not.toMatch(/ул\.|д\. \d|St\. \d/);

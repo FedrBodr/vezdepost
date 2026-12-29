@@ -10,6 +10,7 @@ import React, {
 } from 'react';
 import {
   CalendarContext,
+  inProject,
   Integrations,
   useCalendar,
   useNow,
@@ -170,7 +171,7 @@ const usePostActions = (onMutate?: () => void) => {
   const fetch = useFetch();
   const modal = useModals();
   const toaster = useToaster();
-  const { integrations, reloadCalendarView } = useCalendar();
+  const { integrations, reloadCalendarView, customer } = useCalendar();
 
   const mutate = useCallback(() => {
     reloadCalendarView();
@@ -225,6 +226,7 @@ const usePostActions = (onMutate?: () => void) => {
                   }
                 : {})}
               allIntegrations={integrations.map((p) => ({ ...p }))}
+              project={customer}
               reopenModal={editPost(post)}
               mutate={mutate}
               integrations={
@@ -246,7 +248,7 @@ const usePostActions = (onMutate?: () => void) => {
         title: ``,
       });
     },
-    [integrations, fetch, modal, mutate, toaster, t]
+    [integrations, customer, fetch, modal, mutate, toaster, t]
   );
 
   const copyDebugJson = useCallback(
@@ -419,13 +421,19 @@ const DaySlotColumn: FC<{ option: any[]; startDate: string }> = memo(
 
 export const DayView = () => {
   const calendar = useCalendar();
-  const { integrations, posts, startDate } = calendar;
+  const { integrations, posts, startDate, customer, selectedChannels } =
+    calendar;
 
   // Set dayjs locale based on current language
   const currentLanguage = i18next.resolvedLanguage || 'en';
   dayjs.locale(currentLanguage);
 
   const options = useMemo(() => {
+    const channels = integrations.filter(
+      (p) =>
+        inProject(customer)(p) &&
+        (!selectedChannels || selectedChannels.includes(p.id))
+    );
     const createdPosts = posts.map((post) => ({
       integration: [integrations.find((i) => i.id === post.integration.id)!],
       image: post?.integration?.picture || '',
@@ -441,7 +449,7 @@ export const DayView = () => {
         groupBy(
           [
             ...createdPosts,
-            ...integrations.flatMap((p) =>
+            ...channels.flatMap((p) =>
               p.time.flatMap((t) => ({
                 integration: p,
                 identifier: p?.identifier,
@@ -457,7 +465,7 @@ export const DayView = () => {
       ),
       (p) => p[0].time
     );
-  }, [integrations, posts]);
+  }, [integrations, posts, customer, selectedChannels]);
 
   // the now line goes right before the first upcoming slot
   const now = useNow();
@@ -786,6 +794,7 @@ export const CalendarColumn: FC<{
     signature,
     loading,
     currentHour,
+    customer,
   } = useCalendar();
   const modal = useModals();
   const fetch = useFetch();
@@ -977,6 +986,7 @@ export const CalendarColumn: FC<{
           integrations={integrations.slice(0).map((p) => ({
             ...p,
           }))}
+          project={customer}
           mutate={reloadCalendarView}
           {...(signature?.id && !set
             ? {
@@ -1001,7 +1011,7 @@ export const CalendarColumn: FC<{
       ),
       size: '80%',
     });
-  }, [integrations, getDate, sets, signature]);
+  }, [integrations, getDate, sets, signature, customer]);
 
   const addProvider = useAddProvider();
   return (

@@ -1,0 +1,86 @@
+<!--
+{
+  "title": "How to schedule a post in a MAX channel",
+  "h1": "How to schedule a post in a MAX channel",
+  "description": "How to schedule a post in a MAX channel with the built-in tools, where to find scheduled posts, and how to plan one post for MAX, Telegram, and VK at once.",
+  "translationOf": "otlozhennyj-post-v-max",
+  "order": 1,
+  "published": "2026-12-28",
+  "updated": "2026-12-28",
+  "lead": "MAX, the Russian messenger, has built-in scheduling: prepare a post in advance and the app publishes it at the time you set. Here is how to do it, where to find scheduled posts afterwards, and when the built-in feature is no longer enough.",
+  "card": "The built-in way in 4 steps, where to find the queue, and how to schedule for several channels at once.",
+  "related": ["cross-posting-to-max", "create-max-channel", "schedule-telegram-post"]
+}
+-->
+<div class="answer">
+  <p><strong>In short:</strong> yes, you can schedule a post in MAX. Write it in your channel, <strong>press and hold the send button</strong>, choose “Schedule post” («Запланировать пост»), set the date and time, and confirm. MAX publishes it at that moment even if you are offline.</p>
+</div>
+
+<h2 id="how-to">How to schedule a post in a MAX channel</h2>
+<p>The feature is built into the messenger and free. The channel owner and administrators with posting rights can schedule posts.</p>
+<ol>
+  <li>Open your channel and write the post: text, photo, or video, just as you would for a regular post.</li>
+  <li>Do not tap the send button. <strong>Press and hold</strong> it until a menu appears.</li>
+  <li>Choose <strong>“Schedule post”</strong> («Запланировать пост»).</li>
+  <li>Pick a date in the calendar, set the time, and confirm. The post joins the queue.</li>
+</ol>
+<p>You can close the app after that: MAX publishes the post on its side.</p>
+<div class="note">
+  <p>The MAX interface changes quickly. If the send button menu has no scheduling option, update the app first: the feature reached the mobile version before the others.</p>
+</div>
+
+<h2 id="find">Where to find and edit scheduled posts</h2>
+<p>Scheduled posts are kept in the channel separately from published ones. Open the list of scheduled posts in the channel to:</p>
+<ul>
+  <li>see the whole queue and the time of each post;</li>
+  <li>edit the text or move the post to another time;</li>
+  <li>delete a post you no longer need.</li>
+</ul>
+<p>Only channel administrators see scheduled posts. Subscribers see a post when it is published.</p>
+
+<h2 id="limits">What built-in scheduling cannot do</h2>
+<p>For one channel, the built-in feature is usually enough. It gets inconvenient when you have several:</p>
+<ul>
+  <li><strong>Each channel is separate.</strong> You have to schedule the same post three times for three channels.</li>
+  <li><strong>There is no shared calendar.</strong> You cannot see on one screen what goes out in MAX, Telegram, and VK, and when.</li>
+  <li><strong>It covers MAX only.</strong> If you also have readers in Telegram and VK, you prepare their posts by hand.</li>
+  <li><strong>There is no teamwork.</strong> Preparing posts with a colleague or client is awkward.</li>
+</ul>
+<p>Post schedulers exist for exactly this.</p>
+
+<h2 id="several-channels">How to schedule one post for MAX, Telegram, and VK</h2>
+<p><a href="https://app.vezdepost.ru">Vezdepost</a> is an open-source post scheduler that supports MAX. You write a post once, select the channels, and pick a time. The service publishes it everywhere.</p>
+<h3>Connect a MAX channel</h3>
+<ol>
+  <li>Sign up at <a href="https://app.vezdepost.ru">app.vezdepost.ru</a>. It is free for now.</li>
+  <li>Click “Add Channel”, choose <strong>MAX</strong>, then choose what you are connecting: a channel or a group.</li>
+  <li>Open the Vezdepost bot, add it to your channel, and make it an <strong>administrator</strong> that can read and send messages.</li>
+  <li>Publish the short command Vezdepost shows you in the channel, then check the connection in Vezdepost.</li>
+</ol>
+<p>Your MAX password is not needed. The bot you added does the publishing, and you can remove it at any time.</p>
+<h3>Schedule the post</h3>
+<ol>
+  <li>Create a post in the Vezdepost calendar and select channels, for example MAX and Telegram.</li>
+  <li>If one platform needs different text, edit it for that channel only.</li>
+  <li>Choose the date and time and add the post to the calendar.</li>
+</ol>
+<p>You can attach photos or an MP4 video. Vezdepost waits until MAX has processed the video, then publishes the whole post.</p>
+<h3>Statistics after publishing</h3>
+<p>The analytics section of Vezdepost shows how many views each MAX post got and how many subscribers the channel has. It collects the same numbers for Telegram and VK, so you can compare platforms on one screen.</p>
+<p>For more on publishing to several platforms, read <a href="/blog/en/cross-posting-to-max/">“Cross-posting to MAX: how to publish to Telegram, MAX, and VK at once”</a>.</p>
+
+<h2 id="faq">Frequently asked questions</h2>
+<dl class="faq">
+  <dt>Can I schedule a post in a MAX group rather than a channel?</dt>
+  <dd>MAX can schedule regular chat messages too. Vezdepost also publishes on schedule to both MAX channels and groups.</dd>
+  <dt>Is scheduling in MAX paid?</dt>
+  <dd>No, the built-in feature is free. Vezdepost is free for now too, and its code is open.</dd>
+  <dt>Can I schedule a post from a computer?</dt>
+  <dd>The desktop and web versions of MAX catch up with the mobile app over time. If the option is missing, schedule from your phone, or use Vezdepost, which works in any desktop browser.</dd>
+  <dt>Can I schedule a video in MAX?</dt>
+  <dd>Yes. Built-in scheduling works with video. Vezdepost can also schedule MP4 videos for MAX and other channels at once.</dd>
+  <dt>Where can I see post views in a MAX channel?</dt>
+  <dd>If you publish through Vezdepost, post views and subscriber counts appear in its analytics section next to Telegram and VK.</dd>
+  <dt>How do I publish one post to several MAX channels at once?</dt>
+  <dd>With the built-in tools, only one channel at a time. In Vezdepost, select all the channels you need in a single post.</dd>
+</dl>

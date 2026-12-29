@@ -1,7 +1,7 @@
 'use client';
 
 import useSWR from 'swr';
-import { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { capitalize, orderBy } from 'lodash';
 import clsx from 'clsx';
 import ImageWithFallback from '@gitroom/react/helpers/image.with.fallback';
@@ -15,15 +15,18 @@ import { PlugsContext } from '@gitroom/frontend/components/plugs/plugs.context';
 import { Plug } from '@gitroom/frontend/components/plugs/plug';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { LoadingComponent } from '@gitroom/frontend/components/layout/loading';
+import { useIntegrationList } from '@gitroom/frontend/components/launches/helpers/use.integration.list';
+import {
+  NO_PROJECT,
+  useProjectGroups,
+} from '@gitroom/frontend/components/launches/helpers/use.projects';
+import { CurrentProjectGroup } from '@gitroom/frontend/components/launches/project.group.current';
 export const Plugs = () => {
   const fetch = useFetch();
   const router = useRouter();
-  const [current, setCurrent] = useState(0);
+  const [current, setCurrent] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(false);
   const toaster = useToaster();
-  const load = useCallback(async () => {
-    return (await (await fetch('/integrations/list')).json()).integrations;
-  }, []);
   const load2 = useCallback(async (path: string) => {
     return await (await fetch(path)).json();
   }, []);
@@ -40,15 +43,7 @@ export const Plugs = () => {
       refreshWhenOffline: false,
     }
   );
-  const { data, isLoading } = useSWR('analytics-list', load, {
-    revalidateOnFocus: false,
-    revalidateOnReconnect: false,
-    revalidateIfStale: false,
-    revalidateOnMount: true,
-    refreshWhenHidden: false,
-    refreshWhenOffline: false,
-    fallbackData: [],
-  });
+  const { data, isLoading } = useIntegrationList();
 
   const t = useT();
 
@@ -64,9 +59,12 @@ export const Plugs = () => {
       ['desc', 'asc', 'asc']
     );
   }, [data, plugList]);
+  const groups = useProjectGroups(sortedIntegrations);
   const currentIntegration = useMemo(() => {
-    return sortedIntegrations[current];
-  }, [current, sortedIntegrations]);
+    return (
+      sortedIntegrations.find((p) => p.id === current) || groups[0]?.values[0]
+    );
+  }, [current, sortedIntegrations, groups]);
   const currentIntegrationPlug = useMemo(() => {
     const plug = plugList?.plugs?.find(
       (f: any) => f?.identifier === currentIntegration?.identifier
@@ -115,71 +113,84 @@ export const Plugs = () => {
         </div>
       ) : (
         <>
-          <div className="flex flex-wrap gap-[8px]">
-            {sortedIntegrations.map((integration, index) => (
-              <div
-                key={integration.id}
-                onClick={() => {
-                  if (integration.refreshNeeded) {
-                    toaster.show(
-                      'Please refresh the integration from the calendar',
-                      'warning'
-                    );
-                    return;
-                  }
-                  setRefresh(true);
-                  setTimeout(() => {
-                    setRefresh(false);
-                  }, 10);
-                  setCurrent(index);
-                }}
-                className={clsx(
-                  'flex gap-[8px] items-center px-[12px] py-[8px] rounded-[8px] hover:bg-boxHover cursor-pointer',
-                  currentIntegration.id === integration.id
-                    ? 'bg-boxHover'
-                    : 'opacity-40 hover:opacity-100'
+          <div className="flex flex-col gap-[12px]">
+            {groups.map((group) => (
+              <CurrentProjectGroup
+                key={group.id}
+                current={group.values.some(
+                  (p) => p.id === currentIntegration.id
                 )}
+                project={group}
+                count={group.values.length}
+                titled={groups.some((p) => p.id !== NO_PROJECT)}
+                className="flex flex-wrap gap-[8px]"
               >
-                <div
-                  className={clsx(
-                    'relative rounded-full flex justify-center items-center',
-                    integration.disabled && 'opacity-50'
-                  )}
-                >
-                  {(integration.inBetweenSteps ||
-                    integration.refreshNeeded) && (
-                    <div className="absolute start-0 top-0 w-[36px] h-[36px] cursor-pointer">
-                      <div className="bg-red-500 w-[15px] h-[15px] rounded-full start-0 -top-[5px] absolute z-[200] text-[10px] flex justify-center items-center">
-                        !
-                      </div>
-                      <div className="bg-primary/60 w-[36px] h-[36px] start-0 top-0 absolute rounded-full z-[199]" />
+                {group.values.map((integration) => (
+                  <div
+                    key={integration.id}
+                    onClick={() => {
+                      if (integration.refreshNeeded) {
+                        toaster.show(
+                          'Please refresh the integration from the calendar',
+                          'warning'
+                        );
+                        return;
+                      }
+                      setRefresh(true);
+                      setTimeout(() => {
+                        setRefresh(false);
+                      }, 10);
+                      setCurrent(integration.id);
+                    }}
+                    className={clsx(
+                      'flex gap-[8px] items-center px-[12px] py-[8px] rounded-[8px] hover:bg-boxHover cursor-pointer',
+                      currentIntegration.id === integration.id
+                        ? 'bg-boxHover'
+                        : 'opacity-40 hover:opacity-100'
+                    )}
+                  >
+                    <div
+                      className={clsx(
+                        'relative rounded-full flex justify-center items-center',
+                        integration.disabled && 'opacity-50'
+                      )}
+                    >
+                      {(integration.inBetweenSteps ||
+                        integration.refreshNeeded) && (
+                        <div className="absolute start-0 top-0 w-[36px] h-[36px] cursor-pointer">
+                          <div className="bg-red-500 w-[15px] h-[15px] rounded-full start-0 -top-[5px] absolute z-[200] text-[10px] flex justify-center items-center">
+                            !
+                          </div>
+                          <div className="bg-primary/60 w-[36px] h-[36px] start-0 top-0 absolute rounded-full z-[199]" />
+                        </div>
+                      )}
+                      <ImageWithFallback
+                        fallbackSrc={`/icons/platforms/${integration.identifier}.png`}
+                        src={integration.picture}
+                        className="rounded-[8px]"
+                        alt={integration.identifier}
+                        width={36}
+                        height={36}
+                      />
+                      <SafeImage
+                        src={`/icons/platforms/${integration.identifier}.png`}
+                        className="rounded-[8px] absolute z-10 bottom-[-5px] -end-[5px] border border-fifth"
+                        alt={integration.identifier}
+                        width={18.41}
+                        height={18.41}
+                      />
                     </div>
-                  )}
-                  <ImageWithFallback
-                    fallbackSrc={`/icons/platforms/${integration.identifier}.png`}
-                    src={integration.picture}
-                    className="rounded-[8px]"
-                    alt={integration.identifier}
-                    width={36}
-                    height={36}
-                  />
-                  <SafeImage
-                    src={`/icons/platforms/${integration.identifier}.png`}
-                    className="rounded-[8px] absolute z-10 bottom-[-5px] -end-[5px] border border-fifth"
-                    alt={integration.identifier}
-                    width={18.41}
-                    height={18.41}
-                  />
-                </div>
-                <div
-                  className={clsx(
-                    'max-w-[160px] whitespace-nowrap text-ellipsis overflow-hidden',
-                    integration.disabled && 'opacity-50'
-                  )}
-                >
-                  {integration.name}
-                </div>
-              </div>
+                    <div
+                      className={clsx(
+                        'max-w-[160px] whitespace-nowrap text-ellipsis overflow-hidden',
+                        integration.disabled && 'opacity-50'
+                      )}
+                    >
+                      {integration.name}
+                    </div>
+                  </div>
+                ))}
+              </CurrentProjectGroup>
             ))}
           </div>
           <PlugsContext.Provider value={currentIntegrationPlug}>

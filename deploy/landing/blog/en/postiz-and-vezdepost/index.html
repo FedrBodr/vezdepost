@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-5JNQTLP2');</script>
+<!-- End Google Tag Manager -->
+<!-- Google Analytics 4 -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-NG6Q7F0Z9N"></script>
+<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}
+gtag('js',new Date());gtag('config','G-NG6Q7F0Z9N');</script>
+<!-- End Google Analytics 4 -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Postiz and Vezdepost: what the Russian-focused fork adds</title>
+<meta name="description" content="Postiz is an open-source social media scheduler. What its cloud costs, how good its Russian interface is, and what the Vezdepost fork adds: MAX, VK communities, a free cloud.">
+<link rel="canonical" href="https://vezdepost.ru/blog/en/postiz-and-vezdepost/">
+<link rel="alternate" hreflang="ru" href="https://vezdepost.ru/blog/postiz-na-russkom/">
+<link rel="alternate" hreflang="en" href="https://vezdepost.ru/blog/en/postiz-and-vezdepost/">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/favicon-192.png">
+<link rel="icon" type="image/png" sizes="120x120" href="/assets/favicon-120.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
+<meta property="og:title" content="Postiz and Vezdepost: what the Russian-focused fork adds">
+<meta property="og:description" content="Postiz is an open-source social media scheduler. What its cloud costs, how good its Russian interface is, and what the Vezdepost fork adds: MAX, VK communities, a free cloud.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://vezdepost.ru/blog/en/postiz-and-vezdepost/">
+<meta property="og:site_name" content="Vezdepost">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="https://vezdepost.ru/assets/vezdepost-og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Postiz and Vezdepost: what the Russian-focused fork adds">
+<meta name="twitter:description" content="Postiz is an open-source social media scheduler. What its cloud costs, how good its Russian interface is, and what the Vezdepost fork adds: MAX, VK communities, a free cloud.">
+<meta name="twitter:image" content="https://vezdepost.ru/assets/vezdepost-og.png">
+<meta property="article:published_time" content="2026-12-28">
+<meta property="article:modified_time" content="2026-12-28">
+<link rel="stylesheet" href="/blog/blog.css">
+<script type="application/ld+json">
+[
+  {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    "headline": "Postiz and Vezdepost: what the fork adds",
+    "description": "Postiz is an open-source social media scheduler. What its cloud costs, how good its Russian interface is, and what the Vezdepost fork adds: MAX, VK communities, a free cloud.",
+    "datePublished": "2026-12-28",
+    "dateModified": "2026-12-28",
+    "inLanguage": "en",
+    "mainEntityOfPage": "https://vezdepost.ru/blog/en/postiz-and-vezdepost/",
+    "image": "https://vezdepost.ru/assets/vezdepost-og.png",
+    "author": {
+      "@type": "Person",
+      "name": "Dmitry Fedorenko",
+      "url": "https://t.me/FedrBodr"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "Vezdepost",
+      "url": "https://vezdepost.ru/",
+      "logo": {
+        "@type": "ImageObject",
+        "url": "https://vezdepost.ru/assets/vezdepost-logo.png"
+      }
+    }
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "Vezdepost",
+        "item": "https://vezdepost.ru/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Blog",
+        "item": "https://vezdepost.ru/blog/en/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 3,
+        "name": "Postiz and Vezdepost: what the fork adds",
+        "item": "https://vezdepost.ru/blog/en/postiz-and-vezdepost/"
+      }
+    ]
+  }
+]
+</script>
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-5JNQTLP2"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+
+<header class="site-header">
+  <div class="wrap nav">
+    <a class="nav-logo" href="/" aria-label="Vezdepost home page">
+      <img src="/assets/vezdepost-logo.png" alt="" width="28" height="28">
+      <span class="grad-text">Vezdepost</span>
+    </a>
+    <nav class="nav-links" aria-label="Site sections">
+      <a class="nav-wide" href="/#preview">Screenshots</a>
+      <a class="nav-wide" href="/#steps">How to get started</a>
+      <a href="/#platforms">Platforms</a>
+      <a href="/#pricing">Pricing</a>
+      <a class="nav-wide" href="/#faq">FAQ</a>
+      <a class="nav-wide" href="/#services">Services</a>
+      <a href="/blog/en/">Blog</a>
+    </nav>
+    <div class="language-switcher" role="group" aria-label="Language">
+      <a href="/blog/postiz-na-russkom/" hreflang="ru" aria-label="Русский">RU</a>
+      <span aria-hidden="true">/</span>
+      <a href="/blog/en/postiz-and-vezdepost/" hreflang="en" aria-current="true" aria-label="English">EN</a>
+    </div>
+    <a class="btn btn-primary btn-small" href="https://app.vezdepost.ru">Open the app</a>
+  </div>
+</header>
+
+<main class="wrap article-wrap">
+  <nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/">Vezdepost</a> <span aria-hidden="true">/</span> <a href="/blog/en/">Blog</a></nav>
+  <article class="article">
+    <h1>Postiz and Vezdepost: what the fork adds</h1>
+    <p class="meta">Dmitry Fedorenko · <time datetime="2026-12-28">December 28, 2026</time> · 4 min read</p>
+    <p class="lead">Postiz is one of the best-known open-source post schedulers: a calendar, publishing to dozens of social networks, teamwork, and analytics. Here is what it can do, what it costs, whether it has a Russian interface, and why we made Vezdepost, a Postiz fork for Telegram, MAX, and VK.</p>
+<nav class="toc" aria-label="Contents">
+  <p class="toc-title">Contents</p>
+  <ol>
+    <li><a href="#what-is-it">What Postiz is</a></li>
+    <li><a href="#price">What Postiz costs</a></li>
+    <li><a href="#russian">Does Postiz have a Russian interface?</a></li>
+    <li><a href="#platforms">Which platforms Postiz supports</a></li>
+    <li><a href="#vezdepost">How Vezdepost differs from Postiz</a></li>
+    <li><a href="#get-started">How to get started</a></li>
+    <li><a href="#faq">Frequently asked questions</a></li>
+  </ol>
+</nav>
+
+<div class="answer">
+  <p><strong>In short:</strong> Postiz is an open-source social media scheduler with its code on GitHub. You can switch its interface to Russian, but the Postiz cloud is paid (from $29 a month) and does not support MAX. <a href="https://app.vezdepost.ru">Vezdepost</a> is an open-source Postiz fork: the same scheduler plus MAX, VK communities, an improved Russian translation, and a free cloud.</p>
+</div>
+
+<h2 id="what-is-it">What Postiz is</h2>
+<p><strong>Postiz</strong> schedules posts for social networks and messengers. It is developed by Gitroom, and the source code is open on GitHub (<code>gitroomhq/postiz-app</code>) under the AGPL-3.0 license.</p>
+<p>What Postiz can do:</p>
+<ul>
+  <li>plan posts in a calendar and publish them on schedule;</li>
+  <li>send one post to several social networks at once;</li>
+  <li>store media and drafts;</li>
+  <li>support teamwork and collect channel analytics;</li>
+  <li>connect AI agents that prepare and publish posts.</li>
+</ul>
+<p>You can use Postiz in two ways: in the cloud at postiz.com or on your own server.</p>
+
+<h2 id="price">What Postiz costs</h2>
+<p>The Postiz cloud is paid. The pricing page (checked on November 15, 2026) listed these prices:</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Plan</th><th>Per month</th><th>Per month, billed yearly</th></tr></thead>
+  <tbody>
+    <tr><td>Standard</td><td>$29</td><td>$23</td></tr>
+    <tr><td>Team</td><td>$39</td><td>$31</td></tr>
+    <tr><td>Pro</td><td>$49</td><td>$39</td></tr>
+    <tr><td>Ultimate</td><td>$99</td><td>$79</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Every plan has a 7-day trial. The cloud has no free plan. Check current prices at <a href="https://postiz.com/pricing">postiz.com/pricing</a>.</p>
+<p>You can host Postiz on your own server for free, since the code is open. The server, updates, backups, and the connection of every social network are then up to you. Many platforms require you to create a developer app and get it approved.</p>
+
+<h2 id="russian">Does Postiz have a Russian interface?</h2>
+<p>Yes, you can choose Russian in the Postiz interface. The community translates it, so some screens and hints may stay in English or read like machine translation. Postiz help and documentation are in English.</p>
+<p>In Vezdepost we improve the Russian translation: we translate new screens, emails, and hints, and name platforms the way users in Russia do.</p>
+
+<h2 id="platforms">Which platforms Postiz supports</h2>
+<p>Postiz works with more than thirty platforms, including Telegram, Discord, Facebook, Instagram, Threads, LinkedIn, Bluesky, X, TikTok, YouTube, Pinterest, Reddit, Mastodon, WordPress, dev.to, and Hashnode. VK is supported for a personal page.</p>
+<p>What Postiz lacks that matters for an audience in Russia:</p>
+<ul>
+  <li><strong>the MAX messenger</strong>, neither channels nor groups;</li>
+  <li><strong>VK communities</strong> as a separate channel, that is, publishing as a community rather than a personal page.</li>
+</ul>
+
+<h2 id="vezdepost">How Vezdepost differs from Postiz</h2>
+<p><a href="https://app.vezdepost.ru">Vezdepost</a> is an open-source Postiz fork. It is the same scheduler with the same calendar, editor, and teamwork, with additions for Telegram, MAX, and VK:</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th></th><th>Postiz (cloud)</th><th>Vezdepost (cloud)</th></tr></thead>
+  <tbody>
+    <tr><td>Price</td><td>from $29 a month, 7-day trial</td><td>free for now, no card</td></tr>
+    <tr><td>MAX</td><td>no</td><td>channels and groups, photos and MP4 videos</td></tr>
+    <tr><td>VK</td><td>personal page</td><td>personal page and communities</td></tr>
+    <tr><td>Telegram</td><td>channels and groups</td><td>channels and groups, plus the @vezde_post_bot bot for posting from a phone</td></tr>
+    <tr><td>Telegram, MAX, and VK analytics</td><td>none for Telegram and VK; MAX is not supported</td><td>post views and subscribers on all three</td></tr>
+    <tr><td>Russian interface</td><td>community translation</td><td>improved for these platforms</td></tr>
+    <tr><td>Code</td><td>open, AGPL-3.0</td><td>open, AGPL-3.0</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Vezdepost pulls changes from Postiz once a week, so new features of the original reach the fork too. The Vezdepost cloud runs on servers in Russia, and support is based there as well. We do not rename Postiz’s internal modules and variables: if you have deployed Postiz before, Vezdepost deploys the same way.</p>
+<p>The Vezdepost cloud currently offers Telegram, MAX, VK, LinkedIn, Tumblr, Discord, Mastodon, Bluesky, Lemmy, Nostr, WordPress, dev.to, Hashnode, and Listmonk. On your own server, all Postiz platforms are available.</p>
+
+<h2 id="get-started">How to get started</h2>
+<h3>In the cloud</h3>
+<ol>
+  <li>Sign up at <a href="https://app.vezdepost.ru">app.vezdepost.ru</a> with an email address or Google.</li>
+  <li>Click “Add Channel” and start with Telegram or MAX. It takes a couple of minutes.</li>
+  <li>Create a post, select channels, and choose a time.</li>
+</ol>
+<h3>On your own server</h3>
+<p>The Vezdepost code is open on <a href="https://github.com/FedrBodr/vezdepost">GitHub</a>. It deploys with Docker, just like Postiz. If you need help deploying it on your infrastructure, message the author on Telegram: <a href="https://t.me/FedrBodr">@FedrBodr</a>.</p>
+
+<h2 id="faq">Frequently asked questions</h2>
+<dl class="faq">
+  <dt>Is Postiz free?</dt>
+  <dd>The Postiz code is free and open, and you can host it yourself. The cloud version at postiz.com is paid, from $29 a month, with a 7-day trial.</dd>
+  <dt>Is Postiz available in Russian?</dt>
+  <dd>Yes, the interface settings include Russian. Vezdepost improves and extends the translation.</dd>
+  <dt>Does Postiz support MAX?</dt>
+  <dd>No. The Vezdepost fork adds MAX support: you can publish on schedule to MAX channels and groups together with Telegram and VK.</dd>
+  <dt>Can I switch from Postiz to Vezdepost?</dt>
+  <dd>Yes. They are built the same way, so the workflow is familiar. In the Vezdepost cloud you connect channels again: sign up and add them in a few clicks.</dd>
+  <dt>Do the licenses of Vezdepost and Postiz differ?</dt>
+  <dd>No. Both projects are distributed under AGPL-3.0, and the Postiz copyright notices are kept.</dd>
+</dl>
+
+<aside class="cta" aria-label="Try Vezdepost">
+  <p class="cta-title">One post, straight to Telegram, MAX, and VK</p>
+  <p>Vezdepost publishes on schedule to all your connected channels from one place. Free for now, open source.</p>
+  <a class="btn btn-primary" href="https://app.vezdepost.ru">Schedule your first post</a>
+</aside>
+
+  </article>
+<section class="related" aria-label="Read next">
+  <h2 class="related-title">Read next</h2>
+  <ul class="cards">
+    <li class="card">
+      <a href="/blog/en/auto-posting-services/">
+        <span class="card-title">Auto-posting services for Telegram, MAX, and VK: a 2026 comparison</span>
+        <span class="card-text">Prices, free options, platforms, and MAX connection in SMMplanner, SmmBox, and Vezdepost, from their official sites.</span>
+        <span class="card-meta">December 28, 2026 · 6 min</span>
+      </a>
+    </li>
+    <li class="card">
+      <a href="/blog/en/cross-posting-to-max/">
+        <span class="card-title">Cross-posting to MAX: how to publish to Telegram, MAX, and VK at once</span>
+        <span class="card-text">Mirror bot or scheduler: how they differ, which to choose, and how to set one up in 10 minutes.</span>
+        <span class="card-meta">December 28, 2026 · 5 min</span>
+      </a>
+    </li>
+    <li class="card">
+      <a href="/blog/en/schedule-post-in-max/">
+        <span class="card-title">How to schedule a post in a MAX channel</span>
+        <span class="card-text">The built-in way in 4 steps, where to find the queue, and how to schedule for several channels at once.</span>
+        <span class="card-meta">December 28, 2026 · 4 min</span>
+      </a>
+    </li>
+  </ul>
+</section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <p>Vezdepost is an open-source post scheduler for Telegram, MAX, VK, and 30+ platforms. A fork of <a href="https://github.com/gitroomhq/postiz-app">Postiz</a> (AGPL-3.0); source code: <a href="https://github.com/FedrBodr/vezdepost">github.com/FedrBodr/vezdepost</a>.</p>
+    <p><a href="/">Home</a> · <a href="/blog/en/">Blog</a> · <a href="/privacy">Privacy Policy</a> · <a href="https://t.me/FedrBodr">Message the author</a></p>
+    <p>Sole proprietor T. S. Rokina · INN 433903178209 · OGRNIP 326430000074285<br>Yaransk, Kirov Region · <a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/Tatasi3D">Telegram @Tatasi3D</a></p>
+  </div>
+</footer>
+
+<script src="/blog/blog.js" defer></script>
+</body>
+</html>

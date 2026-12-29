@@ -1,4 +1,11 @@
-import { FC, useCallback, useEffect, useRef, useState } from 'react';
+import React, {
+  FC,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Integrations } from '@gitroom/frontend/components/launches/calendar.context';
 import { useMoveToIntegrationListener } from '@gitroom/frontend/components/launches/helpers/use.move.to.integration';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
@@ -7,6 +14,27 @@ import SafeImage from '@gitroom/react/helpers/safe.image';
 import { useCopilotAction, useCopilotReadable } from '@copilotkit/react-core';
 import { useStateCallback } from '@gitroom/react/helpers/use.state.callback';
 import { timer } from '@gitroom/helpers/utils/timer';
+import {
+  NO_PROJECT,
+  useProjectGroups,
+} from '@gitroom/frontend/components/launches/helpers/use.projects';
+import { ProjectGroupView } from '@gitroom/frontend/components/launches/project.group';
+
+// Open at first and not remembered: a group closed on another page would hide
+// the channels that are already selected here
+const PickPlatformsGroup: FC<
+  Omit<Parameters<typeof ProjectGroupView>[0], 'isOpen' | 'toggle'>
+> = (props) => {
+  const [isOpen, setIsOpen] = useState(true);
+  return (
+    <ProjectGroupView
+      {...props}
+      isOpen={isOpen}
+      toggle={() => setIsOpen(!isOpen)}
+    />
+  );
+};
+
 export const PickPlatforms: FC<{
   integrations: Integrations[];
   selectedIntegrations: Integrations[];
@@ -179,6 +207,11 @@ export const PickPlatforms: FC<{
       setSelectedAccounts,
     ]
   );
+  const list = useMemo(
+    () => integrations.filter((f) => !f.inBetweenSteps),
+    [integrations]
+  );
+  const groups = useProjectGroups(list);
   if (hide) {
     return null;
   }
@@ -220,94 +253,106 @@ export const PickPlatforms: FC<{
           ref={ref}
         >
           <div className="innerComponent">
-            <div className="flex gap-[10px] flex-wrap">
-              {integrations
-                .filter((f) => !f.inBetweenSteps)
-                .map((integration) =>
-                  !props.singleSelect ? (
+            {props.singleSelect ? (
+              <div className="flex gap-[10px] flex-wrap">
+                {list.map((integration) => (
+                  <div key={integration.id} className="">
                     <div
-                      key={integration.id}
-                      className="flex gap-[8px] items-center"
-                      {...(props.toolTip && {
-                        'data-tooltip-id': 'tooltip',
-                        'data-tooltip-content': integration.name,
-                      })}
+                      onClick={addPlatform(integration)}
+                      className={clsx(
+                        'cursor-pointer rounded-[50px] w-[200px] relative h-[40px] flex justify-center items-center bg-fifth filter transition-all duration-500',
+                        selectedAccounts.findIndex(
+                          (p) => p.id === integration.id
+                        ) === -1
+                          ? 'bg-third border border-third'
+                          : 'bg-customColor29 border border-customColor30'
+                      )}
                     >
-                      <div
-                        onClick={addPlatform(integration)}
-                        className={clsx(
-                          'cursor-pointer relative w-[34px] h-[34px] rounded-full flex justify-center items-center bg-fifth filter transition-all duration-500',
-                          selectedAccounts.findIndex(
-                            (p) => p.id === integration.id
-                          ) === -1
-                            ? 'opacity-40'
-                            : ''
-                        )}
-                      >
-                        <SafeImage
-                          src={integration.picture || '/no-picture.jpg'}
-                          className="rounded-full"
-                          alt={integration.identifier}
-                          width={32}
-                          height={32}
-                        />
-                        {integration.identifier === 'youtube' ? (
+                      <div className="flex items-center justify-center gap-[10px]">
+                        <div className="relative">
                           <img
-                            src="/icons/platforms/youtube.svg"
-                            className="absolute z-10 bottom-0 -end-[5px]"
-                            width={20}
+                            src={integration.picture || '/no-picture.jpg'}
+                            className="rounded-full"
+                            alt={integration.identifier}
+                            width={24}
+                            height={24}
                           />
-                        ) : (
                           <SafeImage
                             src={`/icons/platforms/${integration.identifier}.png`}
                             className="rounded-full absolute z-10 -bottom-[5px] -end-[5px] border border-fifth"
                             alt={integration.identifier}
-                            width={20}
-                            height={20}
+                            width={15}
+                            height={15}
                           />
-                        )}
+                        </div>
+                        <div>
+                          {integration.name.slice(0, 10)}
+                          {integration.name.length > 10 ? '...' : ''}
+                        </div>
                       </div>
                     </div>
-                  ) : (
-                    <div key={integration.id} className="">
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="flex flex-col gap-[10px]">
+                {groups.map((group) => (
+                  <PickPlatformsGroup
+                    key={group.id}
+                    project={group}
+                    count={group.values.length}
+                    titled={groups.some((p) => p.id !== NO_PROJECT)}
+                    className="flex gap-[10px] flex-wrap"
+                  >
+                    {group.values.map((integration) => (
                       <div
-                        onClick={addPlatform(integration)}
-                        className={clsx(
-                          'cursor-pointer rounded-[50px] w-[200px] relative h-[40px] flex justify-center items-center bg-fifth filter transition-all duration-500',
-                          selectedAccounts.findIndex(
-                            (p) => p.id === integration.id
-                          ) === -1
-                            ? 'bg-third border border-third'
-                            : 'bg-customColor29 border border-customColor30'
-                        )}
+                        key={integration.id}
+                        className="flex gap-[8px] items-center"
+                        {...(props.toolTip && {
+                          'data-tooltip-id': 'tooltip',
+                          'data-tooltip-content': integration.name,
+                        })}
                       >
-                        <div className="flex items-center justify-center gap-[10px]">
-                          <div className="relative">
+                        <div
+                          onClick={addPlatform(integration)}
+                          className={clsx(
+                            'cursor-pointer relative w-[34px] h-[34px] rounded-full flex justify-center items-center bg-fifth filter transition-all duration-500',
+                            selectedAccounts.findIndex(
+                              (p) => p.id === integration.id
+                            ) === -1
+                              ? 'opacity-40'
+                              : ''
+                          )}
+                        >
+                          <SafeImage
+                            src={integration.picture || '/no-picture.jpg'}
+                            className="rounded-full"
+                            alt={integration.identifier}
+                            width={32}
+                            height={32}
+                          />
+                          {integration.identifier === 'youtube' ? (
                             <img
-                              src={integration.picture || '/no-picture.jpg'}
-                              className="rounded-full"
-                              alt={integration.identifier}
-                              width={24}
-                              height={24}
+                              src="/icons/platforms/youtube.svg"
+                              className="absolute z-10 bottom-0 -end-[5px]"
+                              width={20}
                             />
+                          ) : (
                             <SafeImage
                               src={`/icons/platforms/${integration.identifier}.png`}
                               className="rounded-full absolute z-10 -bottom-[5px] -end-[5px] border border-fifth"
                               alt={integration.identifier}
-                              width={15}
-                              height={15}
+                              width={20}
+                              height={20}
                             />
-                          </div>
-                          <div>
-                            {integration.name.slice(0, 10)}
-                            {integration.name.length > 10 ? '...' : ''}
-                          </div>
+                          )}
                         </div>
                       </div>
-                    </div>
-                  )
-                )}
-            </div>
+                    ))}
+                  </PickPlatformsGroup>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>

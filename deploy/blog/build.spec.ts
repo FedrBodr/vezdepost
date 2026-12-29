@@ -1,18 +1,22 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 // @ts-expect-error -- plain ESM build script without type declarations
 import { buildOutputs, loadArticles, parseArticle, renderSitemap } from './build.mjs';
 
 const landingDir = join(process.cwd(), 'deploy/landing');
-const articles = loadArticles() as Array<{ slug: string; title: string; description: string }>;
+type Article = { slug: string; path: string; title: string; description: string; toc: unknown[]; translationOf?: string };
+const articles = loadArticles() as Article[];
+const englishArticles = loadArticles('en') as Article[];
 const outputs = buildOutputs() as Map<string, string>;
 
 const page = (path: string) =>
   new JSDOM(readFileSync(join(landingDir, path), 'utf8')).window.document;
 
-const blogPages = ['blog/index.html', ...articles.map((a) => `blog/${a.slug}/index.html`)];
+const russianPages = ['blog/index.html', ...articles.map((a) => `blog/${a.slug}/index.html`)];
+const englishPages = ['blog/en/index.html', ...englishArticles.map((a) => `blog/en/${a.slug}/index.html`)];
+const blogPages = [...russianPages, ...englishPages];
 
 describe('blog build', () => {
   it('committed output matches the article sources', () => {
@@ -32,8 +36,8 @@ describe('blog build', () => {
     expect(sitemap).toContain('<loc>https://vezdepost.ru/</loc>');
     expect(sitemap).toContain('<loc>https://vezdepost.ru/privacy/</loc>');
     expect(sitemap).toContain('<loc>https://vezdepost.ru/blog/</loc>');
-    for (const article of articles) {
-      expect(sitemap).toContain(`<loc>https://vezdepost.ru/blog/${article.slug}/</loc>`);
+    for (const path of blogPages) {
+      expect(sitemap).toContain(`<loc>https://vezdepost.ru/${path.replace(/index\.html$/, '')}</loc>`);
     }
   });
 
@@ -50,7 +54,7 @@ describe('blog build', () => {
   it.each(blogPages)('%s has valid SEO markup', (path) => {
     const document = page(path);
     const url = `https://vezdepost.ru/${path.replace(/index\.html$/, '')}`;
-    expect(document.documentElement.lang).toBe('ru');
+    expect(document.documentElement.lang).toBe(englishPages.includes(path) ? 'en' : 'ru');
     expect(document.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe(url);
     expect(document.querySelector('meta[property="og:url"]')?.getAttribute('content')).toBe(url);
     expect(document.querySelectorAll('h1')).toHaveLength(1);
@@ -77,6 +81,34 @@ describe('blog build', () => {
         expect(document.getElementById(hash), `${path}: ${href}`).not.toBeNull();
       }
     }
+  });
+
+  it('translates every article with the same number of sections', () => {
+    expect(englishArticles.map((a) => a.translationOf).sort()).toEqual(articles.map((a) => a.slug).sort());
+    for (const article of englishArticles) {
+      const original = articles.find((a) => a.slug === article.translationOf)!;
+      expect(article.toc.length, article.slug).toBe(original.toc.length);
+    }
+  });
+
+  it.each(blogPages)('%s links to its translation and back', (path) => {
+    const url = `/${path.replace(/index\.html$/, '')}`;
+    const language = englishPages.includes(path) ? 'en' : 'ru';
+    const document = page(path);
+    const links = Object.fromEntries(
+      [...document.querySelectorAll('.language-switcher a')].map((a) => [a.getAttribute('hreflang'), a.getAttribute('href')])
+    );
+    expect(links[language]).toBe(url);
+    const other = page(`${links[language === 'en' ? 'ru' : 'en']!.slice(1)}index.html`);
+    expect(other.querySelector(`.language-switcher a[hreflang="${language}"]`)?.getAttribute('href')).toBe(url);
+    for (const [code, href] of Object.entries(links)) {
+      expect(document.querySelector(`link[rel="alternate"][hreflang="${code}"]`)?.getAttribute('href')).toBe(`https://vezdepost.ru${href}`);
+    }
+  });
+
+  it.each(englishPages.slice(1))('%s has no Russian outside quoted interface labels', (path) => {
+    const article = page(path).querySelector('main')!.textContent!;
+    expect(article.replace(/«[^»]*»/g, '')).not.toMatch(/[а-яё]/i);
   });
 
   it('builds a table of contents from h2 anchors', () => {
@@ -112,8 +144,8 @@ describe('llms.txt', () => {
   it('links every blog article for AI search engines', () => {
     const llms = readFileSync(join(landingDir, 'llms.txt'), 'utf8');
     expect(llms.startsWith('# Vezdepost\n')).toBe(true);
-    for (const article of articles) {
-      expect(llms, article.slug).toContain(`(https://vezdepost.ru/blog/${article.slug}/)`);
+    for (const article of [...articles, ...englishArticles]) {
+      expect(llms, article.slug).toContain(`(https://vezdepost.ru${article.path})`);
     }
   });
 });
@@ -125,6 +157,88 @@ describe('landing links to the blog', () => {
     const document = new JSDOM(landing).window.document;
     expect(document.querySelector('.nav-links a[href="/blog/"]')).not.toBeNull();
     expect(document.querySelector('footer a[href="/blog/"]')).not.toBeNull();
+  });
+
+  it.each(blogPages)('%s repeats the landing menu and points at its sections', (path) => {
+    const dom = new JSDOM(landing, { runScripts: 'outside-only', url: 'https://vezdepost.ru/' });
+    const home = dom.window.document;
+    dom.window.eval(home.querySelector('script#landing-i18n')!.textContent || '');
+    (dom.window as any).__landingI18n.applyLanguage(englishPages.includes(path) ? 'en' : 'ru');
+    const menu = (document: Document) =>
+      [...document.querySelectorAll('.nav-links a')].map((a) => [a.textContent, a.getAttribute('href'), a.className]);
+    const expected = menu(home).map(([text, href, name]) => [text, href!.startsWith('#') ? `/${href}` : href, name]);
+    expect(menu(page(path))).toEqual(expected);
+    for (const [, href] of expected) {
+      if (href!.startsWith('/#')) expect(home.getElementById(href!.slice(2)), href!).not.toBeNull();
+    }
+  });
+
+  it('styles the blog header like the landing header', () => {
+    // the header CSS lives in two files; a drift moves the menu on every transition
+    const blogCss = readFileSync(join(landingDir, 'blog/blog.css'), 'utf8');
+    const blogHtml = readFileSync(join(landingDir, 'blog/index.html'), 'utf8').replace(
+      '<link rel="stylesheet" href="/blog/blog.css">',
+      `<style>${blogCss}</style>`
+    );
+    const header = (html: string) => {
+      const { window } = new JSDOM(html);
+      const style = (selector: string, properties: string[]) => {
+        const computed = window.getComputedStyle(window.document.querySelector(selector)!);
+        return properties.map((name) => `${selector} ${name}: ${computed.getPropertyValue(name)}`);
+      };
+      const box = ['display', 'gap', 'height', 'padding', 'margin-left', 'font-size', 'font-weight', 'letter-spacing'];
+      return [
+        ...style('.nav', [...box, 'max-width']),
+        ...style('.nav-logo', box),
+        ...style('.nav-logo img', ['width', 'height']),
+        ...style('.nav-links', box),
+        ...style('.nav-links a', ['padding', 'font-size', 'font-weight']),
+        ...style('.language-switcher', box),
+        ...style('.language-switcher :first-child', ['padding', 'font-weight']),
+      ];
+    };
+    expect(header(blogHtml)).toEqual(header(landing));
+    // jsdom ignores selector specificity, so the button is compared by its rule
+    const button = landing.match(/\n  \.nav \.btn (\{[^}]*\})/)?.[1];
+    expect(button).toBeDefined();
+    expect(blogCss).toContain(`\n.btn-small ${button}`);
+    const shortMenu = /@media \(max-width: (\d+)px\) \{ \.nav-wide \{ display: none; \} \}/;
+    expect(blogCss.match(shortMenu)?.[1]).toBeDefined();
+    expect(blogCss.match(shortMenu)?.[1]).toBe(landing.match(shortMenu)?.[1]);
+  });
+
+  it('carries the blog language over to the landing', () => {
+    const dom = new JSDOM(readFileSync(join(landingDir, 'blog/en/index.html'), 'utf8'), {
+      runScripts: 'outside-only',
+      url: 'https://vezdepost.ru/blog/en/',
+    });
+    const { window } = dom;
+    window.eval(readFileSync(join(landingDir, 'blog/blog.js'), 'utf8'));
+    window.document.addEventListener('click', (e) => e.preventDefault());
+    const click = (selector: string) => window.document.querySelector<HTMLElement>(selector)!.click();
+    click('.nav-links a[href="/blog/en/"]');
+    expect(window.localStorage.getItem('vezdepost-language')).toBeNull();
+    click('.nav-links a[href="/#pricing"]');
+    expect(window.localStorage.getItem('vezdepost-language')).toBe('en');
+  });
+
+  it('opens a section at once when coming from another page', () => {
+    // smooth scrolling is on only after load, otherwise /#pricing flies through the whole page
+    expect(landing).not.toMatch(/html\s*\{[^}]*scroll-behavior/);
+    const dom = new JSDOM(landing, { runScripts: 'outside-only' });
+    const script = dom.window.document.querySelector('script#landing-smooth-scroll');
+    vi.useFakeTimers();
+    try {
+      dom.window.setTimeout = setTimeout as never;
+      dom.window.eval(script!.textContent || '');
+      const root = dom.window.document.documentElement;
+      expect(root.classList.contains('smooth-scroll')).toBe(false);
+      dom.window.dispatchEvent(new dom.window.Event('load'));
+      vi.runAllTimers();
+      expect(root.classList.contains('smooth-scroll')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('loads Google Analytics 4', () => {

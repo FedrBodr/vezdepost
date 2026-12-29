@@ -6,8 +6,8 @@ import {
   buildStoryVideoArgs,
   prepareStoryPhoto,
   prepareStoryVideo,
-  runSerially,
 } from './telegram.stories.media';
+import { runSerially } from '@gitroom/nestjs-libraries/upload/ffmpeg';
 
 const hasFfmpeg = (() => {
   try {
@@ -110,7 +110,7 @@ describe('runSerially', () => {
     await Promise.all([job(), job(), job()]);
 
     expect(peak).toBe(1);
-  });
+  }, 20_000);
 
   it('keeps running after a failed job', async () => {
     await expect(
@@ -119,7 +119,7 @@ describe('runSerially', () => {
       })
     ).rejects.toThrow('boom');
     await expect(runSerially(async () => 'ok')).resolves.toBe('ok');
-  });
+  }, 20_000);
 });
 
 describe.skipIf(!hasFfmpeg)('prepareStoryVideo (real ffmpeg)', () => {

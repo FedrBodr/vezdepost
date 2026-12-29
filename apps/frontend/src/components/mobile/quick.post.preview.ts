@@ -5,6 +5,7 @@ import { measureContent } from '@gitroom/helpers/utils/platform.content.measurem
 import {
   normalizedFieldLimitValue,
   publishedFieldValue,
+  splitFieldValue,
 } from '@gitroom/helpers/utils/platform.content.normalizers';
 import { sanitizeQuickPostContent } from '@gitroom/helpers/utils/sanitize.post.content';
 import type { TextFieldCapability } from '@gitroom/helpers/utils/platform.capability.types';
@@ -34,6 +35,8 @@ export type PreviewNote =
 export type QuickPostPreview = {
   /** Exactly the text the platform receives. */
   value: string;
+  /** The messages a text over the limit goes out as, in order. */
+  messages?: string[];
   /** The value is markup to render; otherwise it is shown as is. */
   html: boolean;
   notes: PreviewNote[];
@@ -145,6 +148,9 @@ export const quickPostPreview = (
   const measured =
     limit &&
     measureContent(normalizedFieldLimitValue(normalized, field), limit);
+  const messages = measured?.exceeded
+    ? splitFieldValue(normalized, field)
+    : undefined;
   const has = (code: string) => diagnostics.some((item) => item.code === code);
 
   const notes = formattingNotes(html, value, caption ?? field);
@@ -166,6 +172,7 @@ export const quickPostPreview = (
 
   return {
     value,
+    ...(messages && messages.length > 1 ? { messages } : {}),
     html: field.dialect === 'html' || field.dialect === 'telegram-rich-html',
     notes: Array.from(new Set(notes)),
     ...(limit && measured
@@ -173,7 +180,7 @@ export const quickPostPreview = (
           counter: {
             measured: measured.measured,
             max: limit.max,
-            exceeded: measured.exceeded,
+            exceeded: measured.exceeded && !messages,
           },
         }
       : {}),

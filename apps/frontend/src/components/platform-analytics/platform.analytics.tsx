@@ -1,12 +1,10 @@
 'use client';
 
-import useSWR from 'swr';
-import { useCallback, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { orderBy } from 'lodash';
 import clsx from 'clsx';
 import ImageWithFallback from '@gitroom/react/helpers/image.with.fallback';
 import SafeImage from '@gitroom/react/helpers/safe.image';
-import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { RenderAnalytics } from '@gitroom/frontend/components/platform-analytics/render.analytics';
 import { Select } from '@gitroom/react/form/select';
 import { Button } from '@gitroom/react/form/button';
@@ -17,6 +15,12 @@ import { useVariables } from '@gitroom/react/helpers/variable.context';
 import useCookie from 'react-use-cookie';
 import { SVGLine } from '@gitroom/frontend/components/launches/launches.component';
 import { LoadingComponent } from '@gitroom/frontend/components/layout/loading';
+import { useIntegrationList } from '@gitroom/frontend/components/launches/helpers/use.integration.list';
+import {
+  NO_PROJECT,
+  useProjectGroups,
+} from '@gitroom/frontend/components/launches/helpers/use.projects';
+import { CurrentProjectGroup } from '@gitroom/frontend/components/launches/project.group.current';
 // Providers whose analytics API can return a 90 days range. The list of
 // analytics-capable channels comes from the backend `analytics` flag; this only
 // narrows the extra 90 days option so existing providers keep their behaviour.
@@ -29,45 +33,34 @@ const ninetyDaysAnalytics = [
   'gmb',
 ];
 export const PlatformAnalytics = () => {
-  const fetch = useFetch();
   const t = useT();
   const router = useRouter();
   const { disableXAnalytics } = useVariables();
 
-  const [current, setCurrent] = useState(0);
+  const [current, setCurrent] = useState<string | null>(null);
   const [key, setKey] = useState(7);
   const [refresh, setRefresh] = useState(false);
   const [collapseMenu, setCollapseMenu] = useCookie('collapseMenu', '0');
   const toaster = useToaster();
-  const load = useCallback(async () => {
-    return (
-      await (await fetch('/integrations/list')).json()
-    ).integrations.filter((f: any) => {
-      if (f.identifier === 'x' && disableXAnalytics) {
-        return false;
-      }
-      return !!f.analytics;
-    });
-  }, []);
-  const { data, isLoading } = useSWR('analytics-list', load, {
-    revalidateOnFocus: false,
-    revalidateOnReconnect: false,
-    revalidateIfStale: false,
-    revalidateOnMount: true,
-    refreshWhenHidden: false,
-    refreshWhenOffline: false,
-    fallbackData: [],
-  });
+  const { data, isLoading } = useIntegrationList();
   const sortedIntegrations = useMemo(() => {
     return orderBy(
-      data,
+      data.filter((f: any) => {
+        if (f.identifier === 'x' && disableXAnalytics) {
+          return false;
+        }
+        return !!f.analytics;
+      }),
       ['type', 'disabled', 'identifier'],
       ['desc', 'asc', 'asc']
     );
-  }, [data]);
+  }, [data, disableXAnalytics]);
+  const groups = useProjectGroups(sortedIntegrations);
   const currentIntegration = useMemo(() => {
-    return sortedIntegrations[current];
-  }, [current, sortedIntegrations]);
+    return (
+      sortedIntegrations.find((p) => p.id === current) || groups[0]?.values[0]
+    );
+  }, [current, sortedIntegrations, groups]);
   const options = useMemo(() => {
     if (!currentIntegration) {
       return [];
@@ -166,72 +159,87 @@ export const PlatformAnalytics = () => {
             </div>
           </div>
           <div className="flex gap-[15px] mobile:gap-[12px] flex-col mobile:flex-row mobile:overflow-x-auto mobile:ps-[12px] mobile:pt-[6px] mobile:pb-[6px] scrollbar scrollbar-thumb-fifth scrollbar-track-newBgColor">
-            {sortedIntegrations.map((integration, index) => (
-              <div
-                key={integration.id}
-                onClick={() => {
-                  if (integration.refreshNeeded) {
-                    toaster.show(
-                      'Please refresh the integration from the calendar',
-                      'warning'
-                    );
-                    return;
-                  }
-                  setRefresh(true);
-                  setTimeout(() => {
-                    setRefresh(false);
-                  }, 10);
-                  setCurrent(index);
-                }}
-                className={clsx(
-                  'flex gap-[12px] items-center group/profile justify-center hover:bg-boxHover rounded-e-[8px] mobile:shrink-0',
-                  currentIntegration.id !== integration.id &&
-                    'opacity-20 hover:opacity-100 cursor-pointer'
+            {groups.map((group) => (
+              <CurrentProjectGroup
+                key={group.id}
+                current={group.values.some(
+                  (p) => p.id === currentIntegration.id
                 )}
+                project={group}
+                count={group.values.length}
+                titled={groups.some((p) => p.id !== NO_PROJECT)}
+                collapsed={collapseMenu === '1'}
+                flatOnMobile={true}
+                className="flex flex-col gap-[15px]"
               >
-                <div
-                  className={clsx(
-                    'relative rounded-full flex justify-center items-center gap-[6px]',
-                    integration.disabled && 'opacity-50'
-                  )}
-                >
-                  {(integration.inBetweenSteps ||
-                    integration.refreshNeeded) && (
-                    <div className="absolute start-0 top-0 w-[39px] h-[46px] cursor-pointer">
-                      <div className="bg-red-500 w-[15px] h-[15px] rounded-full start-0 top-[5px] absolute z-[200] text-[10px] flex justify-center items-center">
-                        !
+                {group.values.map((integration) => (
+                  <div
+                    key={integration.id}
+                    onClick={() => {
+                      if (integration.refreshNeeded) {
+                        toaster.show(
+                          'Please refresh the integration from the calendar',
+                          'warning'
+                        );
+                        return;
+                      }
+                      setRefresh(true);
+                      setTimeout(() => {
+                        setRefresh(false);
+                      }, 10);
+                      setCurrent(integration.id);
+                    }}
+                    className={clsx(
+                      'flex gap-[12px] items-center group/profile justify-center hover:bg-boxHover rounded-e-[8px] mobile:shrink-0',
+                      currentIntegration.id !== integration.id &&
+                        'opacity-20 hover:opacity-100 cursor-pointer'
+                    )}
+                  >
+                    <div
+                      className={clsx(
+                        'relative rounded-full flex justify-center items-center gap-[6px]',
+                        integration.disabled && 'opacity-50'
+                      )}
+                    >
+                      {(integration.inBetweenSteps ||
+                        integration.refreshNeeded) && (
+                        <div className="absolute start-0 top-0 w-[39px] h-[46px] cursor-pointer">
+                          <div className="bg-red-500 w-[15px] h-[15px] rounded-full start-0 top-[5px] absolute z-[200] text-[10px] flex justify-center items-center">
+                            !
+                          </div>
+                          <div className="bg-primary/60 w-[39px] h-[46px] start-0 top-0 absolute rounded-full z-[199]" />
+                        </div>
+                      )}
+                      <div className="h-full w-[4px] -ms-[12px] rounded-s-[3px] opacity-0 group-hover/profile:opacity-100 transition-opacity">
+                        <SVGLine />
                       </div>
-                      <div className="bg-primary/60 w-[39px] h-[46px] start-0 top-0 absolute rounded-full z-[199]" />
+                      <ImageWithFallback
+                        fallbackSrc={`/icons/platforms/${integration.identifier}.png`}
+                        src={integration.picture}
+                        className="rounded-[8px]"
+                        alt={integration.identifier}
+                        width={36}
+                        height={36}
+                      />
+                      <SafeImage
+                        src={`/icons/platforms/${integration.identifier}.png`}
+                        className="rounded-[8px] absolute z-10 bottom-[5px] -end-[5px] border border-fifth"
+                        alt={integration.identifier}
+                        width={18.41}
+                        height={18.41}
+                      />
                     </div>
-                  )}
-                  <div className="h-full w-[4px] -ms-[12px] rounded-s-[3px] opacity-0 group-hover/profile:opacity-100 transition-opacity">
-                    <SVGLine />
+                    <div
+                      className={clsx(
+                        'flex-1 whitespace-nowrap text-ellipsis overflow-hidden group-[.sidebar]:hidden mobile:hidden',
+                        integration.disabled && 'opacity-50'
+                      )}
+                    >
+                      {integration.name}
+                    </div>
                   </div>
-                  <ImageWithFallback
-                    fallbackSrc={`/icons/platforms/${integration.identifier}.png`}
-                    src={integration.picture}
-                    className="rounded-[8px]"
-                    alt={integration.identifier}
-                    width={36}
-                    height={36}
-                  />
-                  <SafeImage
-                    src={`/icons/platforms/${integration.identifier}.png`}
-                    className="rounded-[8px] absolute z-10 bottom-[5px] -end-[5px] border border-fifth"
-                    alt={integration.identifier}
-                    width={18.41}
-                    height={18.41}
-                  />
-                </div>
-                <div
-                  className={clsx(
-                    'flex-1 whitespace-nowrap text-ellipsis overflow-hidden group-[.sidebar]:hidden mobile:hidden',
-                    integration.disabled && 'opacity-50'
-                  )}
-                >
-                  {integration.name}
-                </div>
-              </div>
+                ))}
+              </CurrentProjectGroup>
             ))}
           </div>
         </div>

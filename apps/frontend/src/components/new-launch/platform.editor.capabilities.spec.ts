@@ -187,7 +187,7 @@ describe('platform editor capabilities v2', () => {
     ]);
   });
 
-  it('counts the Max limit on the sent HTML and blocks it in the editor', () => {
+  it('counts the Max limit on the sent HTML and warns about several messages', () => {
     const link = '<a href="https://example.com/a/very/long/path">x</a>';
     const result = resolveEditorCapabilityV2(
       'max-account',
@@ -200,13 +200,15 @@ describe('platform editor capabilities v2', () => {
     expect(result.counters[0]).toMatchObject({
       measured: link.length * 80,
       limit: { max: 4_000, measuredOn: 'max-message-html' },
+      split: true,
     });
+    expect(result.blocking).toBe(false);
     expect(result.diagnostics).toEqual([
       expect.objectContaining({
-        code: 'text-too-long',
-        severity: 'error',
+        code: 'text-split',
+        severity: 'warning',
         targetIntegrationId: 'max-account',
-        message: expect.stringContaining('Пост длиннее лимита MAX'),
+        message: expect.stringContaining('Уйдёт 2 сообщениями'),
       }),
     ]);
   });

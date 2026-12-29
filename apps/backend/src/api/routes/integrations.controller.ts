@@ -26,6 +26,7 @@ import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/po
 import { IntegrationTimeDto } from '@gitroom/nestjs-libraries/dtos/integrations/integration.time.dto';
 import { IntegrationNameDto } from '@gitroom/nestjs-libraries/dtos/integrations/integration.name.dto';
 import { CustomerNameDto } from '@gitroom/nestjs-libraries/dtos/integrations/customer.name.dto';
+import { IntegrationGroupDto } from '@gitroom/nestjs-libraries/dtos/integrations/integration.group.dto';
 import { PlugDto } from '@gitroom/nestjs-libraries/dtos/plugs/plug.dto';
 import {
   Disconnect,
@@ -75,6 +76,22 @@ export class IntegrationsController {
     return this._integrationService.customers(org.id);
   }
 
+  @Post('/customers')
+  async createCustomer(
+    @GetOrgFromRequest() org: Organization,
+    @Body() body: CustomerNameDto
+  ) {
+    return this._integrationService.createCustomer(org.id, body.name);
+  }
+
+  @Delete('/customers/:id')
+  async deleteCustomer(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string
+  ) {
+    return this._integrationService.deleteCustomer(org.id, id);
+  }
+
   @Put('/customers/:id')
   async updateCustomerName(
     @GetOrgFromRequest() org: Organization,
@@ -88,7 +105,7 @@ export class IntegrationsController {
   async updateIntegrationGroup(
     @GetOrgFromRequest() org: Organization,
     @Param('id') id: string,
-    @Body() body: { group: string }
+    @Body() body: IntegrationGroupDto
   ) {
     return this._integrationService.updateIntegrationGroup(
       org.id,
