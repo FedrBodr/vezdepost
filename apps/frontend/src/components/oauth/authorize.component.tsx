@@ -1,18 +1,49 @@
 'use client';
 
-import { FC, useCallback, useEffect, useState } from 'react';
+import React, { FC, useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { Logo } from '@gitroom/frontend/components/new-layout/logo';
 import { OAuthSelfHosted } from '@gitroom/frontend/components/oauth/self.hosted.component';
+import useSWR from 'swr';
+import { useT } from '@gitroom/react/translation/get.transation.service.client';
+
+interface AuthorizeAccess {
+  allowed: boolean;
+  own: boolean;
+  email: string;
+  organization: string;
+}
+
+// Whose access is given; checked again when the person returns to the tab,
+// the organization may have been switched in another one
+const useAuthorizeAccess = (clientId: string | null, logged: boolean) => {
+  const fetch = useFetch();
+  const load = useCallback(async (url: string): Promise<AuthorizeAccess> => {
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error('Failed to check access');
+    }
+    return response.json();
+  }, []);
+  return useSWR(
+    logged && clientId
+      ? `/oauth/authorize/access?client_id=${encodeURIComponent(clientId)}`
+      : null,
+    load,
+    { revalidateOnFocus: true }
+  );
+};
 
 export const OAuthAuthorize: FC<{ logged: boolean }> = ({ logged }) => {
   const searchParams = useSearchParams();
   const fetch = useFetch();
+  const t = useT();
   const [appInfo, setAppInfo] = useState<any>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [selfHosted, setSelfHosted] = useState(false);
 
   const clientId = searchParams.get('client_id');
@@ -22,6 +53,10 @@ export const OAuthAuthorize: FC<{ logged: boolean }> = ({ logged }) => {
   const codeChallenge = searchParams.get('code_challenge');
   const codeChallengeMethod = searchParams.get('code_challenge_method');
   const resource = searchParams.get('resource');
+  const { data: access, error: accessError } = useAuthorizeAccess(
+    clientId,
+    logged
+  );
 
   useEffect(() => {
     if (!clientId || !responseType) {
@@ -74,6 +109,7 @@ export const OAuthAuthorize: FC<{ logged: boolean }> = ({ logged }) => {
   const handleAction = useCallback(
     async (action: 'approve' | 'deny') => {
       setSubmitting(true);
+      setFailed(false);
       try {
         const result = await (
           await fetch('/oauth/authorize', {
@@ -93,11 +129,13 @@ export const OAuthAuthorize: FC<{ logged: boolean }> = ({ logged }) => {
 
         if (result.redirect) {
           window.location.href = result.redirect;
+          return;
         }
       } catch {
-        setError('Failed to process authorization');
-        setSubmitting(false);
+        // shown below, like an answer without a redirect
       }
+      setFailed(true);
+      setSubmitting(false);
     },
     [clientId, state, redirectUri, codeChallenge, codeChallengeMethod]
   );
@@ -121,7 +159,7 @@ export const OAuthAuthorize: FC<{ logged: boolean }> = ({ logged }) => {
             <Logo />
           </div>
           <div className="text-[16px] text-gray-400">
-            Please wait...
+            {t('oauth_please_wait', 'Please wait...')}
           </div>
           <div className="mt-[32px] flex justify-center">
             <div className="w-[48px] h-[48px] border-[3px] border-[#612BD3] border-t-transparent rounded-full animate-spin" />
@@ -156,7 +194,7 @@ export const OAuthAuthorize: FC<{ logged: boolean }> = ({ logged }) => {
             </svg>
           </div>
           <div className="text-[28px] font-semibold mb-[12px]">
-            Authorization Error
+            {t('oauth_error_title', 'Authorization Error')}
           </div>
           <div className="text-[16px] text-gray-400 max-w-[400px]">
             {error}
@@ -169,6 +207,12 @@ export const OAuthAuthorize: FC<{ logged: boolean }> = ({ logged }) => {
   if (!appInfo) {
     return null;
   }
+
+  const { kind, host } = appInfo;
+  const refused = !!access && !access.allowed;
+  const own = kind === 'organization' && !!access?.own && !refused;
+  // The picture and the description are shown for these apps only
+  const known = own || kind === 'trusted';
 
   return (
     <div className="flex flex-1 items-center justify-center text-white relative overflow-hidden">
@@ -184,21 +228,44 @@ export const OAuthAuthorize: FC<{ logged: boolean }> = ({ logged }) => {
 
         <div className="bg-[#1A1919] rounded-[16px] p-[32px] flex flex-col gap-[24px]">
           <div className="flex flex-col items-center gap-[16px]">
-            {appInfo.app.picture?.path ? (
+            {known && appInfo.app.picture?.path && (
               <img
                 src={appInfo.app.picture.path}
-                alt={appInfo.app.name}
+                alt=""
                 className="w-[64px] h-[64px] rounded-full object-cover"
               />
-            ) : (
-              <div className="w-[64px] h-[64px] rounded-full bg-[#2A2929] flex items-center justify-center text-[24px] text-gray-400">
-                {appInfo.app.name?.[0]?.toUpperCase() || '?'}
-              </div>
             )}
-            <h2 className="text-[24px] font-semibold text-center">
-              {appInfo.app.name}
-            </h2>
-            {appInfo.app.description && (
+            <div className="flex flex-col items-center gap-[4px] text-center max-w-full">
+              <div className="text-[14px] text-gray-400">
+                {t('oauth_access_goes_to', 'Access will go to:')}
+              </div>
+              {kind === 'device' && (
+                <h2 className="text-[24px] font-semibold">
+                  {t('oauth_app_on_device', 'an app on this device')}
+                </h2>
+              )}
+              {own && (
+                <h2 className="text-[24px] font-semibold">
+                  {t('oauth_app_of_organization', "your organization's app")}
+                </h2>
+              )}
+              {!!host && (
+                <div
+                  className={
+                    own
+                      ? 'text-[16px] break-all'
+                      : 'text-[24px] font-semibold break-all'
+                  }
+                >
+                  {host}
+                </div>
+              )}
+            </div>
+            <div className="text-[14px] text-gray-400 text-center break-words max-w-full">
+              <span>{t('oauth_calls_itself', 'The app calls itself:')}</span>{' '}
+              <span className="text-white">{appInfo.app.name}</span>
+            </div>
+            {known && appInfo.app.description && (
               <div className="text-gray-400 text-center text-[14px]">
                 {appInfo.app.description}
               </div>
@@ -223,31 +290,96 @@ export const OAuthAuthorize: FC<{ logged: boolean }> = ({ logged }) => {
             <>
               <div className="border-t border-[#2A2929] pt-[16px]">
                 <div className="text-[14px] text-gray-400 mb-[12px]">
-                  This application is requesting access to your Vezdepost
-                  account. It will be able to:
+                  {t(
+                    'oauth_requests_access',
+                    'This application is requesting access to your Vezdepost account. It will be able to:'
+                  )}
                 </div>
                 <ul className="text-[14px] list-disc list-inside space-y-[4px]">
-                  <li>Access your integrations and channels</li>
-                  <li>Create and schedule posts on your behalf</li>
-                  <li>Read your post analytics</li>
+                  <li>
+                    {t(
+                      'oauth_can_access_channels',
+                      'Access your integrations and channels'
+                    )}
+                  </li>
+                  <li>
+                    {t(
+                      'oauth_can_create_posts',
+                      'Create and schedule posts on your behalf'
+                    )}
+                  </li>
+                  <li>
+                    {t('oauth_can_read_analytics', 'Read your post analytics')}
+                  </li>
                 </ul>
               </div>
 
-              {logged ? (
+              {!!access && (
+                <div className="border-t border-[#2A2929] pt-[16px] flex flex-col gap-[4px] text-[14px] break-words">
+                  <div>
+                    <span className="text-gray-400">
+                      {t('oauth_account', 'Account')}:
+                    </span>{' '}
+                    <span>{access.email}</span>
+                  </div>
+                  <div>
+                    <span className="text-gray-400">
+                      {t('oauth_organization', 'Organization')}:
+                    </span>{' '}
+                    <span>{access.organization}</span>
+                  </div>
+                </div>
+              )}
+
+              {!refused && (
+                <div className="text-[14px]">
+                  {t(
+                    'oauth_started_by_you',
+                    'Allow only if you have just started connecting in this app yourself.'
+                  )}
+                </div>
+              )}
+
+              {refused && (
+                <div role="alert" className="text-[14px] text-red-400">
+                  {t(
+                    'oauth_other_organization',
+                    'This app was created in another organization. If it is yours, switch to its organization and start connecting again.'
+                  )}
+                </div>
+              )}
+              {!!accessError && (
+                <div role="alert" className="text-[14px] text-red-400">
+                  {t(
+                    'oauth_access_check_failed',
+                    'We could not check access. Reload the page.'
+                  )}
+                </div>
+              )}
+              {failed && (
+                <div role="alert" className="text-[14px] text-red-400">
+                  {t(
+                    'oauth_failed',
+                    'Authorization failed. Start connecting again.'
+                  )}
+                </div>
+              )}
+
+              {refused ? null : logged ? (
                 <div className="flex gap-[12px]">
                   <button
                     onClick={() => handleAction('approve')}
-                    disabled={submitting}
+                    disabled={submitting || !access || !!accessError}
                     className="flex-1 bg-[#612BD3] hover:bg-[#7B3FF2] disabled:opacity-50 text-white rounded-[8px] py-[10px] px-[16px] text-[14px] font-semibold transition-colors"
                   >
-                    Authorize
+                    {t('oauth_authorize', 'Authorize')}
                   </button>
                   <button
                     onClick={() => handleAction('deny')}
                     disabled={submitting}
                     className="flex-1 bg-[#2A2929] hover:bg-[#3A3939] disabled:opacity-50 text-white rounded-[8px] py-[10px] px-[16px] text-[14px] font-semibold transition-colors"
                   >
-                    Deny
+                    {t('oauth_deny', 'Deny')}
                   </button>
                 </div>
               ) : (
@@ -255,7 +387,7 @@ export const OAuthAuthorize: FC<{ logged: boolean }> = ({ logged }) => {
                   onClick={signIn}
                   className="bg-[#612BD3] hover:bg-[#7B3FF2] text-white rounded-[8px] py-[10px] px-[16px] text-[14px] font-semibold transition-colors"
                 >
-                  Sign in to Vezdepost
+                  {t('oauth_sign_in', 'Sign in to Vezdepost')}
                 </button>
               )}
 
@@ -265,7 +397,7 @@ export const OAuthAuthorize: FC<{ logged: boolean }> = ({ logged }) => {
                   disabled={submitting}
                   className="text-[14px] text-gray-400 hover:text-white disabled:opacity-50 transition-colors"
                 >
-                  Use self-hosted
+                  {t('oauth_use_self_hosted', 'Use self-hosted')}
                 </button>
               )}
             </>

@@ -426,6 +426,7 @@ export class OAuthService {
 
     return {
       allowed: this.allowsOrganization(app, org.id),
+      own: app.organizationId === org.id,
       email: user.email,
       organization: org.name,
     };

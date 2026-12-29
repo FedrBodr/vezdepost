@@ -88,14 +88,23 @@ describe('describing an authorization request', () => {
   it('tells the signed-in person whose access is given', async () => {
     await expect(controller.access('pca_1', user, own)).resolves.toEqual({
       allowed: true,
+      own: true,
       email: 'a@b.c',
       organization: 'Org',
     });
     await expect(controller.access('pca_1', user, other)).resolves.toEqual({
       allowed: false,
+      own: false,
       email: 'a@b.c',
       organization: 'Other',
     });
+  });
+
+  it('does not call an app own only because it is allowed', async () => {
+    vi.stubEnv('OAUTH_RESTRICT_APPS', undefined);
+    await expect(controller.access('pca_1', user, other)).resolves.toMatchObject(
+      { allowed: true, own: false }
+    );
   });
 
   it('rejects an unknown client', async () => {
