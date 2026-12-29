@@ -28,6 +28,14 @@ vi.mock(
 vi.mock('@gitroom/helpers/utils/custom.fetch', () => ({
   useFetch: () => fetchMock,
 }));
+// Nobody signed in: nothing is kept between the tests. The draft has its own
+// tests in mobile.composer.spec.tsx.
+vi.mock('@gitroom/frontend/components/layout/user.context', () => ({
+  useUser: (): undefined => undefined,
+}));
+vi.mock('@gitroom/react/helpers/delete.dialog', () => ({
+  deleteDialog: vi.fn(),
+}));
 vi.mock('@gitroom/frontend/components/mobile/use.mobile.upload', () => ({
   useMobileUpload: () => uploader,
 }));

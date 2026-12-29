@@ -22,10 +22,7 @@ import {
   draftProblem,
   localDateTimeToIso,
 } from '@gitroom/frontend/components/mobile/quick.post.request';
-import {
-  MobileEditor,
-  textToEditorHtml,
-} from '@gitroom/frontend/components/mobile/mobile.editor';
+import { MobileEditor } from '@gitroom/frontend/components/mobile/mobile.editor';
 import { MobileMediaStrip } from '@gitroom/frontend/components/mobile/mobile.media.strip';
 import { MobilePreview } from '@gitroom/frontend/components/mobile/mobile.preview';
 
@@ -46,11 +43,16 @@ export const MobilePostScreen: FC = () => {
     attachments,
     removeMedia,
     toggleChannel,
+    isEmpty,
     canSend,
     sending,
     result,
     serverError,
     send,
+    notices,
+    appendShared,
+    startOver,
+    clear,
   } = useMobileComposer();
   const uploading = attachments.pending.length > 0;
   const converting = attachments.pending.some(
@@ -68,12 +70,9 @@ export const MobilePostScreen: FC = () => {
     initialised.current = true;
     const shared = decodeSharePayload(searchParams.get('shared'));
     const shareError = searchParams.get('share_error');
-    setDraft((current) => ({
-      ...current,
-      text: shared?.text || current.text,
-      html: shared?.text ? textToEditorHtml(shared.text) : current.html,
-      media: shared?.media || current.media,
-    }));
+    if (shared) {
+      appendShared(shared);
+    }
     if (shareError) {
       setShareNotice(
         t(
@@ -94,7 +93,7 @@ export const MobilePostScreen: FC = () => {
       url.searchParams.delete('share_error');
       window.history.replaceState(null, '', url.toString());
     }
-  }, [searchParams, setDraft, t]);
+  }, [appendShared, searchParams, t]);
 
   // Drop remembered ids that no longer exist or are inactive once channels load.
   // With exactly one active channel and nothing selected, select it: there is
@@ -208,9 +207,37 @@ export const MobilePostScreen: FC = () => {
       {shareNotice && (
         <div className="text-[13px] text-amber-400">{shareNotice}</div>
       )}
+      {notices.map((notice) => (
+        <div key={notice} className="text-[13px] text-amber-400">
+          {notice}
+        </div>
+      ))}
+      {startOver && (
+        <div className="flex items-center gap-[12px] text-[13px] text-textItemBlur">
+          <div role="status" className="flex-1">
+            {t('mobile_added_to_draft', 'Добавлено к черновику')}
+          </div>
+          <button
+            type="button"
+            onClick={() => void startOver()}
+            className="shrink-0 min-h-[44px] px-[12px] rounded-[8px] border border-newBorder text-newTextColor"
+          >
+            {t('mobile_start_over', 'Начать заново')}
+          </button>
+        </div>
+      )}
       <div className="flex gap-[8px]">
         {viewButton(false, t('mobile_view_text', 'Текст'))}
         {viewButton(true, t('mobile_view_preview', 'Как будет'))}
+        {!isEmpty && (
+          <button
+            type="button"
+            onClick={() => void clear()}
+            className="shrink-0 h-[44px] px-[8px] text-[14px] text-textItemBlur"
+          >
+            {t('mobile_clear', 'Очистить')}
+          </button>
+        )}
       </div>
       {/* Hidden, not unmounted: the undo history survives a look at the preview. */}
       <div className={clsx(preview && 'hidden')}>
