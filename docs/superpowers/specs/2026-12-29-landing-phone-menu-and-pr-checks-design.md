@@ -46,8 +46,11 @@ Document: design-spec
 |---|---|---|
 | `users.controller.timezone.spec.ts`, `streak.service.spec.ts` | только локально на Node 23: у Sentry нет бинарника под эту версию | запускаются на Node 22.12 |
 | `media.source.contract.spec.ts`, один тест: `vk.provider.ts authorizes/acquires its source…` | тест ищет в исходнике строку с точными отступами, их сдвинул b224f3bd8 | исключён по имени, остальные 65 тестов файла идут |
+| `local.media.processor.spec.ts`, один тест: `converts HDR footage to SDR` | ffmpeg 8 на GitHub создаёт образец без HDR-меток, конвертировать нечего; на проде ffmpeg из Debian 12 | исключён по имени |
 
-Исключение записано в workflow с причиной. Это тест VK, поэтому чинить его надо отдельной задачей.
+Исключения записаны в workflow с причиной. Это тесты VK и видео, поэтому чинить их надо отдельными задачами.
+
+Тесты `local.media.processor*.spec.ts` идут отдельным шагом по одному: ffmpeg работает с `nice 19` и рядом с остальными тестами не успевал за отведённые 90 секунд.
 
 ### Подходы
 
