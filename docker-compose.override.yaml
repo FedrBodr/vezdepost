@@ -78,6 +78,8 @@ services:
       EMAIL_REPLY_TO: '${EMAIL_REPLY_TO:-}'
       # Keep auto-activation: a confirm-your-email step loses new users
       EMAIL_ACTIVATION_DISABLED: 'true'
+      # Web callback domains of external apps (MCP clients)
+      DCR_VERIFIED_DOMAINS: 'claude.ai,claude.com,chatgpt.com,www.cursor.com'
       MAX_TOKEN: '${MAX_TOKEN:?set in .env}'
       MAX_BOT_NAME: 'se13478462_bot'
       VK_ID: '${VK_ID:?set in .env}'
