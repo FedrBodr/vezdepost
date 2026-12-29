@@ -55,3 +55,66 @@ describe('proxy mobile redirect', () => {
     expect(response.headers.get('location')).toBeNull();
   });
 });
+
+describe('a sign-in service needs both the path and a code', () => {
+  const computer =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
+  const generic = process.env.POSTIZ_GENERIC_OAUTH;
+  beforeEach(() => {
+    delete process.env.POSTIZ_GENERIC_OAUTH;
+  });
+  afterEach(() => {
+    if (generic !== undefined) {
+      process.env.POSTIZ_GENERIC_OAUTH = generic;
+    }
+  });
+
+  const locationOf = async (path: string, userAgent: string) =>
+    (
+      await proxy(
+        new NextRequest(`https://app.vezdepost.ru${path}`, {
+          headers: { 'user-agent': userAgent },
+        })
+      )
+    ).headers.get('location');
+
+  it.each([
+    ['phone', iphone],
+    ['computer', computer],
+  ])('does not take a utm tag for a service on a %s', async (_name, agent) => {
+    expect(await locationOf('/?utm_source=google', agent)).toBe(
+      'https://app.vezdepost.ru/auth?utm_source=google'
+    );
+    expect(await locationOf('/?utm_source=google&code=1', agent)).toBe(
+      'https://app.vezdepost.ru/auth?utm_source=google&code=1'
+    );
+  });
+
+  it('keeps the provider for a real return from Google and GitHub', async () => {
+    expect(
+      await locationOf(
+        '/integrations/social/google?state=login&code=1',
+        computer
+      )
+    ).toBe(
+      'https://app.vezdepost.ru/auth?state=login&code=1&provider=GOOGLE'
+    );
+    expect(await locationOf('/settings?code=1', computer)).toBe(
+      'https://app.vezdepost.ru/auth?code=1&provider=GITHUB'
+    );
+  });
+
+  it('keeps the generic provider when it is configured', async () => {
+    process.env.POSTIZ_GENERIC_OAUTH = 'true';
+    expect(await locationOf('/settings?code=1', computer)).toBe(
+      'https://app.vezdepost.ru/auth?code=1&provider=GENERIC'
+    );
+    delete process.env.POSTIZ_GENERIC_OAUTH;
+  });
+
+  it('opens plain registration on a computer for /settings without a code', async () => {
+    expect(await locationOf('/settings', computer)).toBe(
+      'https://app.vezdepost.ru/auth'
+    );
+  });
+});

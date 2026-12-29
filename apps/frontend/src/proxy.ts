@@ -159,7 +159,10 @@ async function routeRequest(request: NextRequest) {
   const url = new URL(nextUrl).search;
   if (!nextUrl.pathname.startsWith('/auth') && !authCookie) {
     const providers = ['google', 'settings'];
-    const findIndex = providers.find((p) => nextUrl.href.indexOf(p) > -1);
+    // by path and code: a utm tag or a bookmark is not a return from a service
+    const findIndex = nextUrl.searchParams.get('code')
+      ? providers.find((p) => nextUrl.pathname.indexOf(p) > -1)
+      : undefined;
     const additional = !findIndex
       ? ''
       : (url.indexOf('?') > -1 ? '&' : '?') +
