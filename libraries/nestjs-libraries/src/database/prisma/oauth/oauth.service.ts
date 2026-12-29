@@ -1,4 +1,4 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { OAuthRepository } from '@gitroom/nestjs-libraries/database/prisma/oauth/oauth.repository';
 import { CreateOAuthAppDto } from '@gitroom/nestjs-libraries/dtos/oauth/create-oauth-app.dto';
 import { UpdateOAuthAppDto } from '@gitroom/nestjs-libraries/dtos/oauth/update-oauth-app.dto';
@@ -25,6 +25,40 @@ const isVerifiedHost = (host: string, verifiedDomains: string[]) =>
   verifiedDomains.some(
     (domain) => host === domain || host.endsWith('.' + domain)
   );
+
+// Restricted mode for external apps: an empty DCR list allows nothing instead
+// of everything. Off by default (self-hosted)
+export const restrictOAuthApps = () =>
+  process.env.OAUTH_RESTRICT_APPS === 'true';
+
+const envList = (name: string) =>
+  (process.env[name] || '')
+    .split(',')
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean);
+
+const dcrListFormats = {
+  DCR_VERIFIED_DOMAINS: /^([a-z0-9-]+\.)+[a-z0-9-]+$/,
+  DCR_VERIFIED_SCHEMES: /^[a-z][a-z0-9+.-]*$/,
+};
+
+// Logged at startup, a wrong value never stops the backend
+export const oauthAppsConfigIssues = () => {
+  const mode = process.env.OAUTH_RESTRICT_APPS;
+  return [
+    ...(mode && !['true', 'false'].includes(mode)
+      ? ['OAUTH_RESTRICT_APPS must be "true" or "false", it is ignored now']
+      : []),
+    ...Object.entries(dcrListFormats).flatMap(([name, format]) =>
+      envList(name)
+        .filter((value) => !format.test(value))
+        .map((value) => `${name} has a malformed entry: ${value}`)
+    ),
+    ...(!restrictOAuthApps() && !envList('DCR_VERIFIED_DOMAINS').length
+      ? ['DCR_VERIFIED_DOMAINS is empty, registration of external apps is open']
+      : []),
+  ];
+};
 
 type EmailClaimsApp = Pick<OAuthApp, 'clientId' | 'dynamic' | 'redirectUris'>;
 
@@ -108,68 +142,94 @@ export class OAuthService {
 
   // Domains allowed to receive DCR redirect_uris, from the
   // DCR_VERIFIED_DOMAINS env (comma separated). An empty list
-  // means open registration (self-hosted default)
+  // means open registration (self-hosted default), or no web callbacks at all
+  // in restricted mode, where malformed entries are skipped
   private verifiedDomainList() {
-    return (process.env.DCR_VERIFIED_DOMAINS || '')
-      .split(',')
-      .map((domain) => domain.trim().toLowerCase())
-      .filter(Boolean);
+    const domains = envList('DCR_VERIFIED_DOMAINS');
+    return restrictOAuthApps()
+      ? domains.filter((domain) =>
+          dcrListFormats.DCR_VERIFIED_DOMAINS.test(domain)
+        )
+      : domains;
+  }
+
+  private rejectCallback(description: string, target?: string): never {
+    if (target) {
+      Logger.warn(`Rejected OAuth callback: ${target}`, OAuthService.name);
+    }
+    throw new HttpException(
+      { error: 'invalid_redirect_uri', error_description: description },
+      HttpStatus.BAD_REQUEST
+    );
+  }
+
+
+  // Callbacks of self-registered clients only, static apps are not limited
+  private assertCallbackAllowed(uri: string) {
+    let parsed: URL;
+    try {
+      parsed = new URL(uri);
+    } catch {
+      return this.rejectCallback(`Invalid redirect_uri: ${uri}`);
+    }
+
+    // The consent screen navigates to the redirect_uri, so schemes the
+    // browser would execute in our origin can never be a callback
+    if (browserSchemes.includes(parsed.protocol)) {
+      this.rejectCallback(
+        `redirect_uri scheme "${parsed.protocol}" is not allowed`,
+        parsed.protocol
+      );
+    }
+
+    const isLoopback =
+      parsed.protocol === 'http:' &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname);
+    // Private-use schemes (RFC 8252 §7.1), e.g.
+    // cursor://anysphere.cursor-mcp/oauth/callback
+    const isPrivateScheme = !['http:', 'https:'].includes(parsed.protocol);
+    if (parsed.protocol === 'http:' && !isLoopback) {
+      this.rejectCallback(
+        'redirect_uris must use https or a private-use scheme (http is allowed for loopback only)',
+        parsed.hostname
+      );
+    }
+
+    if (
+      isPrivateScheme &&
+      restrictOAuthApps() &&
+      !envList('DCR_VERIFIED_SCHEMES').includes(parsed.protocol.slice(0, -1))
+    ) {
+      this.rejectCallback(
+        `redirect_uri scheme "${parsed.protocol}" is not verified`,
+        parsed.protocol
+      );
+    }
+
+    // Loopback and private-use callbacks never leave the user's machine
+    // (native clients like Cursor, Grok and Claude Code), so only web
+    // callbacks are held to the verified domain list
+    const verifiedDomains = this.verifiedDomainList();
+    if (
+      isLoopback ||
+      isPrivateScheme ||
+      (!verifiedDomains.length && !restrictOAuthApps())
+    ) {
+      return;
+    }
+
+    const host = parsed.hostname.toLowerCase();
+    if (!isVerifiedHost(host, verifiedDomains)) {
+      this.rejectCallback(
+        `redirect_uri host "${host}" is not a verified domain`,
+        host
+      );
+    }
   }
 
   async registerDynamicClient(dto: RegisterClientDto) {
     const redirectUris = dto.redirect_uris.map((uri) => uri.trim());
-    const verifiedDomains = this.verifiedDomainList();
-    for (const uri of redirectUris) {
-      let parsed: URL;
-      try {
-        parsed = new URL(uri);
-      } catch {
-        throw new HttpException(
-          { error: 'invalid_redirect_uri', error_description: `Invalid redirect_uri: ${uri}` },
-          HttpStatus.BAD_REQUEST
-        );
-      }
-
-      // The consent screen navigates to the redirect_uri, so schemes the
-      // browser would execute in our origin can never be a callback
-      if (browserSchemes.includes(parsed.protocol)) {
-        throw new HttpException(
-          { error: 'invalid_redirect_uri', error_description: `redirect_uri scheme "${parsed.protocol}" is not allowed` },
-          HttpStatus.BAD_REQUEST
-        );
-      }
-
-      const isLoopback =
-        parsed.protocol === 'http:' &&
-        ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname);
-      // Private-use schemes (RFC 8252 §7.1), e.g.
-      // cursor://anysphere.cursor-mcp/oauth/callback
-      const isPrivateScheme = !['http:', 'https:'].includes(parsed.protocol);
-      if (parsed.protocol === 'http:' && !isLoopback) {
-        throw new HttpException(
-          { error: 'invalid_redirect_uri', error_description: 'redirect_uris must use https or a private-use scheme (http is allowed for loopback only)' },
-          HttpStatus.BAD_REQUEST
-        );
-      }
-
-      // Loopback and private-use callbacks never leave the user's machine
-      // (native clients like Cursor, Grok and Claude Code), so only web
-      // callbacks are held to the verified domain list
-      if (isLoopback || isPrivateScheme || !verifiedDomains.length) {
-        continue;
-      }
-
-      const host = parsed.hostname.toLowerCase();
-      if (!isVerifiedHost(host, verifiedDomains)) {
-        throw new HttpException(
-          {
-            error: 'invalid_redirect_uri',
-            error_description: `redirect_uri host "${host}" is not a verified domain`,
-          },
-          HttpStatus.BAD_REQUEST
-        );
-      }
-    }
+    redirectUris.forEach((uri) => this.assertCallbackAllowed(uri));
 
     if (dto.grant_types?.length && !dto.grant_types.includes('authorization_code')) {
       throw new HttpException(
@@ -331,6 +391,10 @@ export class OAuthService {
       const registered: string[] = JSON.parse(app.redirectUris || '[]');
       if (!options?.redirectUri || !registered.includes(options.redirectUri)) {
         throw new HttpException('Invalid redirect_uri', HttpStatus.BAD_REQUEST);
+      }
+      // The lists may have changed since the client registered
+      if (restrictOAuthApps()) {
+        this.assertCallbackAllowed(options.redirectUri);
       }
       if (app.tokenEndpointAuthMethod === 'none' && !options?.codeChallenge) {
         throw new HttpException(
