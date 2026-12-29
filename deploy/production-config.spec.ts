@@ -223,6 +223,22 @@ describe('production configuration', () => {
     );
   });
 
+  it('restricts external apps to the known ones', () => {
+    const override = readRootFile('docker-compose.override.yaml');
+    const example = readRootFile('.env.example');
+
+    expect(override).toContain("OAUTH_RESTRICT_APPS: 'true'");
+    expect(override).toContain("DCR_VERIFIED_SCHEMES: 'cursor'");
+    expect(override).toContain("OAUTH_TRUSTED_CLIENT_IDS: ''");
+    for (const name of [
+      'OAUTH_RESTRICT_APPS',
+      'DCR_VERIFIED_SCHEMES',
+      'OAUTH_TRUSTED_CLIENT_IDS',
+    ]) {
+      expect(example, `${name} is not described`).toContain(`# ${name}=`);
+    }
+  });
+
   it('keeps app registration temporarily closed', () => {
     const caddyfile = readRootFile('deploy/Caddyfile');
 

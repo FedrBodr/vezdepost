@@ -80,6 +80,11 @@ services:
       EMAIL_ACTIVATION_DISABLED: 'true'
       # Web callback domains of external apps (MCP clients)
       DCR_VERIFIED_DOMAINS: 'claude.ai,claude.com,chatgpt.com,www.cursor.com'
+      # Callback schemes of external apps installed on a device
+      DCR_VERIFIED_SCHEMES: 'cursor'
+      # Only external apps from the lists above and below
+      OAUTH_RESTRICT_APPS: 'true'
+      OAUTH_TRUSTED_CLIENT_IDS: ''
       MAX_TOKEN: '${MAX_TOKEN:?set in .env}'
       MAX_BOT_NAME: 'se13478462_bot'
       VK_ID: '${VK_ID:?set in .env}'
