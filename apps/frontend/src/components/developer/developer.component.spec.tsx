@@ -1,0 +1,78 @@
+// @vitest-environment jsdom
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import React from 'react';
+import { SWRConfig } from 'swr';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const fetchMock = vi.hoisted(() => vi.fn());
+const toast = vi.hoisted(() => vi.fn());
+
+vi.mock('@gitroom/helpers/utils/custom.fetch', () => ({
+  useFetch: () => fetchMock,
+}));
+vi.mock('@gitroom/react/toaster/toaster', () => ({
+  useToaster: () => ({ show: toast }),
+}));
+vi.mock('@gitroom/frontend/components/layout/new-modal', () => ({
+  useDecisionModal: () => ({ open: vi.fn() }),
+  useModals: () => ({ openModal: vi.fn() }),
+}));
+vi.mock('@gitroom/frontend/components/media/media.component', () => ({
+  MediaBox: (): null => null,
+  mediaLibrarySize: () => '100%',
+}));
+vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
+  useT: () => (_key: string, fallback: string) => fallback,
+}));
+
+import { DeveloperComponent } from './developer.component';
+
+const save = async (ok: boolean) => {
+  fetchMock.mockImplementation(async (_url: string, options?: any) =>
+    options?.method === 'PUT'
+      ? { ok }
+      : {
+          ok: true,
+          text: async () =>
+            JSON.stringify({
+              name: 'My tool',
+              clientId: 'pca_1',
+              redirectUrl: 'https://tool.example.com/callback',
+            }),
+        }
+  );
+  render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <DeveloperComponent />
+    </SWRConfig>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit App' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(toast).toHaveBeenCalled());
+};
+
+beforeEach(() => {
+  cleanup();
+  fetchMock.mockReset();
+  toast.mockReset();
+});
+
+describe('changing an app', () => {
+  it('says that the app was updated', async () => {
+    await save(true);
+    expect(toast.mock.calls).toEqual([['App updated', 'success']]);
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
+  it('keeps the form open when the server refused', async () => {
+    await save(false);
+    expect(toast.mock.calls).toEqual([['Failed to update app', 'warning']]);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+  });
+});

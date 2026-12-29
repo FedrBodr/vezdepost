@@ -1,6 +1,6 @@
 'use client';
 
-import { FC, useCallback, useState } from 'react';
+import React, { FC, useCallback, useState } from 'react';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import useSWR from 'swr';
 import { useToaster } from '@gitroom/react/toaster/toaster';
@@ -150,7 +150,7 @@ export const DeveloperComponent: FC = () => {
 
   const updateApp = useCallback(async () => {
     try {
-      await fetch('/user/oauth-app', {
+      const response = await fetch('/user/oauth-app', {
         method: 'PUT',
         body: JSON.stringify({
           name,
@@ -159,6 +159,9 @@ export const DeveloperComponent: FC = () => {
           pictureId,
         }),
       });
+      if (!response.ok) {
+        throw new Error('Failed to update app');
+      }
       toaster.show('App updated', 'success');
       setEditing(false);
       mutate();
