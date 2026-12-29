@@ -54,6 +54,7 @@ a:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; border
 .btn-primary { background: linear-gradient(120deg, var(--accent1), var(--accent3)); color: #fff; }
 .btn-primary:hover { color: #fff; }
 .btn-small { padding: 8px 18px; font-size: 14px; }
+.nav-cta-short { display: none; }
 
 /* ---------- blog index ---------- */
 .blog-hero { padding: 72px 0 36px; }
@@ -141,19 +142,26 @@ main > .cta { margin-bottom: 64px; }
 .site-footer a:hover { color: var(--text); }
 
 @media (max-width: 720px) {
-  .nav { gap: 12px; }
-  .nav-logo { margin-right: auto; }
-  .nav-links { display: none; }
+  /* меню переезжает на вторую строку шапки: 60px + 40px */
+  .nav { flex-wrap: wrap; gap: 0 12px; height: auto; }
+  .nav-logo { height: 60px; margin-right: auto; }
+  .nav-links { order: 1; width: 100%; }
+  .nav-links a { line-height: 40px; }
   .btn-small { padding: 8px 12px; }
   .blog-hero { padding-top: 44px; }
   .article { font-size: 17px; }
-  .article h2 { margin-top: 40px; font-size: 24px; }
+  .article h2 { margin-top: 40px; font-size: 24px; scroll-margin-top: 120px; }
   .lead { font-size: 18px; }
   .cta { padding: 22px 18px; }
 }
+/* полная подпись кнопки помещается от 443px */
+@media (max-width: 480px) {
+  .nav-cta-full { display: none; }
+  .nav-cta-short { display: inline; }
+}
 @media (max-width: 430px) {
   .wrap { padding: 0 16px; }
-  .nav { gap: 8px; }
+  .nav { gap: 0 8px; }
   .nav-logo { font-size: 17px; }
   .btn-small { font-size: 12px; padding: 7px 9px; }
 }
