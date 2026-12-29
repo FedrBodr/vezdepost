@@ -12,6 +12,7 @@
 - Цена: облако сейчас бесплатно, без карты. Для сравнения (проверено 15.11.2026): облако Postiz стоит от $29 в месяц и не поддерживает MAX и сообщества VK.
 - Чего не делает: не переносит историю канала из Telegram в MAX, не «зеркалит» каждый новый пост Telegram в MAX автоматически, не отправляет отложенные личные сообщения.
 - Self-host: Docker, код на GitHub https://github.com/FedrBodr/vezdepost, синхронизируется с апстримом Postiz.
+- Продавец: ИП Федоренко Дмитрий Александрович, ИНН 772373964340, ОГРНИП 326774600702237, г. Москва. Контакты: +7 (926) 580-33-41, Telegram @FedrBodr, fedrbodr@gmail.com.
 - Автор: FedrBodr (fedrbodr.com); проект развивается с помощью Claude Code.
 
 ## Сервис
@@ -53,3 +54,4 @@
 - [Блог](https://vezdepost.ru/blog/): все гайды
 - [Blog in English](https://vezdepost.ru/blog/en/): all guides
 - [Политика конфиденциальности](https://vezdepost.ru/privacy/)
+- [Публичная оферта и условия использования](https://vezdepost.ru/terms/)

@@ -16,8 +16,8 @@ import { fileURLToPath } from 'node:url';
 const SITE = 'https://vezdepost.ru';
 const AUTHOR_URL = 'https://t.me/FedrBodr';
 const OG_IMAGE = `${SITE}/assets/vezdepost-og.png`;
-// Public seller requisites. The address is the region and town only, never a street.
-const LEGAL_CONTACTS = '<a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/Tatasi3D">Telegram @Tatasi3D</a>';
+// Public seller requisites. The address is the city only, never a street.
+const LEGAL_CONTACTS = '<a href="tel:+79265803341">+7 (926) 580-33-41</a> · <a href="https://t.me/FedrBodr">Telegram @FedrBodr</a>';
 
 const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 const MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -36,8 +36,8 @@ const LOCALES = {
     openApp: 'Открыть приложение',
     openAppShort: 'Открыть',
     footerAbout: 'Vezdepost — открытый планировщик постов для Telegram, MAX, VK и 30+ платформ. Форк <a href="https://github.com/gitroomhq/postiz-app">Postiz</a> (AGPL-3.0), исходный код — <a href="https://github.com/FedrBodr/vezdepost">github.com/FedrBodr/vezdepost</a>.',
-    footerLinks: { home: 'Главная', privacy: 'Политика конфиденциальности', contact: 'Написать автору' },
-    legal: `ИП Рокина Татьяна Сергеевна · ИНН 433903178209 · ОГРНИП 326430000074285<br>Кировская область, г. Яранск · ${LEGAL_CONTACTS}`,
+    footerLinks: { home: 'Главная', privacy: 'Политика конфиденциальности', terms: 'Публичная оферта', contact: 'Написать автору' },
+    legal: `ИП Федоренко Дмитрий Александрович · ИНН 772373964340 · ОГРНИП 326774600702237<br>г. Москва · ${LEGAL_CONTACTS}`,
     ctaLabel: 'Попробовать Vezdepost',
     ctaTitle: 'Один пост — сразу в Telegram, MAX и VK',
     ctaText: 'Vezdepost публикует по расписанию во все подключённые каналы из одного окна. Сейчас бесплатно, код открыт.',
@@ -66,8 +66,8 @@ const LOCALES = {
     openApp: 'Open the app',
     openAppShort: 'Open',
     footerAbout: 'Vezdepost is an open-source post scheduler for Telegram, MAX, VK, and 30+ platforms. A fork of <a href="https://github.com/gitroomhq/postiz-app">Postiz</a> (AGPL-3.0); source code: <a href="https://github.com/FedrBodr/vezdepost">github.com/FedrBodr/vezdepost</a>.',
-    footerLinks: { home: 'Home', privacy: 'Privacy Policy', contact: 'Message the author' },
-    legal: `Sole proprietor T. S. Rokina · INN 433903178209 · OGRNIP 326430000074285<br>Yaransk, Kirov Region · ${LEGAL_CONTACTS}`,
+    footerLinks: { home: 'Home', privacy: 'Privacy Policy', terms: 'Public Offer', contact: 'Message the author' },
+    legal: `Sole proprietor D. A. Fedorenko · INN 772373964340 · OGRNIP 326774600702237<br>Moscow · ${LEGAL_CONTACTS}`,
     ctaLabel: 'Try Vezdepost',
     ctaTitle: 'One post, straight to Telegram, MAX, and VK',
     ctaText: 'Vezdepost publishes on schedule to all your connected channels from one place. Free for now, open source.',
@@ -254,7 +254,7 @@ const footer = (t) => `
 <footer class="site-footer">
   <div class="wrap">
     <p>${t.footerAbout}</p>
-    <p><a href="/">${t.footerLinks.home}</a> · <a href="${t.base}">${t.menu.blog}</a> · <a href="/privacy">${t.footerLinks.privacy}</a> · <a href="https://t.me/FedrBodr">${t.footerLinks.contact}</a></p>
+    <p><a href="/">${t.footerLinks.home}</a> · <a href="${t.base}">${t.menu.blog}</a> · <a href="/privacy">${t.footerLinks.privacy}</a> · <a href="/terms/">${t.footerLinks.terms}</a> · <a href="https://t.me/FedrBodr">${t.footerLinks.contact}</a></p>
     <p>${t.legal}</p>
   </div>
 </footer>
