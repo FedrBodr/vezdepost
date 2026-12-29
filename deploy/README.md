@@ -12,12 +12,12 @@ Server: 201.51.7.50 (`~/postiz-app`, branch `prod`).
 The hosted Vezdepost connection allowlist is tracked in
 `docker-compose.override.yaml` as:
 
-`telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon`
+`telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon,pinterest`
 
 The application still shows other registered adapters as request-only. X remains
 request-only until production OAuth credentials and API credits are configured.
-Pinterest remains request-only until Standard access and public readiness are
-verified.
+Pinterest has been on Standard access since October 2026: Pins it creates are
+public.
 Unknown identifiers are ignored while valid identifiers remain enabled; a configured list containing only unknown identifiers fails closed and allows no new connections.
 Adding a hosted provider requires both an end-to-end production connection check
 and an explicit update to this tracked list and `deploy/production-config.spec.ts`.
@@ -180,9 +180,10 @@ The provider requests only `boards:read`, `boards:write`, `pins:read`,
 `PINTEREST_CLIENT_SECRET` through the guarded script; enter both values only at
 its hidden prompts.
 
-Trial access is used to validate OAuth, the authenticated Business account,
-board discovery, and an unpublished draft. Do not publish a public Pin until
-Standard access is active and the user explicitly approves the test.
+The app has Standard access. Under Trial access Pinterest rejects every Pin with
+"Apps with Trial access may not create Pins in production"; if that error comes
+back, the app was downgraded: remove `pinterest` from the allowlist and check the
+app card in the Pinterest developer portal.
 
 Copy the script first so that the interactive SSH session can use standard
 input for the two hidden prompts. Start the guarded deployment before pushing
