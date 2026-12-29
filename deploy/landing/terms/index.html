@@ -215,6 +215,7 @@
   <script id="terms-i18n">
   (function () {
     var STORAGE_KEY = 'vezdepost-language';
+    var CHOICE_KEY = 'vezdepost-language-choice';
     var RUSSIAN_REGIONS = ['RU', 'BY', 'KZ', 'KG'];
     var currentLanguage = 'en';
     var translations = {
@@ -433,6 +434,7 @@
         if (persist) {
           try {
             window.localStorage.setItem(STORAGE_KEY, selected);
+            window.localStorage.setItem(CHOICE_KEY, selected);
           } catch (error) {}
         }
       } finally {

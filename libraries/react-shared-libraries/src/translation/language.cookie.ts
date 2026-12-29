@@ -1,30 +1,33 @@
 import {
   cookieName,
   languageCookieMaxAgeSeconds,
+  languageSourceCookieName,
   normalizeLanguage,
 } from './i18n.config';
 
-export const serializeLanguageCookie = (
-  language: string,
-  secure: boolean
-): string =>
+const serializeCookie = (name: string, value: string, secure: boolean) =>
   [
-    `${cookieName}=${encodeURIComponent(normalizeLanguage(language))}`,
+    `${name}=${encodeURIComponent(value)}`,
     'Path=/',
     `Max-Age=${languageCookieMaxAgeSeconds}`,
     'SameSite=Lax',
     ...(secure ? ['Secure'] : []),
   ].join('; ');
 
+export const serializeLanguageCookie = (
+  language: string,
+  secure: boolean
+): string => serializeCookie(cookieName, normalizeLanguage(language), secure);
+
 export const persistLanguageCookie = (language: string): void => {
   if (typeof document === 'undefined' || typeof window === 'undefined') {
     return;
   }
 
-  document.cookie = serializeLanguageCookie(
-    language,
-    window.location.protocol === 'https:'
-  );
+  const secure = window.location.protocol === 'https:';
+  document.cookie = serializeLanguageCookie(language, secure);
+  // the proxy never replaces a language chosen by the person
+  document.cookie = serializeCookie(languageSourceCookieName, 'chosen', secure);
 };
 
 export const readLanguageCookie = (cookies: string): string | undefined => {

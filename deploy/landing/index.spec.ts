@@ -981,6 +981,27 @@ describe('landing passes the chosen language to the app', () => {
     );
   });
 
+  it('leaves the address alone after an article in another language', () => {
+    // blog.js stores the article language under this key
+    const landing = load({ locale: 'ru-RU', storedLanguage: 'en' });
+    expect(landing.document.documentElement.lang).toBe('en');
+    expect(click(landing, '[data-i18n="hero.openApp"]')).toBe(
+      'https://app.vezdepost.ru/'
+    );
+  });
+
+  it.each([
+    ['privacy', createPrivacy],
+    ['terms', createTerms],
+  ])('remembers the button pressed on /%s/', (_page, create) => {
+    const { window, document } = create({ locale: 'ru-RU' });
+    expect(window.localStorage.getItem('vezdepost-language-choice')).toBeNull();
+    document
+      .querySelector<HTMLButtonElement>('[data-language="en"]')!
+      .click();
+    expect(window.localStorage.getItem('vezdepost-language-choice')).toBe('en');
+  });
+
   it('keeps the parameters of the link', () => {
     const landing = load();
     choose(landing, 'en');

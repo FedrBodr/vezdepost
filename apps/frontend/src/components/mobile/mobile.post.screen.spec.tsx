@@ -205,6 +205,7 @@ describe('MobilePostScreen', () => {
         integrationIds: ['vk-1'],
         schedule: { type: 'queue' },
       }),
+      alwaysAnswer: true,
     });
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(
       ''

@@ -165,6 +165,7 @@ const LinkSheet: FC<{
         name="post-link"
         autoComplete="off"
         inputMode="url"
+        enterKeyHint="done"
         autoCapitalize="none"
         autoCorrect="off"
         spellCheck={false}
@@ -277,10 +278,11 @@ export const MobileEditor: FC<{
       }
       // A bare domain ("vk.com") gets https://: the server keeps only
       // http(s) links, so a scheme-less href would be dropped on save.
-      const url =
-        typed && !/^[a-z][a-z0-9+.-]*:/i.test(typed)
-          ? `https://${typed}`
-          : typed;
+      // "vezdepost.ru:8080" is a host with a port, not a scheme.
+      const hasScheme =
+        /^[a-z][a-z0-9+.-]*:/i.test(typed) &&
+        !/^[a-z0-9-]+(\.[a-z0-9-]+)+:\d{1,5}([/?#]|$)/i.test(typed);
+      const url = typed && !hasScheme ? `https://${typed}` : typed;
       // The address goes through the desktop link rules (setLink's
       // isAllowedUri) before anything is inserted; a rejected one keeps the
       // sheet open instead of leaving an empty or unsafe link behind.

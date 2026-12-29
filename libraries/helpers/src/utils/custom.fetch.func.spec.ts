@@ -69,4 +69,45 @@ describe('customFetch', () => {
       uploaded
     );
   });
+
+  it('keeps the progress when beforeRequest replaces the options', async () => {
+    xhrFetch.mockResolvedValue({ status: 201 });
+    const onUploadProgress = vi.fn();
+    await customFetch({
+      baseUrl: 'https://api',
+      beforeRequest: async () => ({ method: 'PUT' }),
+    })('/media', { method: 'POST', onUploadProgress });
+    expect(xhrFetch.mock.calls[0][1]).toMatchObject({
+      method: 'PUT',
+      onUploadProgress,
+    });
+  });
+
+  it('holds an answer that afterRequest has dealt with, unless asked not to', async () => {
+    const answer = { status: 402 };
+    fetchMock.mockResolvedValue(answer);
+    const afterRequest = vi.fn(async () => false);
+    const request = customFetch({ baseUrl: 'https://api', afterRequest });
+    const soon = (promise: Promise<unknown>) =>
+      Promise.race([
+        promise,
+        new Promise((resolve) => setTimeout(() => resolve('held'), 20)),
+      ]);
+
+    expect(await soon(request('/posts', { method: 'POST' }))).toBe('held');
+    expect(
+      await soon(request('/posts', { method: 'POST', alwaysAnswer: true }))
+    ).toBe(answer);
+    expect(afterRequest).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not wait for the dialog of afterRequest when asked for the answer', async () => {
+    const answer = { status: 406 };
+    fetchMock.mockResolvedValue(answer);
+    const request = customFetch({
+      baseUrl: 'https://api',
+      afterRequest: () => new Promise<boolean>(() => undefined),
+    });
+    expect(await request('/posts', { alwaysAnswer: true })).toBe(answer);
+  });
 });

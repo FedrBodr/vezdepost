@@ -18,6 +18,9 @@ export const languages = [
 
 export const defaultNS = 'translation';
 export const cookieName = 'i18next';
+// Who set the language: the person in the app, or anything else (a guess, ?lang=)
+export const languageSourceCookieName = 'i18next-source';
+export type LanguageSource = 'chosen' | 'auto';
 export const headerName = 'x-i18next-current-language';
 export const languageCookieMaxAgeSeconds = 60 * 60 * 24 * 365;
 

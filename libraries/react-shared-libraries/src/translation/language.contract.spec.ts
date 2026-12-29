@@ -51,6 +51,14 @@ describe('language contract', () => {
     expect(document.cookie).toContain('i18next=ru');
   });
 
+  it('marks the language as chosen by the person', () => {
+    document.cookie = 'i18next-source=auto; Path=/';
+    persistLanguageCookie('en');
+    expect(document.cookie).toContain('i18next=en');
+    expect(document.cookie).toContain('i18next-source=chosen');
+    expect(document.cookie).not.toContain('i18next-source=auto');
+  });
+
   it('reads the language cookie among other cookies', () => {
     expect(readLanguageCookie('a=1; i18next=ru; b=2')).toBe('ru');
     expect(readLanguageCookie('a=1')).toBeUndefined();
