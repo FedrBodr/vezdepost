@@ -323,6 +323,60 @@ describe('landing links to the blog', () => {
     expect(window.localStorage.getItem('vezdepost-language')).toBe('en');
   });
 
+  describe('language of the app links', () => {
+    const load = (stored: Record<string, string> = {}) => {
+      const dom = new JSDOM(readFileSync(join(landingDir, 'blog/en/index.html'), 'utf8'), {
+        runScripts: 'outside-only',
+        url: 'https://vezdepost.ru/blog/en/',
+      });
+      const { window } = dom;
+      for (const key of Object.keys(stored)) window.localStorage.setItem(key, stored[key]);
+      window.eval(readFileSync(join(landingDir, 'blog/blog.js'), 'utf8'));
+      window.document.addEventListener('click', (e) => e.preventDefault());
+      return window;
+    };
+    const click = (window: ReturnType<typeof load>, selector: string) => {
+      const link = window.document.querySelector<HTMLAnchorElement>(selector)!;
+      link.click();
+      return link.href;
+    };
+    const openApp = 'a.btn[href="https://app.vezdepost.ru"]';
+
+    it('does not pass the language of the article', () => {
+      const window = load();
+      click(window, '.nav-links a[href="/#pricing"]');
+      expect(click(window, openApp)).toBe('https://app.vezdepost.ru/');
+      expect(window.localStorage.getItem('vezdepost-language-choice')).toBeNull();
+    });
+
+    it('passes the language chosen with RU / EN on the landing or here', () => {
+      const window = load({ 'vezdepost-language-choice': 'ru' });
+      expect(click(window, openApp)).toBe('https://app.vezdepost.ru/?lang=ru');
+      click(window, '.language-switcher a[hreflang="en"]');
+      expect(click(window, 'a[href^="https://app.vezdepost.ru"]')).toBe('https://app.vezdepost.ru/?lang=en');
+    });
+
+    it('ignores an unknown stored value and links to other sites', () => {
+      expect(click(load({ 'vezdepost-language-choice': 'xx' }), openApp)).toBe('https://app.vezdepost.ru/');
+      const window = load({ 'vezdepost-language-choice': 'en' });
+      const link = window.document.querySelector<HTMLAnchorElement>(openApp)!;
+      link.href = 'https://app.vezdepost.ru.evil.com/';
+      link.click();
+      expect(link.href).toBe('https://app.vezdepost.ru.evil.com/');
+    });
+
+    it('leaves the links working when storage is unavailable', () => {
+      const window = load();
+      Object.defineProperty(window, 'localStorage', {
+        get: () => {
+          throw new Error('storage unavailable');
+        },
+      });
+      click(window, '.language-switcher a[hreflang="ru"]');
+      expect(click(window, openApp)).toBe('https://app.vezdepost.ru/');
+    });
+  });
+
   it('opens a section at once when coming from another page', () => {
     // smooth scrolling is on only after load, otherwise /#pricing flies through the whole page
     expect(landing).not.toMatch(/html\s*\{[^}]*scroll-behavior/);

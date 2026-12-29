@@ -472,6 +472,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <script id="landing-i18n">
 (function () {
   var STORAGE_KEY = 'vezdepost-language';
+  // только нажатие RU/EN: в STORAGE_KEY блог кладёт и язык прочитанной статьи
+  var CHOICE_KEY = 'vezdepost-language-choice';
   var RUSSIAN_REGIONS = ['RU', 'BY', 'KZ', 'KG'];
   var currentLanguage = 'en';
   var translations = {
@@ -776,6 +778,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       if (persist) {
         try {
           window.localStorage.setItem(STORAGE_KEY, selected);
+          window.localStorage.setItem(CHOICE_KEY, selected);
         } catch (error) {}
         if (typeof window.ym === 'function') {
           window.ym(110559699, 'reachGoal', 'language_switch', {
@@ -870,12 +873,12 @@ document.addEventListener('click', function (e) {
 
 <script id="landing-app-lang">
 // Язык, выбранный кнопкой RU/EN, передаём приложению в ?lang=. Угаданный язык
-// в хранилище не попадает, поэтому без выбора адрес не меняется.
+// и язык статьи блога не передаём. Тот же обработчик — в blog/blog.js.
 document.addEventListener('click', function (e) {
   var a = e.target.closest ? e.target.closest('a') : null;
   if (!a || a.origin !== 'https://app.vezdepost.ru') return;
   try {
-    var language = localStorage.getItem('vezdepost-language');
+    var language = localStorage.getItem('vezdepost-language-choice');
     if (language !== 'ru' && language !== 'en') return;
     var url = new URL(a.href);
     url.searchParams.set('lang', language);

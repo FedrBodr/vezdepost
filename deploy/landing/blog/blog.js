@@ -48,3 +48,26 @@ document.addEventListener('click', function (e) {
     localStorage.setItem('vezdepost-language', document.documentElement.lang);
   } catch (error) {}
 });
+
+// Нажатие RU/EN — выбор языка, его запоминаем так же, как кнопки лендинга.
+document.addEventListener('click', function (e) {
+  var a = e.target.closest ? e.target.closest('.language-switcher a') : null;
+  if (!a) return;
+  try {
+    localStorage.setItem('vezdepost-language-choice', a.hreflang);
+  } catch (error) {}
+});
+
+// Выбранный язык передаём приложению в ?lang=, язык статьи — нет.
+// Тот же обработчик — в deploy/landing/index.html (landing-app-lang).
+document.addEventListener('click', function (e) {
+  var a = e.target.closest ? e.target.closest('a') : null;
+  if (!a || a.origin !== 'https://app.vezdepost.ru') return;
+  try {
+    var language = localStorage.getItem('vezdepost-language-choice');
+    if (language !== 'ru' && language !== 'en') return;
+    var url = new URL(a.href);
+    url.searchParams.set('lang', language);
+    a.href = url.href;
+  } catch (error) {}
+});
