@@ -31,6 +31,7 @@ import {
   VK_GROUP_PHOTO_ACCESS_MISSING,
   VK_GROUP_SELECTED_COMMUNITY_NOT_MANAGED,
   VK_GROUP_VIDEO_ACCESS_MISSING,
+  VK_GROUP_VIDEO_UPLOAD_FAILED,
 } from './vk.group.errors';
 import {
   collectVkWallPosts,
@@ -40,16 +41,21 @@ import {
   vkWallItems,
 } from './vk.response';
 
-const TOO_MANY_PHOTOS = 'VK Group supports up to 10 photographs per post.';
+const TOO_MANY_MEDIA =
+  '«ВКонтакте (сообщество)» принимает не больше 10 фотографий и видео в одном посте.';
 const UNSUPPORTED_MEDIA =
-  'VK Group supports photographs and MP4 videos only. Remove other attachments.';
+  '«ВКонтакте (сообщество)» принимает только фотографии и видео MP4. Уберите другие вложения.';
+const COMMENT_MEDIA =
+  '«ВКонтакте (сообщество)» не принимает вложения в комментариях. Уберите их или перенесите в основной пост.';
 // VK upload servers intermittently answer 405 or return empty photo fields;
 // a fresh upload server usually accepts the same file on the next attempt.
 // Rejections hit ~15-20% of uploads, so a 9-photo post needs several tries
 // per photo to publish reliably.
 // Videos are not retried: every video.save creates a new video entry.
 const PHOTO_UPLOAD_RETRY_DELAYS_MS = [1000, 3000, 5000, 10000, 15000];
-const VIDEO_UPLOAD_FAILED = 'VK Group video upload failed';
+// VK API: 7 no permission, 15 and 204 access denied, 27 a community key in
+// place of the user token video.save requires.
+const VIDEO_ACCESS_ERROR_CODES = [7, 15, 27, 204];
 const PHOTO_UPLOAD_FAILED = 'VK Group photo upload failed';
 const PHOTO_UPLOAD_INVALID_FIELDS =
   'VK Group photo upload returned invalid fields';
@@ -95,13 +101,13 @@ export class VkGroupProvider extends SocialAbstract implements SocialProvider {
   ): Promise<string | true> {
     const [mainPost = [], ...comments] = posts || [];
     if (comments.some((comment) => comment.length > 0)) {
-      return UNSUPPORTED_MEDIA;
+      return COMMENT_MEDIA;
     }
     if (mainPost.some(isUnsupportedMedia)) {
       return UNSUPPORTED_MEDIA;
     }
     if (mainPost.length > 10) {
-      return TOO_MANY_PHOTOS;
+      return TOO_MANY_MEDIA;
     }
     return true;
   }
@@ -197,7 +203,10 @@ export class VkGroupProvider extends SocialAbstract implements SocialProvider {
       if (code === 15 && method.startsWith('photos.')) {
         this.badGroupResponse(VK_GROUP_PHOTO_ACCESS_MISSING, code);
       }
-      if (code === 15 && method.startsWith('video.')) {
+      if (
+        method.startsWith('video.') &&
+        VIDEO_ACCESS_ERROR_CODES.includes(code)
+      ) {
         this.badGroupResponse(VK_GROUP_VIDEO_ACCESS_MISSING, code);
       }
       this.badGroupResponse(message, code);
@@ -539,21 +548,23 @@ export class VkGroupProvider extends SocialAbstract implements SocialProvider {
             })
           ).data;
         } catch {
-          this.badGroupResponse(VIDEO_UPLOAD_FAILED);
+          this.badGroupResponse(VK_GROUP_VIDEO_UPLOAD_FAILED);
         }
         if (
           uploadPayload &&
           typeof uploadPayload === 'object' &&
           'error' in uploadPayload
         ) {
-          this.badGroupResponse(VIDEO_UPLOAD_FAILED);
+          this.badGroupResponse(VK_GROUP_VIDEO_UPLOAD_FAILED);
         }
       });
     } catch (error) {
       if (error instanceof BadBody || error instanceof RefreshToken)
         throw error;
       this.badGroupResponse(
-        sourceOpened ? VIDEO_UPLOAD_FAILED : 'VK Group media download failed'
+        sourceOpened
+          ? VK_GROUP_VIDEO_UPLOAD_FAILED
+          : 'VK Group media download failed'
       );
     }
 
@@ -689,7 +700,7 @@ export class VkGroupProvider extends SocialAbstract implements SocialProvider {
     const [firstPost, ...comments] = postDetails;
     const mainMedia = firstPost?.media || [];
     if (comments.some((comment) => (comment.media || []).length > 0)) {
-      throw new Error(UNSUPPORTED_MEDIA);
+      this.badGroupResponse(COMMENT_MEDIA);
     }
     if (
       mainMedia.some(
@@ -698,10 +709,10 @@ export class VkGroupProvider extends SocialAbstract implements SocialProvider {
           isUnsupportedMedia(item)
       )
     ) {
-      throw new Error(UNSUPPORTED_MEDIA);
+      this.badGroupResponse(UNSUPPORTED_MEDIA);
     }
     if (mainMedia.length > 10) {
-      throw new Error(TOO_MANY_PHOTOS);
+      this.badGroupResponse(TOO_MANY_MEDIA);
     }
 
     const ownerId = this.parseSignedId(userId, 'wall.post', 'owner ID');

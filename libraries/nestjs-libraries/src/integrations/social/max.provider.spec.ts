@@ -7,6 +7,10 @@ import {
 import { MemoryKeyValueStore } from './telegram.kv.store';
 import { MaxError } from '@maxhub/max-bot-api';
 import { timer } from '@gitroom/helpers/utils/timer';
+import {
+  getMediaSourceMetadata,
+  readMediaSourceBuffer,
+} from '@gitroom/helpers/utils/media.source';
 
 vi.mock('@gitroom/helpers/utils/timer', () => ({
   timer: vi.fn(async () => undefined),
@@ -15,6 +19,7 @@ vi.mock('@gitroom/helpers/utils/timer', () => ({
 vi.mock('@gitroom/helpers/utils/media.source', async (importOriginal) => ({
   ...(await importOriginal()),
   readMediaSourceBuffer: vi.fn(async () => Buffer.from('video-data')),
+  getMediaSourceMetadata: vi.fn(async () => ({ size: 10 })),
 }));
 
 const makeApi = ({
@@ -326,6 +331,44 @@ describe('MAX video publishing', () => {
   });
 
   it('accepts video media', async () => {
+    await expect(
+      new MaxProvider(makeApi() as any).checkValidity([
+        [{ path: 'clip.mp4', type: 'video' }],
+      ])
+    ).resolves.toBe(true);
+  });
+
+  it('refuses a video over 250 MB when saving and before the upload', async () => {
+    const tooLarge =
+      'MAX принимает видео до 250 МБ. Сожмите файл или уберите его из поста.';
+    const api = makeApi();
+    const provider = new MaxProvider(api as any);
+    vi.mocked(getMediaSourceMetadata).mockRejectedValueOnce(
+      new Error('Remote media is too large')
+    );
+    vi.mocked(readMediaSourceBuffer).mockRejectedValueOnce(
+      new Error('Media source is too large')
+    );
+
+    await expect(
+      provider.checkValidity([[{ path: 'clip.mp4', type: 'video' }]])
+    ).resolves.toBe(tooLarge);
+    await expect(
+      provider.post('chat-link', '321', videoPost)
+    ).rejects.toMatchObject({ type: 'bad_body', message: tooLarge });
+
+    expect(getMediaSourceMetadata).toHaveBeenLastCalledWith(
+      expect.any(String),
+      { maxBytes: 250 * 1024 * 1024 }
+    );
+    expect(api.uploadVideo).not.toHaveBeenCalled();
+    expect(api.raw.post).not.toHaveBeenCalled();
+  });
+
+  it('does not block saving when the video size can not be read', async () => {
+    vi.mocked(getMediaSourceMetadata).mockRejectedValueOnce(
+      new Error('Remote media request failed with 405')
+    );
     await expect(
       new MaxProvider(makeApi() as any).checkValidity([
         [{ path: 'clip.mp4', type: 'video' }],

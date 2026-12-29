@@ -2,6 +2,11 @@ const VK_GROUP_SAFE_PUBLICATION_MESSAGES = new Set([
   'Reconnect VK Group through VK authorization to publish photographs.',
   'VK Group photo access is missing. Reconnect VK Group through VK authorization and grant photo access.',
   'VK Group video access is missing. Reconnect VK Group through VK authorization and grant video access.',
+  'ВКонтакте не дал доступ к видео сообщества. Переподключите канал «ВКонтакте (сообщество)» и разрешите доступ к видео. Если ошибка повторится, видео для этого сообщества недоступно: опубликуйте пост без него.',
+  'Не удалось загрузить видео в сообщество ВКонтакте. Попробуйте опубликовать пост ещё раз.',
+  '«ВКонтакте (сообщество)» принимает только фотографии и видео MP4. Уберите другие вложения.',
+  '«ВКонтакте (сообщество)» принимает не больше 10 фотографий и видео в одном посте.',
+  '«ВКонтакте (сообщество)» не принимает вложения в комментариях. Уберите их или перенесите в основной пост.',
 ]);
 
 const GENERIC_PUBLICATION_ERROR =
