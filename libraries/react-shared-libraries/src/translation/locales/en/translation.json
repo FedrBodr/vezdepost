@@ -1129,5 +1129,12 @@
   "oauth_authorize": "Authorize",
   "oauth_deny": "Deny",
   "oauth_sign_in": "Sign in to Vezdepost",
-  "oauth_use_self_hosted": "Use self-hosted"
+  "oauth_use_self_hosted": "Use self-hosted",
+  "oauth_app_note_line1": "Create an OAuth App to connect your product to your Vezdepost organization. Other organizations can be connected only by apps from our trusted list.",
+  "oauth_app_note_line2": "After a user completes the OAuth2 flow, you receive a pos_ prefixed token that works everywhere an API Key does — API, MCP, and CLI.",
+  "create_an_oauth_application": "Create an OAuth application to connect your product to your Vezdepost organization.",
+  "api_auth_note_line1": "Use your API Key to automate your own account.",
+  "api_auth_note_line2": "To connect your own product to your organization, create an OAuth App under the \"Apps\" tab.",
+  "api_auth_note_line3": "Other organizations can be connected only by apps from our trusted list.",
+  "api_auth_note_line4": "Your app will receive a pos_ prefixed token that works with the API and MCP — just like an API Key."
 }

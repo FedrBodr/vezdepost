@@ -6,6 +6,8 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import React from 'react';
 import { SWRConfig } from 'swr';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -74,5 +76,47 @@ describe('changing an app', () => {
     await save(false);
     expect(toast.mock.calls).toEqual([['Failed to update app', 'warning']]);
     expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+  });
+});
+
+describe('what an app can connect', () => {
+  const read = (path: string) =>
+    readFileSync(join(__dirname, '../../../../..', path), 'utf8');
+  const locale = (language: string) =>
+    JSON.parse(
+      read(
+        `libraries/react-shared-libraries/src/translation/locales/${language}/translation.json`
+      )
+    );
+  const sources = [
+    'apps/frontend/src/components/developer/developer.component.tsx',
+    'apps/frontend/src/components/public-api/public.component.tsx',
+  ].map(read);
+  const keys = [
+    'oauth_app_note_line1',
+    'oauth_app_note_line2',
+    'create_an_oauth_application',
+    'api_auth_note_line1',
+    'api_auth_note_line2',
+    'api_auth_note_line3',
+    'api_auth_note_line4',
+  ];
+
+  it('does not offer to connect other users', () => {
+    for (const source of sources) {
+      expect(source).not.toMatch(/other Vezdepost users|your users/i);
+      expect(source).toContain(
+        'Other organizations can be connected only by apps from our trusted list.'
+      );
+    }
+  });
+
+  it('is written in both languages', () => {
+    const en = locale('en');
+    const ru = locale('ru');
+    for (const key of keys) {
+      expect(sources.join(''), key).toContain(`'${en[key]}'`);
+      expect(ru[key], key).toMatch(/[а-яё]/i);
+    }
   });
 });

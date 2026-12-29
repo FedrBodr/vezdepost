@@ -226,7 +226,7 @@ export const DeveloperComponent: FC = () => {
         <div className="text-[14px] text-textColor leading-[1.7]">
           {t(
             'oauth_app_note_line1',
-            'Create an OAuth App to let other Vezdepost users authorize your product to post on their behalf.'
+            'Create an OAuth App to connect your product to your Vezdepost organization. Other organizations can be connected only by apps from our trusted list.'
           )}
           <br />
           {t(
@@ -243,7 +243,7 @@ export const DeveloperComponent: FC = () => {
               <div className="text-[13px] text-customColor18 mt-[2px]">
                 {t(
                   'create_an_oauth_application',
-                  'Create an OAuth application to allow third-party integrations with Vezdepost on behalf of your users.'
+                  'Create an OAuth application to connect your product to your Vezdepost organization.'
                 )}
               </div>
             </div>
@@ -279,7 +279,7 @@ export const DeveloperComponent: FC = () => {
         <div className="text-[14px] text-textColor leading-[1.7]">
           {t(
             'oauth_app_note_line1',
-            'Create an OAuth App to let other Vezdepost users authorize your product to post on their behalf.'
+            'Create an OAuth App to connect your product to your Vezdepost organization. Other organizations can be connected only by apps from our trusted list.'
           )}
           <br />
           {t(
@@ -388,7 +388,7 @@ export const DeveloperComponent: FC = () => {
       <div className="text-[14px] text-textColor leading-[1.7]">
         {t(
           'oauth_app_note_line1',
-          'Create an OAuth App to let other Vezdepost users authorize your product to post on their behalf.'
+          'Create an OAuth App to connect your product to your Vezdepost organization. Other organizations can be connected only by apps from our trusted list.'
         )}
         <br />
         {t(
