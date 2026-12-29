@@ -1,7 +1,6 @@
 'use client';
 
 import React, {
-  ChangeEvent,
   FC,
   useCallback,
   useEffect,
@@ -22,18 +21,16 @@ import { decodeSharePayload } from '@gitroom/frontend/components/mobile/share.pa
 import {
   draftProblem,
   localDateTimeToIso,
-  QuickPostMedia,
 } from '@gitroom/frontend/components/mobile/quick.post.request';
 import {
   MobileEditor,
   textToEditorHtml,
 } from '@gitroom/frontend/components/mobile/mobile.editor';
+import { MobileMediaStrip } from '@gitroom/frontend/components/mobile/mobile.media.strip';
 import { MobilePreview } from '@gitroom/frontend/components/mobile/mobile.preview';
 
 const isActive = (channel: Channel) =>
   !channel.disabled && !channel.refreshNeeded && !channel.inBetweenSteps;
-
-const isVideo = (path: string) => /\.(mp4|mov|webm|m4v)(\?|$)/i.test(path);
 
 export const MobilePostScreen: FC = () => {
   const t = useT();
@@ -144,17 +141,9 @@ export const MobilePostScreen: FC = () => {
     [dateValue, setDraft]
   );
 
-  const { add } = attachments;
-  const onFiles = useCallback(
-    (event: ChangeEvent<HTMLInputElement>) => {
-      const files = Array.from(event.target.files || []);
-      event.target.value = '';
-      add(files);
-    },
-    [add]
-  );
-
-  const problem = draftProblem(draft);
+  const problem = uploading
+    ? t('mobile_wait_for_files', 'Дождитесь загрузки файлов')
+    : draftProblem(draft);
 
   if (isLoading) {
     return null;
@@ -240,42 +229,13 @@ export const MobilePostScreen: FC = () => {
         />
       )}
 
-      <div className="flex gap-[8px] overflow-x-auto">
-        {draft.media.map((item: QuickPostMedia) => (
-          <div key={item.id} className="relative w-[72px] h-[72px] shrink-0">
-            {isVideo(item.path) ? (
-              <div className="w-full h-full rounded-[10px] bg-newBgLineColor flex items-center justify-center text-[24px]">
-                🎬
-              </div>
-            ) : (
-              <img
-                src={item.path}
-                alt=""
-                className="w-full h-full rounded-[10px] object-cover"
-              />
-            )}
-            <button
-              type="button"
-              aria-label={t('mobile_remove_media', 'Убрать')}
-              onClick={() => removeMedia(item.id)}
-              className="absolute -top-[8px] -end-[8px] w-[32px] h-[32px] rounded-full bg-newBgColor text-newTextColor text-[18px] leading-[32px] text-center"
-            >
-              ×
-            </button>
-          </div>
-        ))}
-        <label className="w-[72px] h-[72px] shrink-0 rounded-[10px] border border-dashed border-newBorder flex items-center justify-center text-[28px] text-textItemBlur cursor-pointer">
-          <span aria-hidden="true">{uploading ? '…' : '+'}</span>
-          <input
-            type="file"
-            accept="image/*,video/*"
-            multiple
-            onChange={onFiles}
-            className="sr-only"
-            aria-label={t('mobile_add_media', 'Добавить фото или видео')}
-          />
-        </label>
-      </div>
+      <MobileMediaStrip
+        media={draft.media}
+        pending={attachments.pending}
+        onAdd={attachments.add}
+        onRemove={removeMedia}
+        onCancel={attachments.cancel}
+      />
       {converting && (
         <div className="flex items-center gap-[12px] text-[13px] text-textItemBlur">
           <div role="status" className="flex-1">
@@ -363,7 +323,7 @@ export const MobilePostScreen: FC = () => {
           ? t('mobile_sending', 'Отправляем…')
           : t('mobile_publish', 'Опубликовать')}
       </button>
-      {problem && !result && (
+      {problem && (uploading || !result) && (
         <div className="text-[13px] text-textItemBlur">{problem}</div>
       )}
       {serverError && (

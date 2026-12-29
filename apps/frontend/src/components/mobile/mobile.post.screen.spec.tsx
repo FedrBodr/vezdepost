@@ -292,6 +292,7 @@ describe('MobilePostScreen', () => {
     await waitFor(() =>
       expect(screen.getByText('Фото больше 10 МБ')).toBeTruthy()
     );
+    expect(screen.queryByText(/big\.jpg/)).toBeNull();
   });
 
   it('says that a video is being processed until it is ready', async () => {
@@ -340,6 +341,27 @@ describe('MobilePostScreen', () => {
     expect(signal?.aborted).toBe(true);
     expect(screen.queryByText('🎬')).toBeNull();
     expect(screen.queryByText(/clip\.mov/)).toBeNull();
+  });
+
+  it('keeps the button off and says why while a file is on its way', async () => {
+    let finish: (media: { id: string; path: string }) => void = () => {};
+    upload.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    renderScreen();
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'Привет' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Мой VK' }));
+    fireEvent.change(screen.getByLabelText('Добавить фото или видео'), {
+      target: { files: [new File(['x'], '1000000135.jpg')] },
+    });
+    const publish = screen.getByRole('button', {
+      name: 'Опубликовать',
+    }) as HTMLButtonElement;
+    expect(publish.disabled).toBe(true);
+    expect(screen.getByText('Дождитесь загрузки файлов')).toBeTruthy();
+    finish({ id: 'm1', path: '/a.jpg' });
+    await waitFor(() => expect(publish.disabled).toBe(false));
+    expect(screen.queryByText('Дождитесь загрузки файлов')).toBeNull();
   });
 
   it('remembers selected channels between visits', () => {
