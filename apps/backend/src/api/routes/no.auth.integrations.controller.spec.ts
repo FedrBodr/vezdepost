@@ -226,6 +226,12 @@ describe('NoAuthIntegrationsController two-step page loading', () => {
     ).not.toHaveBeenCalled();
   });
 
+  it('omits returnURL when none was stored', async () => {
+    provider.pages.mockResolvedValue([]);
+
+    expect(await connect()).not.toHaveProperty('returnURL');
+  });
+
   it('returns a safe HTTP 400 instead of disguising a page failure as empty', async () => {
     provider.pages.mockRejectedValue(
       new BadBody(
