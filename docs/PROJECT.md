@@ -327,7 +327,8 @@ https://t.me/FedrBodr и MAX (оговорка «в MAX захожу нечас�
 - Где живут: подвал и i18n-словари (`footer.legal`/`footer.body`,
   `intro.operator`, `contacts.body`) в `deploy/landing/index.html`,
   `privacy/index.html`, `terms/index.html`; строка «Продавец» в
-  `deploy/landing/llms.txt`; `legal` и `LEGAL_CONTACTS` в
+  `deploy/landing/llms.txt`; `LEGAL_CONTACTS` (телефон и Telegram) и
+  `LOCALES.ru.legal` / `LOCALES.en.legal` (ИП, ИНН, ОГРНИП, город) в
   `deploy/blog/build.mjs` (после правки — `node deploy/blog/build.mjs`);
   `LEGAL_REQUISITES` в `docker-compose.override.yaml` (подвал приложения).
 - В английских версиях имя дано как «D. A. Fedorenko».
@@ -362,6 +363,8 @@ SEO-гайды под реальные запросы (исследование 
   индекс блога и **обновляет `deploy/landing/sitemap.xml`**. Результат
   коммитится; `deploy/blog/build.spec.ts` падает, если сборка устарела, sitemap
   неполный или есть битые внутренние ссылки.
+- В pull request это проверяет `.github/workflows/tests.yml`: `build.mjs --check`
+  и весь vitest. Исключённые тесты перечислены там же с причиной.
 - Исходники лежат вне `deploy/landing`, поэтому Caddy их не раздаёт.
 - Общие `deploy/landing/blog/blog.css` / `blog.js` (first-touch cookie с
   `path=/blog/...` и те же цели Метрики, что на лендинге; GTM — инлайн в head).
@@ -372,6 +375,11 @@ SEO-гайды под реальные запросы (исследование 
   сломанным. Уже 1060px и лендинг, и блог показывают только «Платформы, Цены,
   Блог» (`.nav-wide` скрыт): полное меню не помещается в строку. Гамбургер
   отвергнут: лишний код ради ссылок на ту же страницу.
+  До 720px эти три пункта стоят второй строкой шапки (решение владельца
+  2026-12-29, раньше меню на телефоне не было): тот же `<nav>`, перенесённый
+  через `flex-wrap`, а не второе меню — пункты не разойдутся. До 480px кнопка
+  подписана «Открыть»: полная подпись переносилась на две строки, «Приложение»
+  не помещается на 320px.
   Плавная прокрутка лендинга включается после `load`, чтобы `/#pricing` из блога
   открывался сразу на разделе.
 - Английский блог (с 2026-12-28): `/blog/en/<slug>/`, исходники

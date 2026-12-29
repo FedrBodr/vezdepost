@@ -1,3 +1,7 @@
+import {
+  VK_GROUP_VIDEO_ACCESS_MISSING,
+  VK_GROUP_VIDEO_UPLOAD_FAILED,
+} from './vk.group.errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import axios from 'axios';
 import { Readable, Writable } from 'stream';
@@ -132,6 +136,9 @@ async function expectSanitizedWallFailure(request: Promise<unknown>) {
     expect(serialized).not.toContain(secret);
   }
 }
+
+const COMMENT_MEDIA =
+  '«ВКонтакте (сообщество)» не принимает вложения в комментариях. Уберите их или перенесите в основной пост.';
 
 describe('VkGroupProvider OAuth and managed-community selection', () => {
   let provider: VkGroupProvider;
@@ -474,9 +481,10 @@ describe('VkGroupProvider photo publishing', () => {
   });
 
   it('enforces the complete validity boundary', async () => {
-    const tooMany = 'VK Group supports up to 10 photographs per post.';
+    const tooMany =
+      '«ВКонтакте (сообщество)» принимает не больше 10 фотографий и видео в одном посте.';
     const unsupported =
-      'VK Group supports photographs and MP4 videos only. Remove other attachments.';
+      '«ВКонтакте (сообщество)» принимает только фотографии и видео MP4. Уберите другие вложения.';
     const images = (count: number) =>
       Array.from({ length: count }, (_, index) => ({
         path: `photo-${index}.jpg`,
@@ -531,7 +539,7 @@ describe('VkGroupProvider photo publishing', () => {
         {},
         []
       )
-    ).resolves.toBe(unsupported);
+    ).resolves.toBe(COMMENT_MEDIA);
   });
 
   it.each([
@@ -540,11 +548,11 @@ describe('VkGroupProvider photo publishing', () => {
         type: 'image' as const,
         path: `photo-${index}.jpg`,
       })),
-      'VK Group supports up to 10 photographs per post.',
+      '«ВКонтакте (сообщество)» принимает не больше 10 фотографий и видео в одном посте.',
     ],
     [
       [{ type: 'video' as const, path: 'clip.mov' }],
-      'VK Group supports photographs and MP4 videos only. Remove other attachments.',
+      '«ВКонтакте (сообщество)» принимает только фотографии и видео MP4. Уберите другие вложения.',
     ],
   ])(
     'rejects forbidden media before making a network request',
@@ -574,7 +582,7 @@ describe('VkGroupProvider photo publishing', () => {
         },
       ])
     ).rejects.toThrow(
-      'VK Group supports photographs and MP4 videos only. Remove other attachments.'
+      '«ВКонтакте (сообщество)» принимает только фотографии и видео MP4. Уберите другие вложения.'
     );
 
     expect(fetchMock).not.toHaveBeenCalled();
@@ -601,9 +609,7 @@ describe('VkGroupProvider photo publishing', () => {
           media: [{ type: 'image', path: 'reply.jpg' }],
         },
       ])
-    ).rejects.toThrow(
-      'VK Group supports photographs and MP4 videos only. Remove other attachments.'
-    );
+    ).rejects.toThrow(COMMENT_MEDIA);
 
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -828,30 +834,32 @@ describe('VkGroupProvider photo publishing', () => {
     expect(wallBody.get('attachments')).toBe('video-123_999,photo-123_456');
   });
 
-  it('asks to reconnect with video access when video.save is denied', async () => {
-    const fetchMock = vi
-      .spyOn(provider, 'fetch')
-      .mockImplementationOnce(() =>
-        response({ error: { error_code: 15, error_msg: upstreamPayload } })
-      );
+  it.each([7, 15, 27, 204])(
+    'asks in Russian to reconnect with video access on video.save error %i',
+    async (code) => {
+      const fetchMock = vi
+        .spyOn(provider, 'fetch')
+        .mockImplementationOnce(() =>
+          response({ error: { error_code: code, error_msg: upstreamPayload } })
+        );
 
-    await expectSanitizedPhotoFailure(
-      provider.post('-123', token, [
+      await expectSanitizedPhotoFailure(
+        provider.post('-123', token, [
+          {
+            id: 'postiz-post',
+            message: 'Hello VK',
+            settings: {},
+            media: [{ type: 'video', path: 'https://media.example/clip.mp4' }],
+          },
+        ]),
+        fetchMock,
         {
-          id: 'postiz-post',
-          message: 'Hello VK',
-          settings: {},
-          media: [{ type: 'video', path: 'https://media.example/clip.mp4' }],
-        },
-      ]),
-      fetchMock,
-      {
-        message:
-          'VK Group video access is missing. Reconnect VK Group through VK authorization and grant video access.',
-      }
-    );
-    expect(axios.post).not.toHaveBeenCalled();
-  });
+          message: VK_GROUP_VIDEO_ACCESS_MISSING,
+        }
+      );
+      expect(axios.post).not.toHaveBeenCalled();
+    }
+  );
 
   it('does not retry a failed video upload', async () => {
     const fetchMock = vi
@@ -871,7 +879,7 @@ describe('VkGroupProvider photo publishing', () => {
         },
       ]),
       fetchMock,
-      { message: 'VK Group video upload failed' }
+      { message: VK_GROUP_VIDEO_UPLOAD_FAILED }
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(axios.post).toHaveBeenCalledTimes(1);

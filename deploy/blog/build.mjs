@@ -34,6 +34,7 @@ const LOCALES = {
     menuLabel: 'Разделы сайта',
     languageLabel: 'Язык',
     openApp: 'Открыть приложение',
+    openAppShort: 'Открыть',
     footerAbout: 'Vezdepost — открытый планировщик постов для Telegram, MAX, VK и 30+ платформ. Форк <a href="https://github.com/gitroomhq/postiz-app">Postiz</a> (AGPL-3.0), исходный код — <a href="https://github.com/FedrBodr/vezdepost">github.com/FedrBodr/vezdepost</a>.',
     footerLinks: { home: 'Главная', privacy: 'Политика конфиденциальности', terms: 'Публичная оферта', contact: 'Написать автору' },
     legal: `ИП Федоренко Дмитрий Александрович · ИНН 772373964340 · ОГРНИП 326774600702237<br>г. Москва · ${LEGAL_CONTACTS}`,
@@ -63,6 +64,7 @@ const LOCALES = {
     menuLabel: 'Site sections',
     languageLabel: 'Language',
     openApp: 'Open the app',
+    openAppShort: 'Open',
     footerAbout: 'Vezdepost is an open-source post scheduler for Telegram, MAX, VK, and 30+ platforms. A fork of <a href="https://github.com/gitroomhq/postiz-app">Postiz</a> (AGPL-3.0); source code: <a href="https://github.com/FedrBodr/vezdepost">github.com/FedrBodr/vezdepost</a>.',
     footerLinks: { home: 'Home', privacy: 'Privacy Policy', terms: 'Public Offer', contact: 'Message the author' },
     legal: `Sole proprietor D. A. Fedorenko · INN 772373964340 · OGRNIP 326774600702237<br>Moscow · ${LEGAL_CONTACTS}`,
@@ -242,7 +244,7 @@ ${GTM_BODY}
       <span aria-hidden="true">/</span>
       ${languageLink('en', 'English')}
     </div>
-    <a class="btn btn-primary btn-small" href="https://app.vezdepost.ru">${t.openApp}</a>
+    <a class="btn btn-primary btn-small" href="https://app.vezdepost.ru" aria-label="${t.openApp}"><span class="nav-cta-full">${t.openApp}</span><span class="nav-cta-short">${t.openAppShort}</span></a>
   </div>
 </header>
 `;

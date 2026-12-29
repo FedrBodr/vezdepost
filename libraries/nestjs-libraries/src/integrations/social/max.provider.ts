@@ -10,10 +10,14 @@ import dayjs from 'dayjs';
 import {
   BadBody,
   SocialAbstract,
+  ValidityMedia,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { Integration } from '@prisma/client';
 import { Bot, MaxError } from '@maxhub/max-bot-api';
-import { readMediaSourceBuffer } from '@gitroom/helpers/utils/media.source';
+import {
+  getMediaSourceMetadata,
+  readMediaSourceBuffer,
+} from '@gitroom/helpers/utils/media.source';
 import { timer } from '@gitroom/helpers/utils/timer';
 import {
   MAX_TEXT_LIMIT,
@@ -37,6 +41,14 @@ const bot = new Bot(process.env.MAX_TOKEN || '');
 const frontendURL = process.env.FRONTEND_URL || 'http://localhost:5000';
 // The SDK fetch has no timeout; analytics must not hang the caller.
 const ANALYTICS_TIMEOUT_MS = 10000;
+// dev.max.ru/docs-api/methods/POST/uploads: a video is up to 250 MB
+const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
+const VIDEO_TOO_LARGE =
+  'MAX принимает видео до 250 МБ. Сожмите файл или уберите его из поста.';
+const isTooLarge = (error: any) => /too large/i.test(error?.message || '');
+// Local-storage paths are relative; make them absolute for the SDK upload.
+const mediaUrl = (path: string) =>
+  path.startsWith('http') ? path : `${frontendURL}${path}`;
 // MAX processes uploaded video asynchronously: sending before it is ready
 // fails with "attachment.not.ready". Back off for ~75 s in total, then give up.
 const ATTACHMENT_NOT_READY = 'attachment.not.ready';
@@ -110,6 +122,23 @@ export class MaxProvider extends SocialAbstract implements SocialProvider {
 
   maxLength() {
     return 4000;
+  }
+
+  override async checkValidity(
+    posts: Array<ValidityMedia[]>
+  ): Promise<string | true> {
+    for (const { path, type } of (posts || []).flat()) {
+      if (type !== 'video' || !path) continue;
+      try {
+        await getMediaSourceMetadata(mediaUrl(path), {
+          maxBytes: MAX_VIDEO_BYTES,
+        });
+      } catch (error) {
+        // An unreachable file is reported by the publication itself
+        if (isTooLarge(error)) return VIDEO_TOO_LARGE;
+      }
+    }
+    return true;
   }
 
   // Token is permanent — no refresh, mirrors TelegramProvider.
@@ -227,20 +256,29 @@ export class MaxProvider extends SocialAbstract implements SocialProvider {
     };
   }
 
+  // Bounded: the whole file is held in memory for the upload.
+  private async readVideo(url: string) {
+    try {
+      return await readMediaSourceBuffer(url, { maxBytes: MAX_VIDEO_BYTES });
+    } catch (error) {
+      if (!isTooLarge(error)) throw error;
+      throw new BadBody('max-error', '{}', Buffer.from('{}'), VIDEO_TOO_LARGE);
+    }
+  }
+
   private async buildAttachments(media: PostDetails['media']) {
     const files = media || [];
     const attachments: any[] = [];
     for (const m of files) {
-      // Local-storage paths are relative; make them absolute for the SDK upload.
-      const url = m.path.startsWith('http')
-        ? m.path
-        : `${frontendURL}${m.path}`;
+      const url = mediaUrl(m.path);
       // Upload media as bytes rather than by URL: uploadImage({ url }) is a
       // passthrough — MAX only fetches the URL at send time and rejects
       // plain-http / non-standard-port sources with "Failed to upload
       // image.", while uploadVideo has no { url } variant at all. Fetching
       // into a Buffer ourselves works with any storage the server can read.
-      const buffer = await readMediaSourceBuffer(url);
+      const buffer = await (m.type === 'video'
+        ? this.readVideo(url)
+        : readMediaSourceBuffer(url));
       const attachment =
         m.type === 'video'
           ? await this.botClient.uploadVideo({ source: buffer })

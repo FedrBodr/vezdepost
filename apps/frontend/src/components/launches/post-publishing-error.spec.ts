@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { VK_GROUP_VIDEO_ACCESS_MISSING } from '@gitroom/nestjs-libraries/integrations/social/vk.group.errors';
 import { getLocalizedPostPublishingError } from './post-publishing-error';
 
 const locale = (name: 'en' | 'ru') =>
@@ -68,6 +69,25 @@ describe('VK Group calendar publication errors', () => {
           t
         )
       ).toBe(expected);
+    }
+  );
+
+  it.each([
+    ['en', 'VK did not grant access to community videos.'],
+    ['ru', 'ВКонтакте не дал доступ к видео сообщества.'],
+  ] as const)(
+    'explains the missing video access in %s',
+    (language, expected) => {
+      const messages = locale(language);
+      const t = (key: string, fallback: string) => messages[key] || fallback;
+
+      expect(
+        getLocalizedPostPublishingError(
+          'vk-group',
+          JSON.stringify({ cause: { message: VK_GROUP_VIDEO_ACCESS_MISSING } }),
+          t
+        )
+      ).toContain(expected);
     }
   );
 

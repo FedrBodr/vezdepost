@@ -173,38 +173,139 @@ describe('landing links to the blog', () => {
     }
   });
 
+  const blogCss = readFileSync(join(landingDir, 'blog/blog.css'), 'utf8');
+  const withBlogCss = (path: string) =>
+    new JSDOM(
+      readFileSync(join(landingDir, path), 'utf8').replace(
+        '<link rel="stylesheet" href="/blog/blog.css">',
+        `<style>${blogCss}</style>`
+      )
+    ).window.document;
+  const landingIn = (language: string) => {
+    const dom = new JSDOM(landing, { runScripts: 'outside-only', url: 'https://vezdepost.ru/' });
+    dom.window.eval(dom.window.document.querySelector('script#landing-i18n')!.textContent || '');
+    (dom.window as any).__landingI18n.applyLanguage(language);
+    return dom.window.document;
+  };
+
+  // jsdom applies neither media queries nor specificity, so the cascade is resolved here
+  type Rule = { selector: string; maxWidth: number; style: CSSStyleDeclaration };
+  const rulesOf = (document: Document) => {
+    const rules: Rule[] = [];
+    const collect = (list: CSSRuleList, maxWidth: number) => {
+      for (const rule of Array.from(list) as any[]) {
+        if (rule.media) {
+          const limit = rule.media.mediaText.match(/^\(max-width: (\d+)px\)$/);
+          expect(limit, `unsupported media query: ${rule.media.mediaText}`).not.toBeNull();
+          collect(rule.cssRules, Math.min(maxWidth, Number(limit[1])));
+        } else if (rule.selectorText) {
+          for (const selector of rule.selectorText.split(',')) rules.push({ selector: selector.trim(), maxWidth, style: rule.style });
+        }
+      }
+    };
+    for (const sheet of Array.from(document.styleSheets)) collect(sheet.cssRules, Infinity);
+    return rules;
+  };
+  const specificity = (selector: string) =>
+    (selector.match(/[.[:]/g) || []).length * 100 + (selector.match(/(^|[\s>+~])[a-z]/g) || []).length;
+
+  const stylesOf = (element: Element, rules: Rule[], width: number, hover: boolean) => {
+    const matched = rules
+      .filter(({ selector, maxWidth }) => {
+        const plain = hover ? selector.replace(/:hover/g, '') : selector;
+        return width <= maxWidth && !/::|:focus/.test(plain) && element.matches(plain);
+      })
+      .sort((a, b) => specificity(a.selector) - specificity(b.selector));
+    const values: Record<string, string> = {};
+    for (const { style } of matched) {
+      for (const name of Array.from(style)) values[name] = style.getPropertyValue(name).replace(/\s+/g, '');
+    }
+    return values;
+  };
+
+  const resolve = (document: Document, rules: Rule[], width: number, hover: boolean) => {
+    const header = document.querySelector('header')!;
+    const elements = [document.documentElement, document.body, header, ...header.querySelectorAll('*')];
+    return elements.map((element, index) => {
+      const values = stylesOf(element, rules, width, hover);
+      // page scrolling and hiding the landing until its language is known are not header styles
+      delete values['scroll-behavior'];
+      delete values.visibility;
+      // the logo text is filled with a gradient, its link colour is never visible
+      if (element.matches('.nav-logo')) delete values.color;
+      // the landing switches the language with buttons, the blog with links
+      if (element.parentElement?.matches('.language-switcher')) {
+        for (const name of ['border', 'background', 'font', 'cursor', 'text-decoration']) delete values[name];
+      }
+      const label = `${index} ${element.tagName === 'BUTTON' ? 'A' : element.tagName} ${element.textContent!.trim().slice(0, 20)}`;
+      return [index < 2 ? index : label, Object.entries(values).sort()];
+    });
+  };
+
   it('styles the blog header like the landing header', () => {
     // the header CSS lives in two files; a drift moves the menu on every transition
-    const blogCss = readFileSync(join(landingDir, 'blog/blog.css'), 'utf8');
-    const blogHtml = readFileSync(join(landingDir, 'blog/index.html'), 'utf8').replace(
-      '<link rel="stylesheet" href="/blog/blog.css">',
-      `<style>${blogCss}</style>`
-    );
-    const header = (html: string) => {
-      const { window } = new JSDOM(html);
-      const style = (selector: string, properties: string[]) => {
-        const computed = window.getComputedStyle(window.document.querySelector(selector)!);
-        return properties.map((name) => `${selector} ${name}: ${computed.getPropertyValue(name)}`);
-      };
-      const box = ['display', 'gap', 'height', 'padding', 'margin-left', 'font-size', 'font-weight', 'letter-spacing'];
-      return [
-        ...style('.nav', [...box, 'max-width']),
-        ...style('.nav-logo', box),
-        ...style('.nav-logo img', ['width', 'height']),
-        ...style('.nav-links', box),
-        ...style('.nav-links a', ['padding', 'font-size', 'font-weight']),
-        ...style('.language-switcher', box),
-        ...style('.language-switcher :first-child', ['padding', 'font-weight']),
-      ];
-    };
-    expect(header(blogHtml)).toEqual(header(landing));
-    // jsdom ignores selector specificity, so the button is compared by its rule
-    const button = landing.match(/\n  \.nav \.btn (\{[^}]*\})/)?.[1];
-    expect(button).toBeDefined();
-    expect(blogCss).toContain(`\n.btn-small ${button}`);
-    const shortMenu = /@media \(max-width: (\d+)px\) \{ \.nav-wide \{ display: none; \} \}/;
-    expect(blogCss.match(shortMenu)?.[1]).toBeDefined();
-    expect(blogCss.match(shortMenu)?.[1]).toBe(landing.match(shortMenu)?.[1]);
+    const documents = [new JSDOM(landing).window.document, withBlogCss('blog/index.html')];
+
+    const [home, blog] = documents.map((document) => ({ document, rules: rulesOf(document) }));
+    // both sides of every breakpoint of either file, so a moved threshold is a drift too
+    const limits = [...home.rules, ...blog.rules].map((rule) => rule.maxWidth).filter(Number.isFinite);
+    expect(limits.length).toBeGreaterThan(0);
+    for (const width of new Set(limits.flatMap((limit) => [limit, limit + 1]))) {
+      for (const hover of [false, true]) {
+        expect(resolve(blog.document, blog.rules, width, hover), `${width}px${hover ? ', hover' : ''}`).toEqual(
+          resolve(home.document, home.rules, width, hover)
+        );
+      }
+    }
+  });
+
+  it.each([
+    ['ru', 'blog/index.html', ['Платформы', 'Цены', 'Блог'], 'Открыть приложение', 'Открыть'],
+    ['ru', `blog/${articles[0].slug}/index.html`, ['Платформы', 'Цены', 'Блог'], 'Открыть приложение', 'Открыть'],
+    ['en', 'blog/en/index.html', ['Platforms', 'Pricing', 'Blog'], 'Open the app', 'Open'],
+    ['en', `blog/en/${englishArticles[0].slug}/index.html`, ['Platforms', 'Pricing', 'Blog'], 'Open the app', 'Open'],
+  ])('%s: the landing and %s show the menu on phones in a second row', (language, path, menu, full, short) => {
+    for (const document of [landingIn(language), withBlogCss(path)]) {
+      const rules = rulesOf(document);
+      const styleOf = (element: Element, width: number) => stylesOf(element, rules, width, false);
+      const visible = (selector: string, width: number) =>
+        [...document.querySelectorAll(selector)]
+          .filter((element) => {
+            for (let e: Element | null = element; e && !e.matches('header'); e = e.parentElement) {
+              if (styleOf(e, width).display === 'none') return false;
+            }
+            return true;
+          })
+          .map((element) => element.textContent);
+      const nav = document.querySelector('header .nav')!;
+      const links = document.querySelector('header .nav-links')!;
+
+      for (const width of [320, 720]) {
+        expect(visible('header .nav-links a', width), `${width}px`).toEqual(menu);
+        expect(styleOf(nav, width)['flex-wrap'], `${width}px`).toBe('wrap');
+        // the menu goes after the button and takes the whole row
+        expect(styleOf(links, width), `${width}px`).toMatchObject({ order: '1', width: '100%' });
+      }
+      expect(visible('header .nav-links a', 721)).toEqual(menu);
+      expect(styleOf(nav, 721)['flex-wrap']).toBeUndefined();
+
+      // the full label needs 443px next to the logo and the language switcher
+      for (const width of [320, 480]) expect(visible('header .btn span', width), `${width}px`).toEqual([short]);
+      for (const width of [481, 1024]) expect(visible('header .btn span', width), `${width}px`).toEqual([full]);
+      expect(document.querySelector('header .btn')!.getAttribute('aria-label')).toBe(full);
+    }
+  });
+
+  it('keeps headings clear of the taller phone header when jumping to an anchor', () => {
+    const scrollMargin = (document: Document, selector: string, width: number) =>
+      stylesOf(document.querySelector(selector)!, rulesOf(document), width, false)['scroll-margin-top'];
+    const home = new JSDOM(landing).window.document;
+    const article = withBlogCss(`blog/${articles[0].slug}/index.html`);
+    // the second row adds 40px to the header
+    expect(scrollMargin(home, '#pricing', 720)).toBe('40px');
+    expect(scrollMargin(home, '#pricing', 721)).toBeUndefined();
+    expect(scrollMargin(article, '.article h2', 720)).toBe('120px');
+    expect(scrollMargin(article, '.article h2', 721)).toBe('80px');
   });
 
   it('carries the blog language over to the landing', () => {

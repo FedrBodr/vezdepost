@@ -104,4 +104,19 @@ describe('TelegramStoriesSettings', () => {
 
     expect(screen.getByLabelText('Custom text for story 2')).not.toBeNull();
   });
+
+  it('asks for the link position once a link is set', () => {
+    render(<TelegramStoriesSettings />, { wrapper: Wrapper });
+    expect(screen.queryByLabelText('Link position on story 2')).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Link on story 2'), {
+      target: { value: 'https://vezdego.ru/2d' },
+    });
+
+    expect(
+      (screen.getByLabelText('Link position on story 2') as HTMLSelectElement)
+        .value
+    ).toBe('bottom');
+    expect(screen.queryByLabelText('Link position on story 1')).toBeNull();
+  });
 });
