@@ -404,6 +404,8 @@ const Composer: FC<{ storageKey: string | null; children: ReactNode }> = ({
       const response = await fetch('/posts/quick', {
         method: 'POST',
         body: JSON.stringify(toQuickPostBody(draft)),
+        // 402 and 406 open a payment dialog; the post certainly did not go out
+        alwaysAnswer: true,
       });
       if (UNKNOWN_OUTCOME.includes(response.status)) {
         throw new Error('unknown outcome');

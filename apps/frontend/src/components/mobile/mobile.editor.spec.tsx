@@ -156,6 +156,7 @@ describe('MobileEditor panel', () => {
     const input = screen.getByLabelText('Адрес ссылки') as HTMLInputElement;
     expect(input.getAttribute('type')).toBe('search');
     expect(input.inputMode).toBe('url');
+    expect(input.getAttribute('enterkeyhint')).toBe('done');
     expect(input.getAttribute('autocomplete')).toBe('off');
     expect(input.name).toBe('post-link');
     expect(input.form?.noValidate).toBe(true);
@@ -254,6 +255,8 @@ describe('MobileEditor panel', () => {
     for (const [selection, bad] of [
       [{ from: 8, to: 11 }, 'javascript:alert(1)'],
       [7, 'mailto:a@b.ru'],
+      [7, 'tel:123'],
+      [7, 'evil.app:run'],
     ] as const) {
       act(() => {
         editor.commands.setTextSelection(selection);
@@ -287,6 +290,22 @@ describe('MobileEditor panel', () => {
       (document.querySelector('form input') as HTMLInputElement | null)
     ).toBeNull();
   });
+
+  it.each(['vezdepost.ru:8080', 'vezdepost.ru:8080/x?a=1'])(
+    'takes the port of %s for a port, not for a scheme',
+    async (address) => {
+      const { editor, onChange } = await setup();
+      act(() => {
+        editor.commands.setTextSelection({ from: 8, to: 11 });
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Ссылка' }));
+      fireEvent.change(screen.getByLabelText('Адрес ссылки'), {
+        target: { value: address },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Готово' }));
+      expect(lastHtml(onChange)).toContain(`href="https://${address}">мир</a>`);
+    }
+  );
 
   it('turns lines into bulleted and numbered lists', async () => {
     const { editor, onChange } = await setup('<p>один</p><p>два</p>');

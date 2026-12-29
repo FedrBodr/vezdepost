@@ -90,6 +90,28 @@ describe('xhrFetch', () => {
     await expect(done).rejects.toBeInstanceOf(TypeError);
   });
 
+  it.each([
+    ['a status fetch does not know', 999, ''],
+    ['a malformed header', 200, 'bad name: 1\r\n'],
+  ])('rejects like a broken connection on %s', async (_what, status, headers) => {
+    const done = xhrFetch('/media', { method: 'POST' });
+    FakeXhr.last.answer(status, '{}', headers);
+    await expect(done).rejects.toBeInstanceOf(TypeError);
+  });
+
+  it('forgets the signal once the answer is in', async () => {
+    const controller = new AbortController();
+    const done = xhrFetch('/media', {
+      method: 'POST',
+      signal: controller.signal,
+    });
+    const abort = vi.spyOn(FakeXhr.last, 'abort');
+    FakeXhr.last.answer(200, '{}');
+    await done;
+    controller.abort();
+    expect(abort).not.toHaveBeenCalled();
+  });
+
   it('aborts the request and rejects with AbortError', async () => {
     const controller = new AbortController();
     const done = xhrFetch('/media', {

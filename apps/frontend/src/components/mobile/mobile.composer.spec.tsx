@@ -73,6 +73,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => search.params,
 }));
 
+import { customFetch } from '@gitroom/helpers/utils/custom.fetch.func';
 import { MobileComposerProvider } from './mobile.composer';
 import { draftKey, saveDraft, StoredDraft } from './mobile.draft';
 import { MobilePostScreen } from './mobile.post.screen';
@@ -492,6 +493,31 @@ describe('the draft and a send', () => {
       expect(screen.queryByText(MAYBE_SENT)).toBeNull();
       unmount();
       localStorage.clear();
+    }
+  });
+
+  it('lets go of the send when the app shows a payment dialog instead', async () => {
+    for (const status of [402, 406]) {
+      const network = vi.fn(async () => response({}, status));
+      vi.stubGlobal('fetch', network);
+      // like layout.context: the dialog is open and nobody has answered it
+      const request = customFetch({
+        baseUrl: '',
+        afterRequest: () => new Promise<boolean>(() => undefined),
+      });
+      fetchMock.mockImplementationOnce(request);
+      const { unmount } = openApp();
+      type('Привет');
+      press('Мой VK');
+      press('Опубликовать');
+      await waitFor(() => expect(publishButton().disabled).toBe(false));
+      expect(network).toHaveBeenCalledTimes(1);
+      expect(stored()?.text).toBe('Привет');
+      expect(stored()?.sending).toBeFalsy();
+      expect(screen.queryByText(MAYBE_SENT)).toBeNull();
+      unmount();
+      localStorage.clear();
+      vi.unstubAllGlobals();
     }
   });
 
