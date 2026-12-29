@@ -10,10 +10,10 @@ export type ProcessedMedia = {
 
 // Without this the server would go on converting a video nobody waits for, or
 // keep the result of one that was finished at the moment of the cancel
-const cancelMedia = async (
+export const cancelMedia = async (
   fetch: (url: string, init?: RequestInit) => Promise<Response>,
   id: string,
-  interval: number
+  interval = 2000
 ) => {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {

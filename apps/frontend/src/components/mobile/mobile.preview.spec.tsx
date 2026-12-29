@@ -55,7 +55,7 @@ describe('MobilePreview', () => {
     expect(screen.getByText('Ссылка выйдет так: текст — адрес.')).toBeTruthy();
   });
 
-  it('scrolls only the tab strip to the chosen tab', () => {
+  it('wraps the tabs instead of scrolling them sideways', () => {
     render(
       <MobilePreview
         html={HTML}
@@ -63,18 +63,41 @@ describe('MobilePreview', () => {
         channels={[channel('telegram'), channel('vk'), channel('max')]}
       />
     );
-    const strip = screen.getByRole('tablist');
-    const tab = screen.getByRole('tab', { name: 'Канал max' });
-    const scrollIntoView = vi.fn();
-    tab.scrollIntoView = scrollIntoView;
-    Object.defineProperty(strip, 'clientWidth', { value: 360 });
-    Object.defineProperty(tab, 'offsetLeft', { value: 400 });
-    Object.defineProperty(tab, 'offsetWidth', { value: 120 });
-    fireEvent.click(tab);
-    expect(strip.scrollLeft).toBe(280);
-    expect(scrollIntoView).not.toHaveBeenCalled();
-    expect(document.documentElement.scrollLeft).toBe(0);
-    expect(document.body.scrollLeft).toBe(0);
+    const tabs = screen.getByRole('tablist');
+    expect(tabs.className).toContain('flex-wrap');
+    expect(tabs.className).not.toContain('overflow-x');
+  });
+
+  it('never gets lower than the editor or its own tallest tab', () => {
+    let height = 172;
+    const offsetHeight = vi
+      .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+      .mockImplementation(() => height);
+    const view = (ids: string[]) => (
+      <MobilePreview
+        html={HTML}
+        media={[]}
+        channels={ids.map(channel)}
+        minHeight={172}
+      />
+    );
+    try {
+      const { container, rerender } = render(view(['telegram', 'vk']));
+      const root = container.firstElementChild as HTMLElement;
+      expect(root.style.minHeight).toBe('172px');
+      height = 300;
+      fireEvent.click(screen.getByRole('tab', { name: 'Канал vk' }));
+      height = 200;
+      fireEvent.click(screen.getByRole('tab', { name: 'Канал telegram' }));
+      expect(root.style.minHeight).toBe('300px');
+      // The last channel switched off below the preview: still no jump.
+      rerender(view([]));
+      expect(
+        (container.firstElementChild as HTMLElement).style.minHeight
+      ).toBe('300px');
+    } finally {
+      offsetHeight.mockRestore();
+    }
   });
 
   it('does not leave the page on a link tap', () => {
