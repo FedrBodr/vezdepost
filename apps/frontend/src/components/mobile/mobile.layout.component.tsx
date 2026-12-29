@@ -39,7 +39,7 @@ export const MobileLayoutComponent: FC<{ children: ReactNode }> = ({
             </div>
             <DesktopVersionLink />
           </header>
-          <main className="flex-1 px-[16px] pb-[80px]">
+          <main className="flex-1 px-[16px] pb-[calc(80px+env(safe-area-inset-bottom))]">
             <MobileComposerProvider>{children}</MobileComposerProvider>
           </main>
           <MobileTabBar />

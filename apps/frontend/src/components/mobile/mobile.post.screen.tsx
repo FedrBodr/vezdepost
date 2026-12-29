@@ -306,47 +306,63 @@ export const MobilePostScreen: FC = () => {
         {scheduleButton('date', t('mobile_schedule_date', 'Дата'))}
       </div>
       {draft.schedule.type === 'date' && (
-        <input
-          type="datetime-local"
-          value={dateValue}
-          onChange={(event) => setDateValue(event.target.value)}
-          aria-label={t('mobile_schedule_date', 'Дата')}
-          className="h-[44px] rounded-[10px] bg-newBgColorInner px-[12px] text-newTextColor"
-        />
-      )}
-
-      <button
-        type="button"
-        onClick={() => void send()}
-        disabled={!canSend}
-        className="h-[52px] rounded-[12px] bg-btnPrimary text-btnText text-[16px] font-[600] disabled:opacity-50"
-      >
-        {sending
-          ? t('mobile_sending', 'Отправляем…')
-          : t('mobile_publish', 'Опубликовать')}
-      </button>
-      {problem && (uploading || !result) && (
-        <div className="text-[13px] text-textItemBlur">{problem}</div>
-      )}
-      {serverError && (
-        <div className="text-[14px] text-amber-400">{serverError}</div>
-      )}
-      {result && (
-        <div className="flex flex-col gap-[4px] text-[14px]">
-          {result.published.length > 0 && (
-            <div>
-              {`${t('mobile_result_published', '✅ Ушло: ')}${result.published
-                .map((p) => p.name)
-                .join(', ')}`}
+        <div className="relative">
+          <input
+            type="datetime-local"
+            value={dateValue}
+            onChange={(event) => setDateValue(event.target.value)}
+            aria-label={t('mobile_schedule_date', 'Дата')}
+            className={clsx(
+              'block w-full min-w-0 h-[44px] rounded-[10px] bg-newBgColorInner px-[12px]',
+              // The browser's own "dd.mm.yyyy" would show through the hint.
+              dateValue ? 'text-newTextColor' : 'text-transparent'
+            )}
+          />
+          {!dateValue && (
+            <div className="absolute inset-0 flex items-center px-[12px] text-[15px] text-textItemBlur pointer-events-none">
+              {t('mobile_date_hint', 'Выберите дату и время')}
             </div>
           )}
-          {result.failed.map((f) => (
-            <div key={f.id} className="text-amber-400">
-              {`⚠️ ${f.name}: ${f.error}`}
-            </div>
-          ))}
         </div>
       )}
+
+      <div
+        data-testid="publish-bar"
+        className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-[40] flex flex-col gap-[8px] -mx-[16px] px-[16px] py-[8px] bg-newBgColor"
+      >
+        {problem && (uploading || !result) && (
+          <div className="text-[13px] text-textItemBlur">{problem}</div>
+        )}
+        {serverError && (
+          <div className="text-[14px] text-amber-400">{serverError}</div>
+        )}
+        {result && (
+          <div className="flex flex-col gap-[4px] text-[14px]">
+            {result.published.length > 0 && (
+              <div>
+                {`${t('mobile_result_published', '✅ Ушло: ')}${result.published
+                  .map((p) => p.name)
+                  .join(', ')}`}
+              </div>
+            )}
+            {result.failed.map((f) => (
+              <div key={f.id} className="text-amber-400">
+                {`⚠️ ${f.name}: ${f.error}`}
+              </div>
+            ))}
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={() => void send()}
+          disabled={!canSend}
+          className="h-[52px] rounded-[12px] bg-btnPrimary text-btnText text-[16px] font-[600] disabled:opacity-50"
+        >
+          {sending
+            ? t('mobile_sending', 'Отправляем…')
+            : t('mobile_publish', 'Опубликовать')}
+        </button>
+      </div>
     </div>
   );
 };

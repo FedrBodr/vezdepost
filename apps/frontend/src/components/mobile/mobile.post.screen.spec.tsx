@@ -390,6 +390,32 @@ describe('MobilePostScreen', () => {
     expect(screen.queryByText('Дождитесь загрузки файлов')).toBeNull();
   });
 
+  it('hints what the empty date field is for', () => {
+    renderScreen();
+    fireEvent.click(screen.getByRole('button', { name: 'Дата' }));
+    const field = screen.getByLabelText('Дата') as HTMLInputElement;
+    expect(field.className).toContain('w-full');
+    expect(screen.getByText('Выберите дату и время')).toBeTruthy();
+    fireEvent.change(field, { target: { value: '2099-01-02T10:30' } });
+    expect(screen.queryByText('Выберите дату и время')).toBeNull();
+  });
+
+  it('keeps the publish button and its reason in view', () => {
+    renderScreen();
+    const publish = screen.getByRole('button', { name: 'Опубликовать' });
+    const reason = screen.getByText('Добавьте текст или фото');
+    expect(
+      reason.compareDocumentPosition(publish) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    const bar = screen.getByTestId('publish-bar');
+    expect(bar.contains(publish)).toBe(true);
+    expect(bar.contains(reason)).toBe(true);
+    expect(bar.className).toContain('sticky');
+    expect(bar.className).toContain(
+      'bottom-[calc(56px+env(safe-area-inset-bottom))]'
+    );
+  });
+
   it('remembers selected channels between visits', () => {
     localStorage.setItem('vz-mobile-channels', JSON.stringify(['tg-1', 'gone']));
     renderScreen();
