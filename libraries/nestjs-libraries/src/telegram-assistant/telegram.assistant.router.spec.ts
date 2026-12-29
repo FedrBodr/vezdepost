@@ -92,7 +92,7 @@ describe('TelegramAssistantRouter', () => {
 
     await handle(message({ text: 'Hello' }));
 
-    expect(lastText(api)).toContain('https://app.vezdepost.ru');
+    expect(lastText(api)).toContain('https://app.vezdepost.ru/auth ');
     expect(publisher.listChannels).not.toHaveBeenCalled();
   });
 

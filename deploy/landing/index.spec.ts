@@ -927,3 +927,89 @@ describe('landing first-touch cookie', () => {
     expect(touch).toEqual({ src: 'app', ref: 'first' });
   });
 });
+
+describe('landing passes the chosen language to the app', () => {
+  const load = (options: LandingOptions = {}) => {
+    const landing = createLanding({ locale: 'en-US', ...options });
+    const script = landing.document.querySelector('script#landing-app-lang');
+    expect(script).not.toBeNull();
+    landing.window.eval(script!.textContent || '');
+    return landing;
+  };
+  const click = (
+    { window, document }: ReturnType<typeof load>,
+    selector: string
+  ) => {
+    // jsdom cannot navigate: stop the click after every other handler
+    window.addEventListener('click', (event) => event.preventDefault(), {
+      once: true,
+    });
+    const link = document.querySelector<HTMLAnchorElement>(selector)!;
+    link.dispatchEvent(
+      new window.MouseEvent('click', { bubbles: true, cancelable: true })
+    );
+    return link.href;
+  };
+  const choose = ({ document }: ReturnType<typeof load>, language: string) =>
+    document
+      .querySelector<HTMLButtonElement>(`[data-language="${language}"]`)!
+      .click();
+
+  it('adds the language after a manual choice and follows the last one', () => {
+    const landing = load();
+    choose(landing, 'en');
+    expect(click(landing, '[data-i18n="hero.openApp"]')).toBe(
+      'https://app.vezdepost.ru/?lang=en'
+    );
+    choose(landing, 'ru');
+    expect(click(landing, '[data-i18n="hero.openApp"]')).toBe(
+      'https://app.vezdepost.ru/?lang=ru'
+    );
+  });
+
+  it('works for the link inside the translated sign-up step', () => {
+    const landing = load();
+    choose(landing, 'en');
+    expect(click(landing, '[data-i18n-html="steps.signup.body"] a')).toBe(
+      'https://app.vezdepost.ru/?lang=en'
+    );
+  });
+
+  it('leaves the address alone when the language was only guessed', () => {
+    expect(click(load(), '[data-i18n="hero.openApp"]')).toBe(
+      'https://app.vezdepost.ru/'
+    );
+  });
+
+  it('keeps the parameters of the link', () => {
+    const landing = load();
+    choose(landing, 'en');
+    const link = landing.document.querySelector<HTMLAnchorElement>(
+      '[data-i18n="hero.openApp"]'
+    )!;
+    link.href = 'https://app.vezdepost.ru/?utm_source=vk#top';
+    expect(click(landing, '[data-i18n="hero.openApp"]')).toBe(
+      'https://app.vezdepost.ru/?utm_source=vk&lang=en#top'
+    );
+  });
+
+  it('does not touch links to other sites', () => {
+    const landing = load();
+    choose(landing, 'en');
+    const link = landing.document.querySelector<HTMLAnchorElement>(
+      '[data-i18n="hero.openApp"]'
+    )!;
+    link.href = 'https://app.vezdepost.ru.evil.com/';
+    expect(click(landing, '[data-i18n="hero.openApp"]')).toBe(
+      'https://app.vezdepost.ru.evil.com/'
+    );
+  });
+
+  it('leaves the link working when storage is unavailable', () => {
+    const landing = load({ storageThrows: true });
+    choose(landing, 'en');
+    expect(click(landing, '[data-i18n="hero.openApp"]')).toBe(
+      'https://app.vezdepost.ru/'
+    );
+  });
+});

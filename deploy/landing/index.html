@@ -867,5 +867,21 @@ document.addEventListener('click', function (e) {
   if (typeof gtag === 'function') gtag('event', goal, { link_url: a.href });
 });
 </script>
+
+<script id="landing-app-lang">
+// Язык, выбранный кнопкой RU/EN, передаём приложению в ?lang=. Угаданный язык
+// в хранилище не попадает, поэтому без выбора адрес не меняется.
+document.addEventListener('click', function (e) {
+  var a = e.target.closest ? e.target.closest('a') : null;
+  if (!a || a.origin !== 'https://app.vezdepost.ru') return;
+  try {
+    var language = localStorage.getItem('vezdepost-language');
+    if (language !== 'ru' && language !== 'en') return;
+    var url = new URL(a.href);
+    url.searchParams.set('lang', language);
+    a.href = url.href;
+  } catch (error) {}
+});
+</script>
 </body>
 </html>
