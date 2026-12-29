@@ -15,8 +15,10 @@ import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useIntegrationList } from '@gitroom/frontend/components/launches/helpers/use.integration.list';
 import {
   Channel,
-  useMobileComposer,
-} from '@gitroom/frontend/components/mobile/mobile.composer';
+  isActive,
+  MobileChannelStrip,
+} from '@gitroom/frontend/components/mobile/mobile.channel.strip';
+import { useMobileComposer } from '@gitroom/frontend/components/mobile/mobile.composer';
 import { decodeSharePayload } from '@gitroom/frontend/components/mobile/share.payload';
 import {
   draftProblem,
@@ -25,9 +27,6 @@ import {
 import { MobileEditor } from '@gitroom/frontend/components/mobile/mobile.editor';
 import { MobileMediaStrip } from '@gitroom/frontend/components/mobile/mobile.media.strip';
 import { MobilePreview } from '@gitroom/frontend/components/mobile/mobile.preview';
-
-const isActive = (channel: Channel) =>
-  !channel.disabled && !channel.refreshNeeded && !channel.inBetweenSteps;
 
 export const MobilePostScreen: FC = () => {
   const t = useT();
@@ -59,6 +58,8 @@ export const MobilePostScreen: FC = () => {
     ({ phase }) => phase === 'processing'
   );
   const [preview, setPreview] = useState(false);
+  const editorRef = useRef<HTMLDivElement>(null);
+  const [editorHeight, setEditorHeight] = useState(0);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
   const initialised = useRef(false);
 
@@ -189,7 +190,13 @@ export const MobilePostScreen: FC = () => {
   const viewButton = (value: boolean, label: string) => (
     <button
       type="button"
-      onClick={() => setPreview(value)}
+      onClick={() => {
+        // Taken before the editor hides, so nothing below the preview jumps.
+        if (value && !preview) {
+          setEditorHeight(editorRef.current?.offsetHeight || 0);
+        }
+        setPreview(value);
+      }}
       aria-pressed={preview === value}
       className={clsx(
         'flex-1 h-[44px] rounded-[10px] text-[14px] font-[600]',
@@ -240,7 +247,7 @@ export const MobilePostScreen: FC = () => {
         )}
       </div>
       {/* Hidden, not unmounted: the undo history survives a look at the preview. */}
-      <div className={clsx(preview && 'hidden')}>
+      <div ref={editorRef} className={clsx(preview && 'hidden')}>
         <MobileEditor
           html={draft.html || ''}
           onChange={({ html, text }) =>
@@ -253,6 +260,7 @@ export const MobilePostScreen: FC = () => {
           html={draft.html}
           media={draft.media}
           channels={channels.filter(({ id }) => draft.selected.includes(id))}
+          minHeight={editorHeight}
         />
       )}
 
@@ -286,44 +294,11 @@ export const MobilePostScreen: FC = () => {
         </div>
       ))}
 
-      <div
-        data-testid="channel-strip"
-        className="flex gap-[8px] overflow-x-auto -mx-[16px] px-[16px]"
-      >
-        {channels.map((channel) => {
-          const active = isActive(channel);
-          const selected = draft.selected.includes(channel.id);
-          return (
-            <button
-              key={channel.id}
-              type="button"
-              disabled={!active}
-              aria-pressed={selected}
-              onClick={() => toggleChannel(channel.id)}
-              title={
-                active
-                  ? undefined
-                  : t('mobile_channel_reconnect', 'Нужно переподключить')
-              }
-              className={clsx(
-                // Capped so a long channel name leaves the next chips in view.
-                'flex items-center gap-[6px] shrink-0 max-w-[220px] h-[40px] ps-[6px] pe-[12px] rounded-full text-[14px] font-[600]',
-                selected
-                  ? 'bg-boxFocused text-textItemFocused'
-                  : 'bg-newBgColorInner text-textItemBlur',
-                !active && 'opacity-40'
-              )}
-            >
-              <img
-                src={channel.picture}
-                alt=""
-                className="w-[28px] h-[28px] shrink-0 rounded-full object-cover"
-              />
-              <span className="truncate">{channel.name}</span>
-            </button>
-          );
-        })}
-      </div>
+      <MobileChannelStrip
+        channels={channels}
+        selected={draft.selected}
+        onToggle={toggleChannel}
+      />
 
       <div className="flex gap-[8px]">
         {scheduleButton('now', t('mobile_schedule_now', 'Сейчас'))}

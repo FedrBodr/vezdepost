@@ -36,16 +36,8 @@ import {
   QuickPostMedia,
   toQuickPostBody,
 } from '@gitroom/frontend/components/mobile/quick.post.request';
-import type { PreviewChannel } from '@gitroom/frontend/components/mobile/quick.post.preview';
 
 const CHANNELS_KEY = 'vz-mobile-channels';
-
-export type Channel = PreviewChannel & {
-  picture: string;
-  disabled: boolean;
-  refreshNeeded: boolean;
-  inBetweenSteps: boolean;
-};
 
 export type Result = {
   published: { id: string; name: string }[];

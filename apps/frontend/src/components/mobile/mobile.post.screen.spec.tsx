@@ -163,6 +163,24 @@ describe('MobilePostScreen', () => {
     );
   });
 
+  it('preview keeps the editor height', () => {
+    const offsetHeight = vi
+      .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+      .mockReturnValue(172);
+    try {
+      renderScreen();
+      fireEvent.click(screen.getByRole('button', { name: 'Как будет' }));
+      expect(
+        (
+          screen.getByText('Выберите канал ниже, чтобы увидеть пост.')
+            .parentElement as HTMLElement
+        ).style.minHeight
+      ).toBe('172px');
+    } finally {
+      offsetHeight.mockRestore();
+    }
+  });
+
   it('sends the draft to /posts/quick and reports success', async () => {
     fetchMock.mockResolvedValueOnce(
       okResponse({ published: [{ id: 'vk-1', name: 'Мой VK' }], failed: [] })
