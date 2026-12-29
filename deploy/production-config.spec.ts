@@ -29,7 +29,7 @@ describe('production configuration', () => {
       "MAX_ASSISTANT_BOT_NAME: '${MAX_ASSISTANT_BOT_NAME:-}'"
     );
     expect(override).toContain(
-      "LEGAL_REQUISITES: 'ИП Федоренко Дмитрий Александрович · ИНН 772373964340 · ОГРНИП 326774600702237 · г. Москва · +7 (996) 362-05-14 · Telegram @FedrBodr'"
+      "LEGAL_REQUISITES: 'ИП Федоренко Дмитрий Александрович · ИНН 772373964340 · ОГРНИП 326774600702237 · г. Москва · +7 (926) 580-33-41 · Telegram @FedrBodr'"
     );
     expect(example).toContain('LEGAL_REQUISITES=""');
     expect(example).toContain('MAX_ASSISTANT_TOKEN=""');

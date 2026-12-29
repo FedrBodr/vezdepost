@@ -17,7 +17,7 @@ const SITE = 'https://vezdepost.ru';
 const AUTHOR_URL = 'https://t.me/FedrBodr';
 const OG_IMAGE = `${SITE}/assets/vezdepost-og.png`;
 // Public seller requisites. The address is the city only, never a street.
-const LEGAL_CONTACTS = '<a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/FedrBodr">Telegram @FedrBodr</a>';
+const LEGAL_CONTACTS = '<a href="tel:+79265803341">+7 (926) 580-33-41</a> · <a href="https://t.me/FedrBodr">Telegram @FedrBodr</a>';
 
 const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 const MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];

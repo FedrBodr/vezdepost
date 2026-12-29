@@ -26,13 +26,13 @@ const LEGAL_ADDRESS = {
 const SELLER_INN = '772373964340';
 const SELLER_OGRNIP = '326774600702237';
 const LEGAL_FOOTER = {
-  ru: `ИП Федоренко Дмитрий Александрович · ИНН ${SELLER_INN} · ОГРНИП ${SELLER_OGRNIP}<br>${LEGAL_ADDRESS.ru} · <a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/FedrBodr">Telegram @FedrBodr</a>`,
-  en: `Sole proprietor D. A. Fedorenko · INN ${SELLER_INN} · OGRNIP ${SELLER_OGRNIP}<br>${LEGAL_ADDRESS.en} · <a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/FedrBodr">Telegram @FedrBodr</a>`,
+  ru: `ИП Федоренко Дмитрий Александрович · ИНН ${SELLER_INN} · ОГРНИП ${SELLER_OGRNIP}<br>${LEGAL_ADDRESS.ru} · <a href="tel:+79265803341">+7 (926) 580-33-41</a> · <a href="https://t.me/FedrBodr">Telegram @FedrBodr</a>`,
+  en: `Sole proprietor D. A. Fedorenko · INN ${SELLER_INN} · OGRNIP ${SELLER_OGRNIP}<br>${LEGAL_ADDRESS.en} · <a href="tel:+79265803341">+7 (926) 580-33-41</a> · <a href="https://t.me/FedrBodr">Telegram @FedrBodr</a>`,
 };
 // Where buyers send claims and questions.
 const CLAIM_CONTACTS = [
   'https://t.me/FedrBodr',
-  'tel:+79963620514',
+  'tel:+79265803341',
   'https://max.ru/id772373964340_bot',
   'mailto:fedrbodr@gmail.com',
 ];
@@ -694,8 +694,8 @@ describe('public seller requisites', () => {
     for (const [page, html] of Object.entries(publicPages())) {
       expect(all(html, /(?:ИНН|INN) (\d+)/g), page).toEqual([SELLER_INN]);
       expect(all(html, /(?:ОГРНИП|OGRNIP) (\d+)/g), page).toEqual([SELLER_OGRNIP]);
-      expect(all(html, /tel:([+\d]+)/g), page).toEqual(['+79963620514']);
-      expect(all(html, /(\+7[\s(][\d\s()-]+\d)/g), page).toEqual(['+7 (996) 362-05-14']);
+      expect(all(html, /tel:([+\d]+)/g), page).toEqual(['+79265803341']);
+      expect(all(html, /(\+7[\s(][\d\s()-]+\d)/g), page).toEqual(['+7 (926) 580-33-41']);
       expect(all(html, /t\.me\/(\w+)/g), page).toEqual(['FedrBodr']);
       for (const name of all(html, /(?:ИП|ндивидуальный предприниматель|ole proprietor) ([А-ЯA-Z][а-яa-z.]+ ?[А-ЯA-Z][а-яa-z.]+ [А-ЯA-Z][а-яa-z]+)/g)) {
         expect(['Федоренко Дмитрий Александрович', 'D. A. Fedorenko'], page).toContain(name);
@@ -704,11 +704,26 @@ describe('public seller requisites', () => {
     }
   });
 
+  it('keeps the replaced phone number out of every place with requisites', () => {
+    // Joined here so that a search for the number finds nothing in the repository.
+    const replacedPhone = ['996', '362', '05', '14'].join('');
+    const files = [
+      'deploy/landing/llms.txt',
+      'deploy/blog/build.mjs',
+      'docker-compose.override.yaml',
+      'docs/PROJECT.md',
+    ].map((file) => [file, readFileSync(join(process.cwd(), file), 'utf8')]);
+    for (const [name, text] of [...Object.entries(publicPages()), ...files]) {
+      expect(text.replace(/[\s()+-]/g, ''), name).not.toContain(replacedPhone);
+    }
+  });
+
   it('names the seller and links the offer in llms.txt', () => {
     const llms = readFileSync(join(process.cwd(), 'deploy/landing/llms.txt'), 'utf8');
     expect(llms).toContain(
       `ИП Федоренко Дмитрий Александрович, ИНН ${SELLER_INN}, ОГРНИП ${SELLER_OGRNIP}, ${LEGAL_ADDRESS.ru}`
     );
+    expect(llms).toContain('+7 (926) 580-33-41');
     expect(llms).toContain('(https://vezdepost.ru/terms/)');
   });
 });
