@@ -102,6 +102,7 @@ export const LayoutComponent = ({
         runtimeUrl={backendUrl + '/copilot/chat'}
         useSingleEndpoint={true}
         showDevConsole={false}
+        enableInspector={false}
       >
         <MantineWrapper>
           <ToolTip />
@@ -183,9 +184,11 @@ export const LayoutComponent = ({
                           <Title />
                         </div>
                         <div className="flex gap-[20px] mobile:gap-[14px] items-center text-textItemBlur">
-                          <MobileVersionLink enabled={mobileRouteEnabled} />
-                          <TelegramAssistantButton />
-                          <MaxAssistantButton />
+                          <div className="contents mobile:hidden">
+                            <MobileVersionLink enabled={mobileRouteEnabled} />
+                            <TelegramAssistantButton />
+                            <MaxAssistantButton />
+                          </div>
                           <StreakComponent />
                           <div className="w-[1px] h-[20px] bg-blockSeparator mobile:hidden" />
                           <OrganizationSelector />
@@ -202,6 +205,13 @@ export const LayoutComponent = ({
                             <AttachToFeedbackIcon />
                           </div>
                           <NotificationComponent />
+                        </div>
+                      </div>
+                      <div className="hidden mobile:flex items-center gap-[8px] bg-newBgColorInner px-[12px] py-[6px] text-textItemBlur">
+                        <MobileVersionLink enabled={mobileRouteEnabled} />
+                        <div className="flex gap-[8px] ms-auto">
+                          <TelegramAssistantButton compact />
+                          <MaxAssistantButton compact />
                         </div>
                       </div>
                       <div className="flex flex-1 min-w-0 gap-[1px] mobile:flex-col">

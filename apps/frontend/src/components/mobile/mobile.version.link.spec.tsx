@@ -23,4 +23,11 @@ describe('MobileVersionLink', () => {
       screen.getByRole('link', { name: 'Мобильная версия' }).getAttribute('href')
     ).toBe('/m');
   });
+
+  it('stays on one line', () => {
+    render(<MobileVersionLink enabled />);
+    expect(
+      screen.getByRole('link', { name: 'Мобильная версия' }).className
+    ).toContain('whitespace-nowrap');
+  });
 });
