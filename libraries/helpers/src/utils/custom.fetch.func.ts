@@ -53,6 +53,9 @@ export const customFetch = (
     const fetchRequest = await send(params.baseUrl + url, {
       ...(secured ? { credentials: 'include' } : {}),
       ...(newRequestObject || options),
+      ...(options.onUploadProgress
+        ? { onUploadProgress: options.onUploadProgress }
+        : {}),
       headers: {
         ...(showorg
           ? { showorg }
@@ -80,10 +83,13 @@ export const customFetch = (
         : {}),
     });
 
-    if (
-      !params?.afterRequest ||
-      (await params?.afterRequest?.(url, options, fetchRequest))
-    ) {
+    const proceed = params?.afterRequest?.(url, options, fetchRequest);
+    if (options.alwaysAnswer) {
+      proceed?.catch((): undefined => undefined);
+      return fetchRequest;
+    }
+
+    if (!params?.afterRequest || (await proceed)) {
       return fetchRequest;
     }
 
