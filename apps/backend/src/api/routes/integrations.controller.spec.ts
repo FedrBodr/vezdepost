@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { IntegrationsController } from './integrations.controller';
 
 vi.mock('@gitroom/nestjs-libraries/redis/redis.service', () => ({
@@ -42,6 +43,67 @@ describe('IntegrationsController connect CSRF cookie', () => {
       'connect_oauth_state',
       'state-fixture',
       expect.objectContaining({ expires: expect.any(Date) })
+    );
+  });
+});
+
+describe('IntegrationsController connect return address', () => {
+  beforeEach(() => {
+    vi.mocked(ioRedis.set).mockClear();
+  });
+
+  const connect = (redirectUrl: string) => {
+    const provider = {
+      generateAuthUrl: vi.fn().mockResolvedValue({
+        codeVerifier: 'verifier-fixture',
+        state: 'state-fixture',
+        url: 'https://provider.example/oauth?state=state-fixture',
+      }),
+    };
+    const manager = {
+      isSocialIntegrationAllowedForOrg: vi.fn().mockReturnValue(true),
+      getMigrationTarget: vi.fn().mockReturnValue(undefined),
+      getSocialIntegration: vi.fn().mockReturnValue(provider),
+    };
+    const controller = new IntegrationsController(
+      manager as never,
+      {} as never,
+      {} as never,
+      {} as never
+    );
+
+    return controller.getIntegrationUrl(
+      'telegram',
+      '',
+      '',
+      redirectUrl,
+      '',
+      { id: 'org-1' } as never,
+      { cookie: vi.fn() } as never
+    );
+  };
+
+  it('stores the mobile app address', async () => {
+    await connect('postiz://integrations');
+
+    expect(ioRedis.set).toHaveBeenCalledWith(
+      'redirect:state-fixture',
+      'postiz://integrations',
+      'EX',
+      3600
+    );
+  });
+
+  it('stores no other return address, the connection still starts', async () => {
+    expect(await connect('/launches')).toEqual({
+      url: expect.stringContaining('state-fixture'),
+    });
+
+    expect(ioRedis.set).not.toHaveBeenCalledWith(
+      'redirect:state-fixture',
+      expect.anything(),
+      'EX',
+      3600
     );
   });
 });

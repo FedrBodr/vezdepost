@@ -46,6 +46,9 @@ import {
 import { uniqBy } from 'lodash';
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 
+// the only sender of redirectUrl is the mobile app, see add.provider.component.tsx
+const MOBILE_APP_RETURN_URL = 'postiz://integrations';
+
 @ApiTags('Integrations')
 @Controller('/integrations')
 export class IntegrationsController {
@@ -313,7 +316,7 @@ export class IntegrationsController {
         await ioRedis.set(`onboarding:${state}`, 'true', 'EX', 3600);
       }
 
-      if (redirectUrl) {
+      if (redirectUrl === MOBILE_APP_RETURN_URL) {
         await ioRedis.set(`redirect:${state}`, redirectUrl, 'EX', 3600);
       }
 
