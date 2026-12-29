@@ -33,7 +33,7 @@ const upload = async (file: File) => {
 export async function POST(request: NextRequest) {
   if (!request.cookies.get('auth') && !request.headers.get('auth')) {
     return NextResponse.redirect(
-      new URL('/auth?returnUrl=%2Fm', request.nextUrl.href),
+      new URL('/auth/login', request.nextUrl.href),
       303
     );
   }

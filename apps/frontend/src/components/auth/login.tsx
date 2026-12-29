@@ -16,6 +16,8 @@ import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { FarcasterProvider } from '@gitroom/frontend/components/auth/providers/farcaster.provider';
 import WalletProvider from '@gitroom/frontend/components/auth/providers/wallet.provider';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { isPhoneUserAgent } from '@gitroom/frontend/components/mobile/mobile.detect';
+import { useMobileGoal } from '@gitroom/frontend/components/mobile/use.mobile.goal';
 type Inputs = {
   email: string;
   password: string;
@@ -24,6 +26,7 @@ type Inputs = {
 };
 export function Login() {
   const t = useT();
+  const goal = useMobileGoal();
   const [loading, setLoading] = useState(false);
   const [notActivated, setNotActivated] = useState(false);
   const {
@@ -145,7 +148,15 @@ export function Login() {
                 </div>
                 <p className="mt-4 text-sm">
                   {t('don_t_have_an_account', "Don't Have An Account?")}&nbsp;
-                  <Link href="/auth" className="underline cursor-pointer">
+                  <Link
+                    href="/auth"
+                    className="underline cursor-pointer"
+                    onClick={() => {
+                      if (isPhoneUserAgent(navigator.userAgent)) {
+                        goal('mobile_login_to_register');
+                      }
+                    }}
+                  >
                     {t('sign_up', 'Sign Up')}
                   </Link>
                 </p>

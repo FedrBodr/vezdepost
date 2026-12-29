@@ -89,7 +89,7 @@ describe('POST /m/share', () => {
     });
     const response = await POST(request);
     expect(response.headers.get('location')).toBe(
-      'https://app.vezdepost.ru/auth?returnUrl=%2Fm'
+      'https://app.vezdepost.ru/auth/login'
     );
   });
 });
