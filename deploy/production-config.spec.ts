@@ -49,7 +49,7 @@ describe('production configuration', () => {
     const example = readRootFile('.env.example');
     const readme = readRootFile('deploy/README.md');
     const productionAllowlist =
-      "ENABLED_SOCIAL_INTEGRATIONS: 'telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon'";
+      "ENABLED_SOCIAL_INTEGRATIONS: 'telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon,pinterest'";
 
     expect(base).toContain(
       "ENABLED_SOCIAL_INTEGRATIONS: '${ENABLED_SOCIAL_INTEGRATIONS:-}'"
@@ -59,16 +59,15 @@ describe('production configuration', () => {
     )?.[1];
 
     expect(override).toContain(productionAllowlist);
-    expect(configuredValue).toBe('telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon');
+    expect(configuredValue).toBe('telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon,pinterest');
     expect(configuredValue?.split(',')).not.toContain('x');
-    expect(configuredValue?.split(',')).not.toContain('pinterest');
     expect(example).toContain('ENABLED_SOCIAL_INTEGRATIONS=""');
     expect(example).toContain(
       'Blank or unset keeps every registered provider connectable.'
     );
-    expect(readme).toContain('telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon');
+    expect(readme).toContain('telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon,pinterest');
     expect(readme).toMatch(/X remains\s+request-only/);
-    expect(readme).toContain('Pinterest remains request-only');
+    expect(readme).not.toContain('Pinterest remains request-only');
     expect(readme).toContain('rtk docker compose config --quiet');
     expect(readme).toContain(
       'Unknown identifiers are ignored while valid identifiers remain enabled; a configured list containing only unknown identifiers fails closed and allows no new connections.'
