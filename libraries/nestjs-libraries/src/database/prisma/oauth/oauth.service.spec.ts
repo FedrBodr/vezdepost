@@ -197,3 +197,94 @@ describe('oauthAppsConfigIssues', () => {
     ]);
   });
 });
+
+describe('apps created in the settings', () => {
+  const app = { clientId: 'pca_a', dynamic: false, organizationId: 'org-1' };
+
+  it('connect only their own organization in restricted mode', () => {
+    expect(service.allowsOrganization(app, 'org-1')).toBe(true);
+    expect(service.allowsOrganization(app, 'org-2')).toBe(false);
+    expect(
+      service.allowsOrganization({ ...app, organizationId: null }, 'org-1')
+    ).toBe(false);
+    expect(
+      service.allowsOrganization(
+        { ...app, clientId: '', organizationId: null },
+        'org-1'
+      )
+    ).toBe(false);
+  });
+
+  it('connect any organization when trusted', () => {
+    env({ OAUTH_TRUSTED_CLIENT_IDS: ' pca_A , pca_b ' });
+    expect(service.allowsOrganization(app, 'org-2')).toBe(false);
+    env({ OAUTH_TRUSTED_CLIENT_IDS: ' pca_a , pca_b ' });
+    expect(service.allowsOrganization(app, 'org-2')).toBe(true);
+    env({
+      OAUTH_TRUSTED_CLIENT_IDS: undefined,
+      OPENAI_OAUTH_CLIENT_ID: 'pca_a',
+    });
+    expect(service.allowsOrganization(app, 'org-2')).toBe(true);
+  });
+
+  it('do not limit self-registered clients or the default mode', () => {
+    const dynamic = { clientId: 'pcd_1', dynamic: true, organizationId: null };
+    expect(service.allowsOrganization(dynamic, 'org-2')).toBe(true);
+    env({ OAUTH_RESTRICT_APPS: undefined });
+    expect(service.allowsOrganization(app, 'org-2')).toBe(true);
+  });
+
+  it('connect a self-hosted instance only when trusted', () => {
+    env({ MCP_SELF_HOSTED_RELAY: 'true' });
+    const options = { resource: 'https://app.example.com/mcp-oauth' };
+    expect(() => service.validateSelfHostedRequest(app, options)).toThrow();
+    expect(() =>
+      service.validateSelfHostedRequest(
+        { clientId: 'pcd_1', dynamic: true },
+        options
+      )
+    ).not.toThrow();
+    env({ OAUTH_TRUSTED_CLIENT_IDS: 'pca_a' });
+    expect(() => service.validateSelfHostedRequest(app, options)).not.toThrow();
+  });
+});
+
+describe('describeApp', () => {
+  const describeDynamic = (redirectUri: string) =>
+    service.describeApp(
+      {
+        clientId: 'pcd_1',
+        dynamic: true,
+        redirectUrl: 'https://first.example.com/cb',
+      },
+      redirectUri
+    );
+  const describeStatic = (redirectUrl: string) =>
+    service.describeApp({ clientId: 'pca_1', dynamic: false, redirectUrl });
+
+  it.each([
+    ['https://claude.ai/cb', 'web', 'claude.ai'],
+    ['https://b\u00fccher.example/cb', 'web', 'xn--bcher-kva.example'],
+    ['http://localhost:1/cb', 'device', ''],
+    ['http://[::1]:1/cb', 'device', ''],
+    ['cursor://a/cb', 'device', ''],
+  ])('describes the requested callback %s', (uri, kind, host) => {
+    expect(describeDynamic(uri)).toEqual({ kind, host });
+  });
+
+  it.each([
+    ['https://chatgpt.com/cb', 'chatgpt.com'],
+    ['http://127.0.0.1:1/cb', '127.0.0.1'],
+    ['example.com/cb', ''],
+  ])('describes an app of the organization at %s', (url, host) => {
+    expect(describeStatic(url)).toEqual({ kind: 'organization', host });
+  });
+
+  it('marks a trusted app', () => {
+    env({ OAUTH_TRUSTED_CLIENT_IDS: 'pca_1' });
+    expect(describeStatic('https://chatgpt.com/cb')).toEqual({
+      kind: 'trusted',
+      host: 'chatgpt.com',
+    });
+  });
+});

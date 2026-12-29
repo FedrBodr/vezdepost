@@ -66,6 +66,7 @@ export class OAuthController {
         clientId: app.clientId,
         redirectUrl: app.redirectUrl,
       },
+      ...this._oauthService.describeApp(app, query.redirect_uri),
       state: query.state,
       selfHosted,
       selfHostedEmail:
@@ -172,6 +173,15 @@ export class OAuthController {
 export class OAuthAuthorizedController {
   constructor(private _oauthService: OAuthService) {}
 
+  @Get('/authorize/access')
+  async access(
+    @Query('client_id') clientId: string,
+    @GetUserFromRequest() user: User,
+    @GetOrgFromRequest() org: Organization
+  ) {
+    return this._oauthService.getAuthorizationAccess(clientId, user, org);
+  }
+
   @Post('/authorize')
   async approveOrDeny(
     @Body() body: ApproveOAuthDto,
@@ -186,6 +196,9 @@ export class OAuthAuthorizedController {
         codeChallengeMethod: body.code_challenge_method,
       }
     );
+
+    // Before both answers, since "deny" redirects to the app as well
+    this._oauthService.assertOrganization(app, org.id);
 
     // Dynamic clients redirect to their validated redirect_uri,
     // static apps keep using the one stored on the app

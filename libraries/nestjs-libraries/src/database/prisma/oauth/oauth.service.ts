@@ -7,7 +7,7 @@ import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id'
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { extractBearerToken } from '@gitroom/nestjs-libraries/chat/oauth-types';
 import { createHash } from 'crypto';
-import { OAuthApp } from '@prisma/client';
+import { OAuthApp, Organization, User } from '@prisma/client';
 import type { SelfHostedInstance } from '@gitroom/nestjs-libraries/chat/mcp.relay.service';
 
 const openAiOAuthClientId = () =>
@@ -59,6 +59,14 @@ export const oauthAppsConfigIssues = () => {
       : []),
   ];
 };
+
+const isLoopbackUrl = (url: URL) =>
+  url.protocol === 'http:' &&
+  ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+
+// Where the access goes, shown on the consent screen: a website, an app on
+// this device, an app from the settings of an organization or a trusted one
+export type OAuthAppKind = 'web' | 'device' | 'organization' | 'trusted';
 
 type EmailClaimsApp = Pick<OAuthApp, 'clientId' | 'dynamic' | 'redirectUris'>;
 
@@ -182,9 +190,7 @@ export class OAuthService {
       );
     }
 
-    const isLoopback =
-      parsed.protocol === 'http:' &&
-      ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname);
+    const isLoopback = isLoopbackUrl(parsed);
     // Private-use schemes (RFC 8252 §7.1), e.g.
     // cursor://anysphere.cursor-mcp/oauth/callback
     const isPrivateScheme = !['http:', 'https:'].includes(parsed.protocol);
@@ -346,6 +352,85 @@ export class OAuthService {
     }
   }
 
+  // Apps from the settings that may connect any organization
+  private isTrustedApp(app: Pick<OAuthApp, 'clientId'>) {
+    return [
+      openAiOAuthClientId(),
+      ...(process.env.OAUTH_TRUSTED_CLIENT_IDS || '')
+        .split(',')
+        .map((clientId) => clientId.trim()),
+    ]
+      .filter(Boolean)
+      .includes(app.clientId);
+  }
+
+  // In restricted mode an app from the settings connects only the
+  // organization it was created in
+  allowsOrganization(
+    app: Pick<OAuthApp, 'clientId' | 'dynamic' | 'organizationId'>,
+    organizationId: string
+  ) {
+    return (
+      !restrictOAuthApps() ||
+      app.dynamic ||
+      this.isTrustedApp(app) ||
+      app.organizationId === organizationId
+    );
+  }
+
+  assertOrganization(
+    app: Pick<OAuthApp, 'clientId' | 'dynamic' | 'organizationId'>,
+    organizationId: string
+  ) {
+    if (!this.allowsOrganization(app, organizationId)) {
+      throw new HttpException(
+        'This app belongs to another organization. If it is yours, switch to its organization and start again',
+        HttpStatus.BAD_REQUEST
+      );
+    }
+  }
+
+  describeApp(
+    app: Pick<OAuthApp, 'clientId' | 'dynamic' | 'redirectUrl'>,
+    redirectUri?: string
+  ): { kind: OAuthAppKind; host: string } {
+    let url: URL | undefined;
+    try {
+      url = new URL(app.dynamic ? redirectUri! : app.redirectUrl);
+    } catch {
+      // static apps may have been saved without a protocol
+    }
+
+    if (!app.dynamic) {
+      return {
+        kind: this.isTrustedApp(app) ? 'trusted' : 'organization',
+        host: url?.hostname || '',
+      };
+    }
+
+    return url?.protocol === 'https:'
+      ? { kind: 'web', host: url.hostname }
+      : { kind: 'device', host: '' };
+  }
+
+  // Only what the consent screen shows to the signed-in person
+  async getAuthorizationAccess(
+    clientId: string,
+    user: User,
+    org: Organization
+  ) {
+    const app = await this._oauthRepository.getAppByClientId(clientId);
+    if (!app) {
+      throw new HttpException('Invalid client_id', HttpStatus.BAD_REQUEST);
+    }
+
+    return {
+      allowed: this.allowsOrganization(app, org.id),
+      email: user.email,
+      organization: org.name,
+    };
+  }
+
   // The ChatGPT app reads the email from userinfo; a self-hosted connection
   // has no cloud user to take it from, so the consent screen asks for one
   selfHostedRequiresEmail(app: Pick<OAuthApp, 'clientId'>) {
@@ -357,7 +442,11 @@ export class OAuthService {
     app: Pick<OAuthApp, 'clientId' | 'dynamic'>,
     options: { resource?: string; email?: string }
   ) {
-    if (!this.allowsSelfHosted(app, options.resource)) {
+    // There is no organization to compare with here
+    if (
+      !this.allowsSelfHosted(app, options.resource) ||
+      (restrictOAuthApps() && !app.dynamic && !this.isTrustedApp(app))
+    ) {
       throw new HttpException(
         'This application can not connect to a self-hosted instance',
         HttpStatus.BAD_REQUEST
