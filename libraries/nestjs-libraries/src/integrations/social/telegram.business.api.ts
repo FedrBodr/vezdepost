@@ -16,6 +16,19 @@ export type TelegramBusinessConnection = {
   rights?: { can_manage_stories?: boolean };
 };
 
+/** Percentages of the story width and height, x and y are the area's center. */
+export type TelegramStoryArea = {
+  position: {
+    x_percentage: number;
+    y_percentage: number;
+    width_percentage: number;
+    height_percentage: number;
+    rotation_angle: number;
+    corner_radius_percentage: number;
+  };
+  type: { type: 'link'; url: string };
+};
+
 export type PostStoryParams = {
   businessConnectionId: string;
   kind: 'photo' | 'video';
@@ -23,6 +36,7 @@ export type PostStoryParams = {
   durationSeconds?: number;
   activePeriod: number;
   caption?: string;
+  areas?: TelegramStoryArea[];
 };
 
 export class TelegramBusinessApi {
@@ -55,6 +69,9 @@ export class TelegramBusinessApi {
         active_period: String(params.activePeriod),
         ...(params.caption
           ? { caption: params.caption, parse_mode: 'HTML' }
+          : {}),
+        ...(params.areas?.length
+          ? { areas: JSON.stringify(params.areas) }
           : {}),
       },
       {

@@ -3,7 +3,9 @@ import { KeyValueStore, MemoryKeyValueStore } from './telegram.kv.store';
 import { TelegramApiError } from './telegram.rich.api';
 import {
   COMPLETED_PROGRESS_TTL_MS,
+  isRetryableStoryError,
   publishStorySeries,
+  storyErrorMessage,
   StorySeriesError,
 } from './telegram.stories.publisher';
 
@@ -28,6 +30,88 @@ const run = (
     prepare: prepareFrame,
     send,
   });
+
+describe('storyErrorMessage', () => {
+  it.each([
+    [
+      new TelegramApiError('Bad Request: STORIES_TOO_MUCH', 'postStory', 400),
+      /too many active stories.*STORIES_TOO_MUCH/,
+    ],
+    [
+      new TelegramApiError('Bad Request: wrong file', 'postStory', 400),
+      /^Telegram rejected the story: wrong file$/,
+    ],
+    [
+      Object.assign(new Error(''), { code: 'ETIMEDOUT' }),
+      /Connection failed \(ETIMEDOUT\)/,
+    ],
+    [new Error('ffmpeg exited with 1: /tmp/x'), /^Could not process the video/],
+    [
+      new Error('Story video must be at most 60 seconds long'),
+      /^Story video must be at most 60 seconds long$/,
+    ],
+    [
+      new Error('Input buffer contains unsupported image format'),
+      /^The photo is damaged/,
+    ],
+    [
+      new Error('Remote media request failed with 404'),
+      /^Could not download the media file$/,
+    ],
+    [new Error('Remote media is too large'), /^The media file is too large$/],
+  ])('explains %s', (error, expected) => {
+    expect(storyErrorMessage(error)).toMatch(expected);
+  });
+
+  it.each([
+    Object.assign(
+      new Error("ENOENT: no such file or directory, open '/uploads/a.jpg'"),
+      { code: 'ENOENT' }
+    ),
+    new TypeError("Cannot read properties of undefined (reading 'path')"),
+    '/uploads/a.jpg',
+  ])('hides the text of an unexpected error: %s', (error) => {
+    expect(storyErrorMessage(error)).toBe(
+      'Could not publish the story because of an internal error'
+    );
+  });
+
+  it('hides the address of a failed connection', () => {
+    expect(
+      storyErrorMessage(
+        Object.assign(new Error('connect ECONNREFUSED 10.0.0.5:6379'), {
+          code: 'ECONNREFUSED',
+        })
+      )
+    ).toBe('Connection failed (ECONNREFUSED), try again later');
+  });
+});
+
+describe('isRetryableStoryError', () => {
+  it.each([
+    [new TelegramApiError('Bad Request', 'postStory', 400), false],
+    [new TelegramApiError('Too Many Requests', 'postStory', 429), true],
+    [new TelegramApiError('Bad Gateway', 'postStory', 502), true],
+    [Object.assign(new Error(''), { code: 'ECONNREFUSED' }), true],
+    [
+      new TypeError('fetch failed', {
+        cause: Object.assign(new Error('x'), { code: 'ECONNRESET' }),
+      }),
+      true,
+    ],
+    [new Error('Remote media headers timed out'), true],
+    [new Error('Remote media request failed with 503'), true],
+    [new Error('Remote media request failed with 404'), false],
+    [new Error('ffmpeg timed out after 300000 ms'), false],
+    [new Error('ffmpeg exited with 1: ETIMEDOUT'), false],
+    [new Error('Story video must be at most 60 seconds long'), false],
+    [new Error('Input buffer contains unsupported image format'), false],
+    [new TypeError('Invalid URL'), false],
+    [new StorySeriesError([{ index: 0, state: 'unknown' }]), false],
+  ])('%s -> %s', (error, expected) => {
+    expect(isRetryableStoryError(error)).toBe(expected);
+  });
+});
 
 describe('publishStorySeries', () => {
   it('publishes prepared frames in order', async () => {

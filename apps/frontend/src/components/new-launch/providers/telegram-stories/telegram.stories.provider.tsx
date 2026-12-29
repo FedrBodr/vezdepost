@@ -13,6 +13,7 @@ import {
   TELEGRAM_STORY_ACTIVE_PERIODS,
   TELEGRAM_STORY_CAPTION_MAX,
   TELEGRAM_STORY_DEFAULT_ACTIVE_PERIOD,
+  TELEGRAM_STORY_DEFAULT_LINK_POSITION,
   TelegramStoryFrameSetting,
 } from '@gitroom/helpers/utils/telegram.stories.constants';
 
@@ -125,6 +126,52 @@ export const TelegramStoriesSettings: FC = () => {
                 value={frame.caption || ''}
                 onChange={(e) => update(item.id, { caption: e.target.value })}
               />
+            )}
+            <input
+              type="url"
+              aria-label={t(
+                'telegram_stories_frame_link',
+                'Link on story {{number}}',
+                { number }
+              )}
+              className={fieldClassName}
+              placeholder={t(
+                'telegram_stories_link_placeholder',
+                'Link: https://…'
+              )}
+              value={frame.link || ''}
+              onChange={(e) =>
+                update(item.id, { link: e.target.value.trim() || undefined })
+              }
+            />
+            {!!frame.link && (
+              <select
+                aria-label={t(
+                  'telegram_stories_frame_link_position',
+                  'Link position on story {{number}}',
+                  { number }
+                )}
+                className={fieldClassName}
+                value={
+                  frame.linkPosition || TELEGRAM_STORY_DEFAULT_LINK_POSITION
+                }
+                onChange={(e) =>
+                  update(item.id, {
+                    linkPosition: e.target
+                      .value as TelegramStoryFrameSetting['linkPosition'],
+                  })
+                }
+              >
+                <option value="bottom">
+                  {t('telegram_stories_link_bottom', 'Link at the bottom')}
+                </option>
+                <option value="center">
+                  {t('telegram_stories_link_center', 'Link in the center')}
+                </option>
+                <option value="top">
+                  {t('telegram_stories_link_top', 'Link at the top')}
+                </option>
+              </select>
             )}
           </div>
         );
