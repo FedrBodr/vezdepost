@@ -7,8 +7,13 @@ export const VK_GROUP_SELECTION_ERROR =
 export const VK_GROUP_PHOTO_ACCESS_MISSING =
   'VK Group photo access is missing. Reconnect VK Group through VK authorization and grant photo access.';
 
+// The phone, the assistant and the failure notifications show these as is;
+// the dashboard translates them by the text itself.
 export const VK_GROUP_VIDEO_ACCESS_MISSING =
-  'VK Group video access is missing. Reconnect VK Group through VK authorization and grant video access.';
+  'ВКонтакте не дал доступ к видео сообщества. Переподключите канал «ВКонтакте (сообщество)» и разрешите доступ к видео. Если ошибка повторится, видео для этого сообщества недоступно: опубликуйте пост без него.';
+
+export const VK_GROUP_VIDEO_UPLOAD_FAILED =
+  'Не удалось загрузить видео в сообщество ВКонтакте. Попробуйте опубликовать пост ещё раз.';
 
 export const VK_GROUP_LEGACY_TOKEN_RECONNECT =
   'Reconnect VK Group through VK authorization to publish photographs.';

@@ -131,5 +131,7 @@ it('keeps detailed media rules in providers', async () => {
         type: 'image' as const,
       })),
     ])
-  ).toBe('VK Group supports up to 10 photographs per post.');
+  ).toBe(
+    '«ВКонтакте (сообщество)» принимает не больше 10 фотографий и видео в одном посте.'
+  );
 });

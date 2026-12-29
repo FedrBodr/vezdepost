@@ -69,7 +69,7 @@ export const VkGroupOAuthGuide: FC = () => {
         <li>
           {t(
             'vk_group_oauth_minimal_permissions',
-            'Authorize with VK. Vezdepost requests basic account information plus only the communities, wall, and photos permissions needed for this integration.'
+            'Authorize with VK. Vezdepost requests basic account information plus only the communities, wall, photos, videos, and statistics permissions needed for this integration.'
           )}
         </li>
         <li>
@@ -87,13 +87,13 @@ export const VkGroupOAuthGuide: FC = () => {
         <li>
           {t(
             'vk_group_photo_limit',
-            'VK Group supports up to 10 photographs per post.'
+            'VK Group supports up to 10 photographs and videos per post.'
           )}
         </li>
         <li>
           {t(
-            'vk_group_video_unsupported',
-            'VK Group does not support video posts.'
+            'vk_group_video_supported',
+            'MP4 videos need access to community videos, which VK may refuse.'
           )}
         </li>
       </ul>

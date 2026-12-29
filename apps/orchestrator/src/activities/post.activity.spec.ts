@@ -306,11 +306,11 @@ describe('PostActivity VK Group OAuth publishing', () => {
     expect(wallBody.get('attachments')).toBe('photo-123_456,photo-123_457');
   });
 
-  it('does not call wall.post for a stored invalid media type', async () => {
+  it('does not call wall.post for a stored file that is not a photo or a video', async () => {
     const media = {
-      id: 'stored-video',
-      path: 'https://media.example/stored-video.mp4',
-      type: 'video',
+      id: 'stored-document',
+      path: 'https://media.example/stored-document.pdf',
+      type: 'image',
     };
     const { activity, fetchMock } = createHarness({
       storedMedia: { [media.id]: media },
@@ -319,7 +319,7 @@ describe('PostActivity VK Group OAuth publishing', () => {
     await expectNoWallPost(
       activity.postSocial(integration, [storedPost('post-1', [media.id])]),
       fetchMock,
-      'Attached media does not match the post variant requirements.'
+      'Invalid media attachment.'
     );
   });
 
@@ -339,7 +339,7 @@ describe('PostActivity VK Group OAuth publishing', () => {
         storedPost('comment-1', [media.id]),
       ]),
       fetchMock,
-      'VK Group supports photographs and MP4 videos only'
+      'не принимает вложения в комментариях'
     );
   });
 
@@ -361,7 +361,7 @@ describe('PostActivity VK Group OAuth publishing', () => {
         storedPost('post-1', Object.keys(storedMedia)),
       ]),
       fetchMock,
-      'Attached media does not match the post variant requirements.'
+      'Attached media exceeds the 10-item total limit.'
     );
   });
 
