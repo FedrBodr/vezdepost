@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import axios from 'axios';
 import { BadBody, RefreshToken } from '../social.abstract';
+import { timer } from '@gitroom/helpers/utils/timer';
 import { VkProvider } from './vk.provider';
 
 vi.mock('axios', () => ({
@@ -461,6 +462,170 @@ describe('VkProvider verified publishing', () => {
     await expect(
       provider.comment('1', '77', undefined, accessToken, [textPost], {} as any)
     ).rejects.toBeInstanceOf(BadBody);
+  });
+});
+
+// A stand-in for VK: the upload server refuses files the way pu.vk.com does and
+// the API answers error 6, either on demand or to calls sent at the same time.
+describe('VkProvider personal page with several photos', () => {
+  let provider: TestVkProvider;
+  let calls: string[];
+  let uploadsInFlight: number;
+  let maxUploadsInFlight: number;
+
+  const photoPost = (count: number) => ({
+    ...textPost,
+    media: Array.from({ length: count }, (_, index) => ({
+      id: `photo-${index + 1}`,
+      path: `https://media.example/photo-${index + 1}.jpg`,
+    })),
+  });
+  const uploadRefused = (status?: number) =>
+    Object.assign(new Error('upload failed'), {
+      config: { url: uploadUrl },
+      ...(status ? { response: { status } } : {}),
+    });
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
+  const countCalls = (method: string) =>
+    calls.filter((call) => call === method).length;
+
+  // `refusals` lists, per photo number, how the first uploads of it fail
+  const mockUploadServer = (refusals: Record<string, Error[]> = {}) => {
+    const left = Object.fromEntries(
+      Object.entries(refusals).map(([photo, errors]) => [photo, [...errors]])
+    );
+    vi.mocked(axios.get).mockImplementation(async (path) => ({
+      data: String(path),
+    }));
+    vi.mocked(axios.post).mockImplementation(async (_url, form: any) => {
+      const photo = /photo-(\d+)\.jpg/.exec(
+        form.getBuffer().toString()
+      )![1];
+      uploadsInFlight++;
+      maxUploadsInFlight = Math.max(maxUploadsInFlight, uploadsInFlight);
+      await tick();
+      uploadsInFlight--;
+      const refusal = left[photo]?.shift();
+      if (refusal) throw refusal;
+      return { data: { photo: `uploaded-${photo}`, server: 1, hash: 'hash' } };
+    });
+  };
+
+  // `rateLimited` lists how many first calls of a method answer error 6;
+  // calls above `maxParallel` in flight answer it as well
+  const mockVkApi = (
+    rateLimited: Record<string, number> = {},
+    maxParallel = Infinity
+  ) => {
+    const left = { ...rateLimited };
+    let callsInFlight = 0;
+    vi.spyOn(provider, 'fetch').mockImplementation(
+      async (url: string, options?: RequestInit) => {
+        const method = new URL(url).pathname.split('/').at(-1)!;
+        calls.push(method);
+        const tooMany = ++callsInFlight > maxParallel;
+        await tick();
+        callsInFlight--;
+        if (tooMany || left[method] > 0) {
+          left[method]--;
+          return response({
+            error: { error_code: 6, error_msg: 'Too many requests per second' },
+          });
+        }
+        if (method === 'photos.getWallUploadServer') {
+          return response({ response: { upload_url: uploadUrl } });
+        }
+        if (method === 'photos.saveWallPhoto') {
+          const photo = String((options!.body as FormData).get('photo'));
+          return response({
+            response: [{ id: 100 + Number(photo.split('-')[1]), owner_id: 1 }],
+          });
+        }
+        return response({ response: { post_id: 77 } });
+      }
+    );
+  };
+
+  beforeEach(() => {
+    provider = new TestVkProvider();
+    calls = [];
+    uploadsInFlight = 0;
+    maxUploadsInFlight = 0;
+    vi.clearAllMocks();
+    vi.mocked(axios.get).mockReset();
+    vi.mocked(axios.post).mockReset();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+
+  it('uploads the photos of a post one at a time and keeps their order', async () => {
+    mockUploadServer();
+    mockVkApi();
+
+    await expect(
+      provider.upload('1', accessToken, photoPost(5))
+    ).resolves.toEqual(
+      [101, 102, 103, 104, 105].map((id) => ({ id: String(id), type: 'photo' }))
+    );
+    expect(maxUploadsInFlight).toBe(1);
+  });
+
+  // users have 3 API calls per second; 6 photos at once hit it on 2026-12-16
+  it('does not run into the VK rate limit with 6 photos', async () => {
+    mockUploadServer();
+    mockVkApi({}, 3);
+
+    await expect(
+      provider.post('1', accessToken, [photoPost(6)])
+    ).resolves.toMatchObject([{ postId: '77', status: 'completed' }]);
+    expect(calls).toHaveLength(13);
+  });
+
+  it.each([
+    ['answers HTTP 503', uploadRefused(503)],
+    ['drops the connection', uploadRefused()],
+  ])(
+    'publishes 5 photos when the upload server %s five times for one of them',
+    async (_case, refusal) => {
+      mockUploadServer({ 3: Array(5).fill(refusal) });
+      mockVkApi();
+
+      await expect(
+        provider.post('1', accessToken, [photoPost(5)])
+      ).resolves.toMatchObject([{ postId: '77', status: 'completed' }]);
+      expect(countCalls('photos.getWallUploadServer')).toBe(10);
+      expect(countCalls('photos.saveWallPhoto')).toBe(5);
+      expect(countCalls('wall.post')).toBe(1);
+    }
+  );
+
+  it.each([
+    ['photos.getWallUploadServer', 5],
+    ['photos.saveWallPhoto', 5],
+    ['wall.post', 1],
+  ])(
+    'waits and repeats only %s when VK answers error 6 to it',
+    async (method, normalCalls) => {
+      mockUploadServer();
+      mockVkApi({ [method]: 1 });
+
+      await expect(
+        provider.post('1', accessToken, [photoPost(5)])
+      ).resolves.toMatchObject([{ postId: '77', status: 'completed' }]);
+      expect(countCalls(method)).toBe(normalCalls + 1);
+      expect(axios.post).toHaveBeenCalledTimes(5);
+      expect(timer).toHaveBeenCalled();
+    }
+  );
+
+  it('names the HTTP status of the upload server in the error', async () => {
+    mockUploadServer({ 1: Array(20).fill(uploadRefused(503)) });
+    mockVkApi();
+
+    await expect(
+      provider.upload('1', accessToken, photoPost(1))
+    ).rejects.toThrow(
+      'VK photos.getWallUploadServer media upload failed (HTTP 503)'
+    );
   });
 });
 
