@@ -46,7 +46,11 @@ vi.mock('@gitroom/nestjs-libraries/chat/rules.description.decorator', () => ({
   Rules: () => () => undefined,
 }));
 
-import { LinkedinProvider } from './linkedin.provider';
+import {
+  LINKEDIN_API_VERSION,
+  LINKEDIN_COMMENTS_API_VERSION,
+  LinkedinProvider,
+} from './linkedin.provider';
 import { resolvePlatformCapabilityV2 } from '@gitroom/helpers/utils/platform.capability.resolver';
 import { analyzePlatformContentV2 } from '@gitroom/helpers/utils/platform.content.analysis';
 
@@ -237,6 +241,97 @@ describe('LinkedinProvider carousel fallback', () => {
     expect(analysis.diagnostics).toContainEqual(
       expect.objectContaining({ code: 'unsupported-media' })
     );
+  });
+});
+
+describe('LinkedinProvider API version', () => {
+  const prepareFetch = (body: unknown) => {
+    const provider = new LinkedinProvider();
+    const fetchMock = vi.fn().mockResolvedValue({
+      status: 201,
+      headers: new Headers({ 'x-restli-id': 'urn:li:share:1', etag: 'etag-1' }),
+      json: async () => body,
+    });
+    (provider as any).fetch = fetchMock;
+    const versions = () =>
+      fetchMock.mock.calls.map(([url, options]) => [
+        url,
+        options.headers['LinkedIn-Version'],
+      ]);
+    return { provider, versions };
+  };
+
+  it('uses a version LinkedIn serves after January 15, 2027', () => {
+    expect(LINKEDIN_API_VERSION).toBe('202611');
+  });
+
+  it('creates a post and reads media status on the current version', async () => {
+    const { provider, versions } = prepareFetch({ status: 'AVAILABLE' });
+
+    await (provider as any).createMainPost(
+      'person-1',
+      'token',
+      'LinkedIn post',
+      [],
+      'personal',
+      false
+    );
+    await (provider as any).mediaProcessingStatus(
+      'token',
+      'urn:li:video:1',
+      'videos'
+    );
+
+    expect(versions()).toEqual([
+      ['https://api.linkedin.com/rest/posts', LINKEDIN_API_VERSION],
+      [
+        'https://api.linkedin.com/rest/videos/urn%3Ali%3Avideo%3A1',
+        LINKEDIN_API_VERSION,
+      ],
+    ]);
+  });
+
+  it('uploads an image on the current version', async () => {
+    const { provider, versions } = prepareFetch({
+      value: {
+        uploadUrl: 'https://upload.test/image',
+        image: 'urn:li:image:1',
+      },
+    });
+
+    await (provider as any).uploadPicture(
+      'image.jpg',
+      'token',
+      'person-1',
+      Buffer.from('image')
+    );
+
+    expect(versions()).toEqual([
+      [
+        'https://api.linkedin.com/rest/images?action=initializeUpload',
+        LINKEDIN_API_VERSION,
+      ],
+      ['https://upload.test/image', LINKEDIN_API_VERSION],
+    ]);
+  });
+
+  it('keeps comments on their own version', async () => {
+    const { provider, versions } = prepareFetch({ object: 'urn:li:share:1' });
+
+    await (provider as any).createCommentPost(
+      'person-1',
+      'token',
+      { message: 'comment' },
+      'urn:li:share:1',
+      'personal'
+    );
+
+    expect(versions()).toEqual([
+      [
+        'https://api.linkedin.com/rest/socialActions/urn%3Ali%3Ashare%3A1/comments',
+        LINKEDIN_COMMENTS_API_VERSION,
+      ],
+    ]);
   });
 });
 

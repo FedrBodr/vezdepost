@@ -11,9 +11,10 @@ through the Telegram Business Bot API (`postStory`). Design:
 
 - Channel identifier `telegram-stories`; it reuses the Vezdepost bot
   (`TELEGRAM_TOKEN`).
-- The user needs Telegram Premium (Telegram Business). They open the bot
-  through a personal link (`/start <nonce>`), then add it in
-  `Settings → Telegram Business → Chatbots` with "Manage stories" enabled.
+- The user opens the bot through a personal link (`/start <nonce>`), then adds
+  it in `Settings → Telegram Business → Chatbots` with "Manage stories"
+  enabled. Since Bot API 10.0 (2026-05-08) bots can also manage accounts
+  without Telegram Premium, so Premium is not a requirement of the connector.
 - The integration stores the owner's Telegram user ID (`internalId`) and the
   `business_connection_id` (`token`).
 - Every attached file becomes one story (1–10 per post). Photos become
@@ -26,13 +27,53 @@ through the Telegram Business Bot API (`postStory`). Design:
   the post error asks the user to check their stories.
 - If the user disables the bot or revokes "Manage stories", the next
   publication marks the channel for reconnection.
-- Premium: the channel card shows a "Premium" badge. Before each publication
+- Premium: the channel card still shows a "Premium" badge. Before each publication
   the connector reads `user.is_premium` from `getBusinessConnection`; without
   Premium it publishes with a 24-hour lifetime (custom lifetimes are a Premium
-  feature). If Telegram refuses a story with a `PREMIUM` error, the channel is
-  marked for reconnection with "Telegram Premium expired".
+  feature). If Telegram refuses a story without a link with a `PREMIUM` error,
+  the channel is marked for reconnection with "Telegram Premium expired".
 - MCP: `integrationSchema` exposes `active_period` and `frames`
-  (`{ text: 'post' | 'none' | 'custom', caption }` by media position).
+  (`{ text: 'post' | 'none' | 'custom', caption, link, linkPosition }` by media
+  position).
+
+## Link sticker
+
+Each story can have one tappable link (Telegram allows up to 3 per story):
+`frames[].link`, a full `https://` address, and `frames[].linkPosition`,
+`bottom` (default), `center` or `top`. In the editor these are the "Link"
+field and the position select of every story.
+
+![Link sticker on a light, dark and colored photo and on a video](images/telegram-stories-link-sticker.jpg)
+
+- Telegram does not draw anything for a link: `StoryAreaTypeLink` is an
+  invisible tappable rectangle. Vezdepost draws the sticker itself while
+  preparing the photo or video (`telegram.stories.media.ts`) and puts the area
+  exactly over it. Both come from the same `stickerBox`, in pixels of a
+  1080×1920 story.
+- The sticker shows the address in capitals without `https://`, `www.`, the
+  query and the hash; a long one is cut with "…". The tap opens the full
+  address.
+- The letters are outlines in `telegram.stories.link.glyphs.ts` (Golos Text
+  Bold: Latin, Cyrillic, digits, URL punctuation), so the result does not depend
+  on the fonts of the server. Other scripts are shown in their encoded form.
+- The sticker stays out of the top 280 px and the bottom 340 px of the 1920,
+  where Telegram shows the author, the caption and the reply field. These
+  margins are an estimate, to be checked on a real story.
+- Not confirmed: whether the account needs Premium for a link posted through
+  the Bot API (its documentation does not say). If Telegram answers with a
+  `PREMIUM` error to a story with a link, the post fails with that reason and
+  the channel stays connected.
+
+## Errors
+
+The user sees the text of `bad_body` failures only, so the provider ends every
+failure of a publication as one: "Published 0/1 stories. Story 1: Telegram
+rejected the story: …". Exception: a lost connection to the business account
+marks the channel for reconnection. Only network failures, 429 and 5xx are
+tried again (3 attempts, 10 seconds apart); a broken file or a refusal fails at
+once. Stories that went out, or may have, are never re-sent. An unexpected error
+is shown as a general text, its details are in the orchestrator log
+("Telegram Stories publication failed").
 
 ## Telegram updates
 

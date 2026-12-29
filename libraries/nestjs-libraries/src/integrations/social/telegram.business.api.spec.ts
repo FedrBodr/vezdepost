@@ -113,6 +113,31 @@ describe('TelegramBusinessApi', () => {
     });
   });
 
+  it('sends link areas as a JSON field', async () => {
+    multipartMock.mockResolvedValue({ id: 1 });
+    const area = {
+      position: {
+        x_percentage: 50,
+        y_percentage: 78,
+        width_percentage: 60,
+        height_percentage: 6,
+        rotation_angle: 0,
+        corner_radius_percentage: 3,
+      },
+      type: { type: 'link' as const, url: 'https://vezdego.ru/2d' },
+    };
+
+    await new TelegramBusinessApi('T').postStory({
+      businessConnectionId: 'bc',
+      kind: 'photo',
+      file: Buffer.from('x'),
+      activePeriod: 86400,
+      areas: [area],
+    });
+
+    expect(JSON.parse(multipartMock.mock.calls[0][2].areas)).toEqual([area]);
+  });
+
   it('omits empty captions', async () => {
     multipartMock.mockResolvedValue({ id: 1 });
 
@@ -127,6 +152,7 @@ describe('TelegramBusinessApi', () => {
     const [, , fields] = multipartMock.mock.calls[0];
     expect(fields.caption).toBeUndefined();
     expect(fields.parse_mode).toBeUndefined();
+    expect(fields.areas).toBeUndefined();
     expect(JSON.parse(fields.content)).toEqual({
       type: 'photo',
       photo: 'attach://story',

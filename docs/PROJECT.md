@@ -327,9 +327,9 @@ https://t.me/FedrBodr и MAX (оговорка «в MAX захожу нечас�
   адрес не публикуем. Менять адрес — во всех местах ниже.
 - Где живут: подвал и i18n-словари (`footer.legal`/`footer.body`,
   `intro.operator`, `contacts.body`) в `deploy/landing/index.html`,
-  `privacy/index.html`, `terms/index.html`; константы `LEGAL_ADDRESS` /
-  `LEGAL_REQUISITES` в `deploy/blog/build.mjs` (после правки —
-  `node deploy/blog/build.mjs`); `LEGAL_REQUISITES` в
+  `privacy/index.html`, `terms/index.html`; `LEGAL_CONTACTS` (телефон и
+  Telegram) и `LOCALES.ru.legal` / `LOCALES.en.legal` (ИП, ИНН, ОГРНИП, город) в
+  `deploy/blog/build.mjs` (после правки — `node deploy/blog/build.mjs`); `LEGAL_REQUISITES` в
   `docker-compose.override.yaml` (подвал самого приложения).
 - В английских версиях имя дано как «T. S. Rokina».
 - `deploy/landing/index.spec.ts` («public seller requisites») держит эталон
