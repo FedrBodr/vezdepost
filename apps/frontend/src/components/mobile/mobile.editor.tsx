@@ -159,7 +159,11 @@ const LinkSheet: FC<{
     >
       <input
         autoFocus
-        type="url"
+        // Not "url" or "text": Chrome on Android shows its passwords, cards and
+        // addresses bar above the keyboard for both, even with autofill off.
+        type="search"
+        name="post-link"
+        autoComplete="off"
         inputMode="url"
         autoCapitalize="none"
         autoCorrect="off"
@@ -169,7 +173,7 @@ const LinkSheet: FC<{
         onChange={(event) => setUrl(event.target.value)}
         placeholder="https://"
         aria-label={t('mobile_editor_link_address', 'Адрес ссылки')}
-        className="h-[44px] rounded-[10px] bg-newBgColor px-[12px] text-[16px] text-newTextColor outline-none"
+        className="h-[44px] rounded-[10px] bg-newBgColor px-[12px] text-[16px] text-newTextColor outline-none [&::-webkit-search-cancel-button]:hidden"
       />
       {invalid && (
         <div role="alert" className="text-[13px] text-amber-400">
