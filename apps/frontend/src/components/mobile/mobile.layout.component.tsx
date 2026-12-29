@@ -9,6 +9,7 @@ import { Logo } from '@gitroom/frontend/components/new-layout/logo';
 import { MobileTabBar } from '@gitroom/frontend/components/mobile/mobile.tab.bar';
 import { DesktopVersionLink } from '@gitroom/frontend/components/mobile/desktop.version.link';
 import { useMobileUser } from '@gitroom/frontend/components/mobile/use.mobile.user';
+import { MobileComposerProvider } from '@gitroom/frontend/components/mobile/mobile.composer';
 import { MobileQueryNotice } from '@gitroom/frontend/components/mobile/mobile.query.notice';
 import { AuthenticatedAppOpened } from '@gitroom/frontend/components/layout/authenticated.app.opened';
 import { useUserTimezoneSync } from '@gitroom/frontend/components/layout/use.personal.streak';
@@ -38,7 +39,9 @@ export const MobileLayoutComponent: FC<{ children: ReactNode }> = ({
             </div>
             <DesktopVersionLink />
           </header>
-          <main className="flex-1 px-[16px] pb-[80px]">{children}</main>
+          <main className="flex-1 px-[16px] pb-[80px]">
+            <MobileComposerProvider>{children}</MobileComposerProvider>
+          </main>
           <MobileTabBar />
         </div>
       </MantineWrapper>

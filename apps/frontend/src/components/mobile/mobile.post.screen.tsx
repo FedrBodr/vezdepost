@@ -13,88 +13,57 @@ import Link from 'next/link';
 import clsx from 'clsx';
 import { useSearchParams } from 'next/navigation';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
-import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useIntegrationList } from '@gitroom/frontend/components/launches/helpers/use.integration.list';
-import { useMobileUpload } from '@gitroom/frontend/components/mobile/use.mobile.upload';
-import { useMobileGoal } from '@gitroom/frontend/components/mobile/use.mobile.goal';
+import {
+  Channel,
+  useMobileComposer,
+} from '@gitroom/frontend/components/mobile/mobile.composer';
 import { decodeSharePayload } from '@gitroom/frontend/components/mobile/share.payload';
 import {
   draftProblem,
-  emptyDraft,
   localDateTimeToIso,
-  QuickPostDraft,
   QuickPostMedia,
-  toQuickPostBody,
 } from '@gitroom/frontend/components/mobile/quick.post.request';
 import {
   MobileEditor,
   textToEditorHtml,
 } from '@gitroom/frontend/components/mobile/mobile.editor';
 import { MobilePreview } from '@gitroom/frontend/components/mobile/mobile.preview';
-import type { PreviewChannel } from '@gitroom/frontend/components/mobile/quick.post.preview';
-
-const CHANNELS_KEY = 'vz-mobile-channels';
-
-type Channel = PreviewChannel & {
-  picture: string;
-  disabled: boolean;
-  refreshNeeded: boolean;
-  inBetweenSteps: boolean;
-};
-
-type Result = {
-  published: { id: string; name: string }[];
-  failed: { id: string; name: string; error: string }[];
-};
 
 const isActive = (channel: Channel) =>
   !channel.disabled && !channel.refreshNeeded && !channel.inBetweenSteps;
-
-const readStoredChannels = (): string[] => {
-  try {
-    const raw = localStorage.getItem(CHANNELS_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed)
-      ? parsed.filter((id) => typeof id === 'string')
-      : [];
-  } catch {
-    return [];
-  }
-};
-
-const storeChannels = (ids: string[]) => {
-  try {
-    localStorage.setItem(CHANNELS_KEY, JSON.stringify(ids));
-  } catch {
-    // Private mode may block storage; the selection just will not persist.
-  }
-};
 
 const isVideo = (path: string) => /\.(mp4|mov|webm|m4v)(\?|$)/i.test(path);
 
 export const MobilePostScreen: FC = () => {
   const t = useT();
-  const fetch = useFetch();
-  const upload = useMobileUpload();
-  const goal = useMobileGoal();
   const searchParams = useSearchParams();
   const { data, isLoading } = useIntegrationList();
   const channels: Channel[] = data || [];
 
-  const [draft, setDraft] = useState<QuickPostDraft>(() => emptyDraft());
+  const {
+    draft,
+    setDraft,
+    dateValue,
+    setDateValue,
+    attachments,
+    removeMedia,
+    toggleChannel,
+    canSend,
+    sending,
+    result,
+    serverError,
+    send,
+  } = useMobileComposer();
+  const uploading = attachments.pending.length > 0;
+  const converting = attachments.pending.some(
+    ({ phase }) => phase === 'processing'
+  );
   const [preview, setPreview] = useState(false);
-  const [dateValue, setDateValue] = useState('');
-  const [sending, setSending] = useState(false);
-  const [uploading, setUploading] = useState(0);
-  const [converting, setConverting] = useState(0);
-  const [uploadErrors, setUploadErrors] = useState<string[]>([]);
-  const [result, setResult] = useState<Result | null>(null);
-  const [serverError, setServerError] = useState<string | null>(null);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
   const initialised = useRef(false);
-  const conversions = useRef(new Set<AbortController>());
 
-  // One-time init: shared payload, share errors and remembered channels.
+  // One-time init: shared payload and share errors.
   useEffect(() => {
     if (initialised.current) {
       return;
@@ -102,13 +71,11 @@ export const MobilePostScreen: FC = () => {
     initialised.current = true;
     const shared = decodeSharePayload(searchParams.get('shared'));
     const shareError = searchParams.get('share_error');
-    const stored = readStoredChannels();
     setDraft((current) => ({
       ...current,
       text: shared?.text || current.text,
       html: shared?.text ? textToEditorHtml(shared.text) : current.html,
       media: shared?.media || current.media,
-      selected: stored,
     }));
     if (shareError) {
       setShareNotice(
@@ -130,7 +97,7 @@ export const MobilePostScreen: FC = () => {
       url.searchParams.delete('share_error');
       window.history.replaceState(null, '', url.toString());
     }
-  }, [searchParams, t]);
+  }, [searchParams, setDraft, t]);
 
   // Drop remembered ids that no longer exist or are inactive once channels load.
   // With exactly one active channel and nothing selected, select it: there is
@@ -152,17 +119,14 @@ export const MobilePostScreen: FC = () => {
         ? current
         : { ...current, selected };
     });
-  }, [channels.length, activeIds]);
+  }, [channels.length, activeIds, setDraft]);
 
-  const toggleChannel = useCallback((id: string) => {
-    setDraft((current) => {
-      const selected = current.selected.includes(id)
-        ? current.selected.filter((x) => x !== id)
-        : [...current.selected, id];
-      storeChannels(selected);
-      return { ...current, selected };
-    });
-  }, []);
+  // The post is out: back from the preview to an empty text.
+  useEffect(() => {
+    if (result && !result.failed.length) {
+      setPreview(false);
+    }
+  }, [result]);
 
   const setSchedule = useCallback(
     (type: 'now' | 'queue' | 'date') => {
@@ -177,122 +141,20 @@ export const MobilePostScreen: FC = () => {
             : { type },
       }));
     },
-    [dateValue]
+    [dateValue, setDraft]
   );
 
-  const onDateChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
-    const value = event.target.value;
-    setDateValue(value);
-    setDraft((current) => ({
-      ...current,
-      schedule: { type: 'date', date: value ? localDateTimeToIso(value) : '' },
-    }));
-  }, []);
-
+  const { add } = attachments;
   const onFiles = useCallback(
-    async (event: ChangeEvent<HTMLInputElement>) => {
+    (event: ChangeEvent<HTMLInputElement>) => {
       const files = Array.from(event.target.files || []);
       event.target.value = '';
-      for (const file of files) {
-        setUploading((n) => n + 1);
-        const conversion = new AbortController();
-        try {
-          const media = await upload(
-            file,
-            () => {
-              conversions.current.add(conversion);
-              setConverting(conversions.current.size);
-            },
-            conversion.signal
-          );
-          if (media) {
-            setDraft((current) => ({
-              ...current,
-              media: [...current.media, media],
-            }));
-          }
-        } catch (error) {
-          setUploadErrors((list) => [
-            ...list,
-            `${file.name}: ${(error as Error).message}`,
-          ]);
-        } finally {
-          conversions.current.delete(conversion);
-          setConverting(conversions.current.size);
-          setUploading((n) => n - 1);
-        }
-      }
+      add(files);
     },
-    [upload]
+    [add]
   );
 
-  const cancelConversions = useCallback(() => {
-    conversions.current.forEach((conversion) => conversion.abort());
-    setConverting(0);
-  }, []);
-
-  const removeMedia = useCallback((id: string) => {
-    setDraft((current) => ({
-      ...current,
-      media: current.media.filter((m) => m.id !== id),
-    }));
-  }, []);
-
   const problem = draftProblem(draft);
-  const canSend = !problem && !sending && uploading === 0;
-
-  const send = useCallback(async () => {
-    if (!canSend) {
-      return;
-    }
-    setSending(true);
-    setServerError(null);
-    setResult(null);
-    try {
-      const response = await fetch('/posts/quick', {
-        method: 'POST',
-        body: JSON.stringify(toQuickPostBody(draft)),
-      });
-      if (response.status === 400) {
-        const body = await response.json().catch(() => ({}));
-        setServerError(
-          typeof body?.message === 'string'
-            ? body.message
-            : t('mobile_send_failed', 'Не удалось отправить, попробуйте ещё раз')
-        );
-        return;
-      }
-      if (!response.ok) {
-        setServerError(
-          t('mobile_send_failed', 'Не удалось отправить, попробуйте ещё раз')
-        );
-        return;
-      }
-      const outcome = (await response.json()) as Result;
-      setResult(outcome);
-      goal('mobile_quick_post_sent');
-      if (outcome.failed.length === 0) {
-        setDraft((current) => ({ ...emptyDraft(), selected: current.selected }));
-        setPreview(false);
-        setDateValue('');
-        setUploadErrors([]);
-      } else {
-        // A retry must only go to the channels that did not get the post.
-        const failedIds = new Set(outcome.failed.map((f) => f.id));
-        setDraft((current) => {
-          const selected = current.selected.filter((id) => failedIds.has(id));
-          storeChannels(selected);
-          return { ...current, selected };
-        });
-      }
-    } catch {
-      setServerError(
-        t('mobile_send_failed', 'Не удалось отправить, попробуйте ещё раз')
-      );
-    } finally {
-      setSending(false);
-    }
-  }, [canSend, draft, fetch, goal, t]);
 
   if (isLoading) {
     return null;
@@ -414,7 +276,7 @@ export const MobilePostScreen: FC = () => {
           />
         </label>
       </div>
-      {converting > 0 && (
+      {converting && (
         <div className="flex items-center gap-[12px] text-[13px] text-textItemBlur">
           <div role="status" className="flex-1">
             {t(
@@ -424,15 +286,15 @@ export const MobilePostScreen: FC = () => {
           </div>
           <button
             type="button"
-            onClick={cancelConversions}
+            onClick={attachments.cancelProcessing}
             className="shrink-0 min-h-[44px] px-[12px] rounded-[8px] border border-newBorder text-newTextColor"
           >
             {t('mobile_cancel_upload', 'Отменить')}
           </button>
         </div>
       )}
-      {uploadErrors.map((message) => (
-        <div key={message} className="text-[13px] text-amber-400">
+      {attachments.errors.map(({ key, message }) => (
+        <div key={key} className="text-[13px] text-amber-400">
           {message}
         </div>
       ))}
@@ -485,7 +347,7 @@ export const MobilePostScreen: FC = () => {
         <input
           type="datetime-local"
           value={dateValue}
-          onChange={onDateChange}
+          onChange={(event) => setDateValue(event.target.value)}
           aria-label={t('mobile_schedule_date', 'Дата')}
           className="h-[44px] rounded-[10px] bg-newBgColorInner px-[12px] text-newTextColor"
         />

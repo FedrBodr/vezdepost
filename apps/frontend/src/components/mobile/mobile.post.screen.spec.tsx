@@ -11,7 +11,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const list = vi.hoisted(() => ({ data: [] as any[], isLoading: false }));
 const fetchMock = vi.hoisted(() => vi.fn());
-const upload = vi.hoisted(() => vi.fn());
+const uploader = vi.hoisted(() => ({ upload: vi.fn(), resume: vi.fn() }));
+const { upload } = uploader;
 const goal = vi.hoisted(() => vi.fn());
 const search = vi.hoisted(() => ({ params: new URLSearchParams() }));
 
@@ -28,7 +29,7 @@ vi.mock('@gitroom/helpers/utils/custom.fetch', () => ({
   useFetch: () => fetchMock,
 }));
 vi.mock('@gitroom/frontend/components/mobile/use.mobile.upload', () => ({
-  useMobileUpload: () => upload,
+  useMobileUpload: () => uploader,
 }));
 vi.mock('@gitroom/frontend/components/mobile/use.mobile.goal', () => ({
   useMobileGoal: () => goal,
@@ -60,8 +61,16 @@ vi.mock('next/link', () => ({
   ),
 }));
 
+import { MobileComposerProvider } from './mobile.composer';
 import { MobilePostScreen } from './mobile.post.screen';
 import { encodeSharePayload } from './share.payload';
+
+const renderScreen = () =>
+  render(
+    <MobileComposerProvider>
+      <MobilePostScreen />
+    </MobileComposerProvider>
+  );
 
 const channel = (overrides: Record<string, unknown>) => ({
   id: 'vk-1',
@@ -95,7 +104,7 @@ beforeEach(() => {
 describe('MobilePostScreen', () => {
   it('asks a new user to connect the first channel', () => {
     list.data = [];
-    render(<MobilePostScreen />);
+    renderScreen();
     expect(
       screen
         .getByRole('link', { name: 'Подключить первый канал' })
@@ -105,14 +114,14 @@ describe('MobilePostScreen', () => {
 
   it('does not show the first-run call to action while channels load', () => {
     list.isLoading = true;
-    render(<MobilePostScreen />);
+    renderScreen();
     expect(
       screen.queryByRole('link', { name: 'Подключить первый канал' })
     ).toBeNull();
   });
 
   it('disables publish until the post is valid', () => {
-    render(<MobilePostScreen />);
+    renderScreen();
     const publish = screen.getByRole('button', {
       name: 'Опубликовать',
     }) as HTMLButtonElement;
@@ -127,7 +136,7 @@ describe('MobilePostScreen', () => {
   });
 
   it('shows the preview of the selected channels and keeps the text', () => {
-    render(<MobilePostScreen />);
+    renderScreen();
     fireEvent.change(screen.getByRole('textbox'), {
       target: { value: 'Привет' },
     });
@@ -150,7 +159,7 @@ describe('MobilePostScreen', () => {
     fetchMock.mockResolvedValueOnce(
       okResponse({ published: [{ id: 'vk-1', name: 'Мой VK' }], failed: [] })
     );
-    render(<MobilePostScreen />);
+    renderScreen();
     fireEvent.change(screen.getByRole('textbox'), {
       target: { value: 'Привет' },
     });
@@ -184,7 +193,7 @@ describe('MobilePostScreen', () => {
         failed: [{ id: 'tg-1', name: 'Канал', error: 'слишком длинный текст' }],
       })
     );
-    render(<MobilePostScreen />);
+    renderScreen();
     fireEvent.change(screen.getByRole('textbox'), {
       target: { value: 'Привет' },
     });
@@ -208,7 +217,7 @@ describe('MobilePostScreen', () => {
         failed: [{ id: 'tg-1', name: 'Канал', error: 'слишком длинный текст' }],
       })
     );
-    render(<MobilePostScreen />);
+    renderScreen();
     fireEvent.change(screen.getByRole('textbox'), {
       target: { value: 'Привет' },
     });
@@ -229,7 +238,7 @@ describe('MobilePostScreen', () => {
 
   it('explains when shared files could not be received or uploaded', () => {
     search.params = new URLSearchParams({ share_error: '1' });
-    render(<MobilePostScreen />);
+    renderScreen();
     expect(
       screen.getByText(
         'Не удалось принять файлы — попробуйте добавить их кнопкой «+»'
@@ -239,7 +248,7 @@ describe('MobilePostScreen', () => {
     search.params = new URLSearchParams({
       shared: encodeSharePayload({ text: 'x', media: [], failed: 2 }),
     });
-    render(<MobilePostScreen />);
+    renderScreen();
     expect(screen.getByText('Не загрузились файлы: 2')).toBeTruthy();
   });
 
@@ -247,7 +256,7 @@ describe('MobilePostScreen', () => {
     fetchMock.mockResolvedValueOnce(
       okResponse({ message: 'Дата публикации уже прошла' }, 400)
     );
-    render(<MobilePostScreen />);
+    renderScreen();
     fireEvent.change(screen.getByRole('textbox'), {
       target: { value: 'Привет' },
     });
@@ -265,7 +274,7 @@ describe('MobilePostScreen', () => {
         media: [{ id: 'm1', path: '/a.jpg' }],
       }),
     });
-    render(<MobilePostScreen />);
+    renderScreen();
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(
       'Из галереи'
     );
@@ -274,26 +283,27 @@ describe('MobilePostScreen', () => {
 
   it('uploads a picked file and shows the upload error inline', async () => {
     upload.mockRejectedValueOnce(new Error('Фото больше 10 МБ'));
-    render(<MobilePostScreen />);
+    renderScreen();
     const input = screen.getByLabelText(
       'Добавить фото или видео'
     ) as HTMLInputElement;
     const file = new File(['x'], 'big.jpg', { type: 'image/jpeg' });
     fireEvent.change(input, { target: { files: [file] } });
     await waitFor(() =>
-      expect(screen.getByText('big.jpg: Фото больше 10 МБ')).toBeTruthy()
+      expect(screen.getByText('Фото больше 10 МБ')).toBeTruthy()
     );
   });
 
   it('says that a video is being processed until it is ready', async () => {
     let finish: (media: { id: string; path: string }) => void = () => {};
-    upload.mockImplementationOnce((_file, onProcessing) => {
-      onProcessing();
+    upload.mockImplementationOnce((_file, { onPhase, onProcessing }) => {
+      onPhase('processing', 100);
+      onProcessing('m1');
       return new Promise((resolve) => {
         finish = resolve;
       });
     });
-    render(<MobilePostScreen />);
+    renderScreen();
     fireEvent.change(screen.getByLabelText('Добавить фото или видео'), {
       target: {
         files: [new File(['v'], 'a.mov', { type: 'video/quicktime' })],
@@ -312,15 +322,16 @@ describe('MobilePostScreen', () => {
   it('cancels a video that is being converted', async () => {
     let signal: AbortSignal | undefined;
     upload.mockImplementationOnce(
-      (_file: File, onProcessing: () => void, given: AbortSignal) => {
+      (_file: File, { onPhase, onProcessing, signal: given }: any) => {
         signal = given;
-        onProcessing();
+        onPhase('processing', 100);
+        onProcessing('m1');
         return new Promise((resolve) =>
           given.addEventListener('abort', () => resolve(null))
         );
       }
     );
-    render(<MobilePostScreen />);
+    renderScreen();
     fireEvent.change(screen.getByLabelText('Добавить фото или видео'), {
       target: { files: [new File(['v'], 'clip.mov')] },
     });
@@ -333,7 +344,7 @@ describe('MobilePostScreen', () => {
 
   it('remembers selected channels between visits', () => {
     localStorage.setItem('vz-mobile-channels', JSON.stringify(['tg-1', 'gone']));
-    render(<MobilePostScreen />);
+    renderScreen();
     expect(
       screen.getByRole('button', { name: 'Канал' }).getAttribute('aria-pressed')
     ).toBe('true');
@@ -347,7 +358,7 @@ describe('MobilePostScreen', () => {
       channel({}),
       channel({ id: 'off-1', name: 'Выключен', disabled: true }),
     ];
-    render(<MobilePostScreen />);
+    renderScreen();
     expect(
       screen.getByRole('button', { name: 'Мой VK' }).getAttribute('aria-pressed')
     ).toBe('true');
@@ -362,7 +373,7 @@ describe('MobilePostScreen', () => {
   });
 
   it('does not preselect anything when there are several channels', () => {
-    render(<MobilePostScreen />);
+    renderScreen();
     expect(
       screen.getByRole('button', { name: 'Мой VK' }).getAttribute('aria-pressed')
     ).toBe('false');
