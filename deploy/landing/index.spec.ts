@@ -12,35 +12,38 @@ const privacyHtml = readFileSync(
   join(process.cwd(), 'deploy/landing/privacy/index.html'),
   'utf8'
 );
+const termsHtml = readFileSync(
+  join(process.cwd(), 'deploy/landing/terms/index.html'),
+  'utf8'
+);
 
-// Public seller requisites. The address is the region and town only:
-// the seller's home address is never published.
+// Public seller requisites. The address is the city only: the seller's home
+// address is never published.
 const LEGAL_ADDRESS = {
-  ru: 'Кировская область, г. Яранск',
-  en: 'Yaransk, Kirov Region',
+  ru: 'г. Москва',
+  en: 'Moscow',
 };
+const SELLER_INN = '772373964340';
+const SELLER_OGRNIP = '326774600702237';
 const LEGAL_FOOTER = {
-  ru: `ИП Рокина Татьяна Сергеевна · ИНН 433903178209 · ОГРНИП 326430000074285<br>${LEGAL_ADDRESS.ru} · <a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/Tatasi3D">Telegram @Tatasi3D</a>`,
-  en: `Sole proprietor T. S. Rokina · INN 433903178209 · OGRNIP 326430000074285<br>${LEGAL_ADDRESS.en} · <a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/Tatasi3D">Telegram @Tatasi3D</a>`,
+  ru: `ИП Федоренко Дмитрий Александрович · ИНН ${SELLER_INN} · ОГРНИП ${SELLER_OGRNIP}<br>${LEGAL_ADDRESS.ru} · <a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/FedrBodr">Telegram @FedrBodr</a>`,
+  en: `Sole proprietor D. A. Fedorenko · INN ${SELLER_INN} · OGRNIP ${SELLER_OGRNIP}<br>${LEGAL_ADDRESS.en} · <a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/FedrBodr">Telegram @FedrBodr</a>`,
 };
-const PREVIOUS_REQUISITES = [
-  'Федоренко',
-  'Fedorenko',
-  '772373964340',
-  '326774600702237',
-  '79265803341',
-  'Люблинская',
-  'Lyublinskaya',
+// Where buyers send claims and questions.
+const CLAIM_CONTACTS = [
+  'https://t.me/FedrBodr',
+  'tel:+79963620514',
+  'https://max.ru/id772373964340_bot',
+  'mailto:fedrbodr@gmail.com',
 ];
+// The day the new seller and the offer go live.
+const EFFECTIVE = { iso: '2026-12-29', ru: '29 декабря 2026 года', en: 'December 29, 2026' };
 
 const publicPages = (): Record<string, string> => {
   const pages: Record<string, string> = {
     'index.html': landingHtml,
     'privacy/index.html': privacyHtml,
-    'terms/index.html': readFileSync(
-      join(process.cwd(), 'deploy/landing/terms/index.html'),
-      'utf8'
-    ),
+    'terms/index.html': termsHtml,
   };
   const landingDir = join(process.cwd(), 'deploy/landing');
   for (const file of readdirSync(join(landingDir, 'blog'), { recursive: true, encoding: 'utf8' })) {
@@ -96,10 +99,15 @@ const createLanding = (options: LandingOptions = {}) => {
   return { dom, window, document: window.document };
 };
 
-const createPrivacy = (options: LandingOptions = {}) => {
-  const dom = new JSDOM(privacyHtml, {
+const createLegalPage = (
+  html: string,
+  url: string,
+  scriptId: string,
+  options: LandingOptions = {}
+) => {
+  const dom = new JSDOM(html, {
     runScripts: 'outside-only',
-    url: 'https://vezdepost.ru/privacy/',
+    url,
   });
   const { window } = dom;
 
@@ -124,13 +132,29 @@ const createPrivacy = (options: LandingOptions = {}) => {
   }
 
   const script = window.document.querySelector<HTMLScriptElement>(
-    'script#privacy-i18n'
+    `script#${scriptId}`
   );
   expect(script).not.toBeNull();
   window.eval(script!.textContent || '');
 
   return { dom, window, document: window.document };
 };
+
+const createPrivacy = (options: LandingOptions = {}) =>
+  createLegalPage(
+    privacyHtml,
+    'https://vezdepost.ru/privacy/',
+    'privacy-i18n',
+    options
+  );
+
+const createTerms = (options: LandingOptions = {}) =>
+  createLegalPage(
+    termsHtml,
+    'https://vezdepost.ru/terms/',
+    'terms-i18n',
+    options
+  );
 
 describe('landing locale detection', () => {
   it.each(['ru', 'ru-RU', 'ru-KZ', 'RU_ru'])(
@@ -562,7 +586,7 @@ describe('privacy policy', () => {
     expect(document.title).toBe('Политика конфиденциальности — Vezdepost');
     expect(document.querySelector('#data h2')?.textContent).toBe('Какие данные мы обрабатываем');
     expect(document.querySelector('#contacts h2')?.textContent).toBe('Контакты');
-    expect(text).toContain('13 августа 2026 года');
+    expect(text).toContain(EFFECTIVE.ru);
     expect(text).toContain('включая Pinterest');
   });
 
@@ -598,23 +622,21 @@ describe('privacy policy', () => {
     ).toBe('https://vezdepost.ru/privacy/');
     window.__privacyI18n.applyLanguage('ru');
     const operator = document.querySelector('[data-i18n-html="intro.operator"]');
-    expect(operator?.textContent).toContain('Рокина Татьяна Сергеевна');
+    expect(operator?.textContent).toContain('Федоренко Дмитрий Александрович');
     expect(operator?.textContent).toContain(LEGAL_ADDRESS.ru);
 
     window.__privacyI18n.applyLanguage('en');
-    expect(operator?.textContent).toContain('T. S. Rokina');
-    expect(operator?.textContent).not.toContain('Рокина Татьяна Сергеевна');
+    expect(document.querySelector('.updated')?.textContent).toContain(EFFECTIVE.en);
+    expect(operator?.textContent).toContain('D. A. Fedorenko');
+    expect(operator?.textContent).not.toContain('Федоренко');
     expect(operator?.textContent).toContain(LEGAL_ADDRESS.en);
-    expect(operator?.textContent).toContain('433903178209');
-    expect(operator?.textContent).toContain('326430000074285');
+    expect(operator?.textContent).toContain(SELLER_INN);
+    expect(operator?.textContent).toContain(SELLER_OGRNIP);
+    // The operator answers personally, nobody acts on their behalf.
     const contacts = document.querySelector('[data-i18n-html="contacts.body"]');
-    expect(contacts?.textContent).toContain(
-      '@FedrBodr, acting on behalf of sole proprietor T. S. Rokina'
-    );
+    expect(contacts?.textContent).not.toContain('on behalf of');
     window.__privacyI18n.applyLanguage('ru');
-    expect(contacts?.textContent).toContain(
-      '@FedrBodr — отвечает от имени ИП Рокиной Т. С.'
-    );
+    expect(contacts?.textContent).not.toContain('от имени');
     expect(
       document.querySelector('a[href="https://t.me/FedrBodr"]')?.textContent
     ).toContain('@FedrBodr');
@@ -632,6 +654,13 @@ declare global {
       translations: Record<'ru' | 'en', Record<string, string>>;
     };
     __privacyI18n: {
+      languageFromLocale: (locale?: string) => 'ru' | 'en';
+      detectLanguage: () => 'ru' | 'en';
+      getCurrentLanguage: () => 'ru' | 'en';
+      applyLanguage: (language: 'ru' | 'en', persist?: boolean) => void;
+      translations: Record<'ru' | 'en', Record<string, string>>;
+    };
+    __termsI18n: {
       languageFromLocale: (locale?: string) => 'ru' | 'en';
       detectLanguage: () => 'ru' | 'en';
       getCurrentLanguage: () => 'ru' | 'en';
@@ -656,15 +685,179 @@ describe('public seller requisites', () => {
     }
   });
 
-  it('keeps no previous requisites or street address on public pages', () => {
+  // An allowlist instead of a list of former details: the repository keeps no
+  // personal data of a former seller, and any other mismatch fails too.
+  it('shows no other seller, phone, Telegram account or address', () => {
+    const all = (html: string, pattern: RegExp) => [
+      ...new Set([...html.matchAll(pattern)].map((match) => match[1])),
+    ];
     for (const [page, html] of Object.entries(publicPages())) {
-      for (const previous of PREVIOUS_REQUISITES) {
-        // The blog author byline is authorship, not seller requisites.
-        const checked = html.replace(/Дмитрий Федоренко|Dmitry Fedorenko/g, '');
-        expect(checked, `${page}: ${previous}`).not.toContain(previous);
+      expect(all(html, /(?:ИНН|INN) (\d+)/g), page).toEqual([SELLER_INN]);
+      expect(all(html, /(?:ОГРНИП|OGRNIP) (\d+)/g), page).toEqual([SELLER_OGRNIP]);
+      expect(all(html, /tel:([+\d]+)/g), page).toEqual(['+79963620514']);
+      expect(all(html, /(\+7[\s(][\d\s()-]+\d)/g), page).toEqual(['+7 (996) 362-05-14']);
+      expect(all(html, /t\.me\/(\w+)/g), page).toEqual(['FedrBodr']);
+      for (const name of all(html, /(?:ИП|ндивидуальный предприниматель|ole proprietor) ([А-ЯA-Z][а-яa-z.]+ ?[А-ЯA-Z][а-яa-z.]+ [А-ЯA-Z][а-яa-z]+)/g)) {
+        expect(['Федоренко Дмитрий Александрович', 'D. A. Fedorenko'], page).toContain(name);
       }
-      expect(html, page).not.toMatch(/ул\.|д\. \d|St\. \d/);
+      expect(html, page).not.toMatch(/ул\.|д\. \d|St\. \d|[а-я]ская область|[a-z] Region\b/);
     }
+  });
+
+  it('names the seller and links the offer in llms.txt', () => {
+    const llms = readFileSync(join(process.cwd(), 'deploy/landing/llms.txt'), 'utf8');
+    expect(llms).toContain(
+      `ИП Федоренко Дмитрий Александрович, ИНН ${SELLER_INN}, ОГРНИП ${SELLER_OGRNIP}, ${LEGAL_ADDRESS.ru}`
+    );
+    expect(llms).toContain('(https://vezdepost.ru/terms/)');
+  });
+});
+
+describe('terms of service and public offer', () => {
+  it('has matching, non-empty Russian and English dictionaries', () => {
+    const { window } = createTerms();
+    const { ru, en } = window.__termsI18n.translations;
+
+    expect(Object.keys(ru).sort()).toEqual(Object.keys(en).sort());
+    expect(Object.values(ru).every(Boolean)).toBe(true);
+    expect(Object.values(en).every(Boolean)).toBe(true);
+  });
+
+  it('binds every terms translation key in both dictionaries', () => {
+    const { document, window } = createTerms();
+    const boundKeys = Array.from(
+      document.querySelectorAll(
+        '[data-i18n], [data-i18n-html], [data-i18n-content], [data-i18n-aria-label]'
+      )
+    ).flatMap((element) =>
+      [
+        element.getAttribute('data-i18n'),
+        element.getAttribute('data-i18n-html'),
+        element.getAttribute('data-i18n-content'),
+        element.getAttribute('data-i18n-aria-label'),
+      ].filter((key): key is string => Boolean(key))
+    );
+
+    expect(boundKeys.length).toBeGreaterThan(50);
+    for (const key of boundKeys) {
+      expect(window.__termsI18n.translations.ru[key], `ru.${key}`).toBeTruthy();
+      expect(window.__termsI18n.translations.en[key], `en.${key}`).toBeTruthy();
+    }
+  });
+
+  it('renders the acquiring offer sections in Russian', () => {
+    const { document } = createTerms({ locale: 'ru-RU' });
+    const section = (id: string) =>
+      document.querySelector(`#${id}`)?.textContent || '';
+
+    expect(document.title).toBe('Публичная оферта и условия использования — Vezdepost');
+    expect(document.querySelector('#offer h2')?.textContent).toBe('Акцепт оферты и заключение договора');
+    expect(document.querySelector('#payment h2')?.textContent).toBe('Порядок оплаты');
+    expect(document.querySelector('#delivery h2')?.textContent).toBe('Порядок оказания услуги');
+    expect(document.querySelector('#refund h2')?.textContent).toBe('Отказ от услуги и возврат денег');
+    expect(document.querySelector('#security h2')?.textContent).toBe('Безопасность платежей');
+    expect(document.querySelector('#disputes h2')?.textContent).toBe('Споры и применимое право');
+    expect(document.querySelector('.lead')?.textContent).toContain('пункт 2 статьи 437');
+    expect(section('offer')).toContain('пункт 3 статьи 438');
+    expect(section('payment')).toContain('АО «ТБанк»');
+    expect(section('payment')).toContain('СБП');
+    expect(section('payment')).toContain('кассовый чек');
+    expect(section('delivery')).toContain('электронная услуга');
+    expect(section('refund')).toContain('10 календарных дней');
+    expect(section('refund')).toContain('Наличными деньги за оплату картой не возвращаются');
+    expect(section('security')).toContain('PCI DSS');
+  });
+
+  it('renders the acquiring offer sections in English', () => {
+    const { document } = createTerms({ locale: 'en-US' });
+
+    expect(document.documentElement.lang).toBe('en');
+    expect(document.title).toBe('Public Offer and Terms of Service — Vezdepost');
+    expect(document.querySelector('#payment h2')?.textContent).toBe('How to pay');
+    expect(document.querySelector('#delivery h2')?.textContent).toBe('How the service is provided');
+    expect(document.querySelector('#refund h2')?.textContent).toBe('Cancellation and refunds');
+    expect(document.querySelector('#security h2')?.textContent).toBe('Payment security');
+    expect(document.querySelector('#refund')?.textContent).toContain('within 10 calendar days');
+    expect(document.querySelector('#payment')?.textContent).toContain('TBank JSC');
+  });
+
+  it.each(['ru', 'en'] as const)('names the seller in the %s operator and contacts', (language) => {
+    const { document } = createTerms({ locale: language === 'ru' ? 'ru-RU' : 'en-US' });
+    const name = language === 'ru' ? 'Федоренко Дмитрий Александрович' : 'D. A. Fedorenko';
+
+    for (const key of ['intro.operator', 'contacts.body']) {
+      const text = document.querySelector(`[data-i18n-html="${key}"]`)?.textContent || '';
+      expect(text.split(name), key).toHaveLength(2);
+      expect(text, key).toContain(SELLER_INN);
+      expect(text, key).toContain(SELLER_OGRNIP);
+      expect(text, key).toContain(LEGAL_ADDRESS[language]);
+      expect(text, key).not.toMatch(/от имени|on behalf of/);
+    }
+    expect(document.querySelector('.updated')?.textContent).toContain(EFFECTIVE[language]);
+  });
+
+  it.each(['ru', 'en'] as const)('lists every claim contact in the %s refund, disputes and contacts', (language) => {
+    const { document } = createTerms({ locale: language === 'ru' ? 'ru-RU' : 'en-US' });
+
+    for (const key of ['refund.how', 'disputes.body', 'contacts.body']) {
+      const links = Array.from(
+        document.querySelectorAll(`[data-i18n-html="${key}"] a`)
+      ).map((link) => link.getAttribute('href'));
+      expect(links, key).toEqual(expect.arrayContaining(CLAIM_CONTACTS));
+    }
+  });
+
+  it.each([
+    ['ru', ['сейчас облачная версия бесплатна', 'Оплата в сервисе ещё не включена', 'Цены мы опубликуем', 'заранее']],
+    ['en', ['for now the cloud version is free', 'Payments are not enabled yet', 'We will publish the prices', 'in advance']],
+  ] as const)('says in %s that the service is free and prices come before payments', (language, phrases) => {
+    const { document } = createTerms({ locale: language === 'ru' ? 'ru-RU' : 'en-US' });
+    const price = document.querySelector('#price')?.textContent || '';
+
+    for (const phrase of phrases) expect(price).toContain(phrase);
+  });
+
+  it.each(['ru', 'en'] as const)('has no prices, plans, tax claims, early user promises or placeholders in %s', (language) => {
+    const { document } = createTerms({ locale: language === 'ru' ? 'ru-RU' : 'en-US' });
+    document.querySelectorAll('script, style').forEach((node) => node.remove());
+    const text = document.body.textContent || '';
+
+    expect(text).not.toMatch(/₽|\d\s*руб|\bRUB\b|«Плюс»|«Команда»/);
+    expect(text).not.toMatch(/НДС|\bVAT\b|налогооблож|самозанят|\btax/i);
+    expect(text).not.toMatch(/12 месяцев|12 months/);
+    expect(text).not.toMatch(/\[[^\]]*\]|\b(TODO|TBD|XXX)\b|\?\?\?/);
+    expect(text).not.toMatch(/Альфа|Alfa/);
+  });
+
+  it('serves the Russian copy in the markup for readers without JavaScript', () => {
+    for (const [html, { ru }] of [
+      [privacyHtml, createPrivacy().window.__privacyI18n.translations],
+      [termsHtml, createTerms().window.__termsI18n.translations],
+    ] as const) {
+      const { document } = new JSDOM(html).window;
+      const plain = document.createElement('div');
+      for (const node of document.querySelectorAll('[data-i18n], [data-i18n-html]')) {
+        const key = node.getAttribute('data-i18n') || node.getAttribute('data-i18n-html')!;
+        plain.innerHTML = ru[key];
+        expect(node.innerHTML, key).toBe(plain.innerHTML);
+      }
+    }
+  });
+
+  it('is linked from the footer of every other public page and from the sitemap', () => {
+    for (const [page, html] of Object.entries(publicPages())) {
+      if (page === 'terms/index.html') continue;
+      expect(html, page).toContain('href="/terms/"');
+    }
+    const { window } = createPrivacy({ locale: 'en-US' });
+    expect(window.document.querySelector('footer a[href="/terms/"]')?.textContent).toBe(
+      'Public Offer and Terms of Service'
+    );
+    expect(
+      readFileSync(join(process.cwd(), 'deploy/landing/sitemap.xml'), 'utf8')
+    ).toContain(
+      `<loc>https://vezdepost.ru/terms/</loc>\n    <lastmod>${EFFECTIVE.iso}</lastmod>`
+    );
   });
 });
 
