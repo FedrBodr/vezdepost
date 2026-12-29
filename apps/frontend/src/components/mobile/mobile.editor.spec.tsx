@@ -147,16 +147,33 @@ describe('MobileEditor panel', () => {
   const lastHtml = (onChange: ReturnType<typeof vi.fn>) =>
     onChange.mock.calls[onChange.mock.calls.length - 1][0].html;
 
-  it('asks for the address in a url field', async () => {
+  it('asks for the address in a field browsers do not autofill', async () => {
     const { editor } = await setup();
     act(() => {
       editor.commands.setTextSelection({ from: 8, to: 11 });
     });
     fireEvent.click(screen.getByRole('button', { name: 'Ссылка' }));
     const input = screen.getByLabelText('Адрес ссылки') as HTMLInputElement;
-    expect(input.type).toBe('url');
+    expect(input.getAttribute('type')).toBe('search');
     expect(input.inputMode).toBe('url');
+    expect(input.getAttribute('autocomplete')).toBe('off');
+    expect(input.name).toBe('post-link');
     expect(input.form?.noValidate).toBe(true);
+  });
+
+  it('sets the link when Enter submits the address', async () => {
+    const { editor, onChange } = await setup();
+    act(() => {
+      editor.commands.setTextSelection({ from: 8, to: 11 });
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Ссылка' }));
+    const input = screen.getByLabelText('Адрес ссылки') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'vezdepost.ru' } });
+    // jsdom has no implicit submission: Enter in a one-line field submits the
+    // form through its submit button, which is what requestSubmit() does.
+    expect(input.tagName).toBe('INPUT');
+    act(() => input.form!.requestSubmit());
+    expect(lastHtml(onChange)).toContain('href="https://vezdepost.ru">мир</a>');
   });
 
   it('shows five buttons of at least 44px', async () => {
@@ -246,7 +263,9 @@ describe('MobileEditor panel', () => {
         target: { value: bad },
       });
       fireEvent.click(screen.getByRole('button', { name: 'Готово' }));
-      expect(screen.getByRole('alert')).toBeTruthy();
+      expect(screen.getByRole('alert').textContent).toBe(
+        'Нужен адрес сайта, например vezdepost.ru'
+      );
       expect(editor.getHTML()).toBe('<p>Привет мир</p>');
       fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
     }
