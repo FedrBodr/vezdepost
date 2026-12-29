@@ -1136,5 +1136,6 @@
   "api_auth_note_line1": "Use your API Key to automate your own account.",
   "api_auth_note_line2": "To connect your own product to your organization, create an OAuth App under the \"Apps\" tab.",
   "api_auth_note_line3": "Other organizations can be connected only by apps from our trusted list.",
-  "api_auth_note_line4": "Your app will receive a pos_ prefixed token that works with the API and MCP — just like an API Key."
+  "api_auth_note_line4": "Your app will receive a pos_ prefixed token that works with the API and MCP — just like an API Key.",
+  "oauth_address_not_trusted": "This app can not be connected: its address is not on our trusted list."
 }

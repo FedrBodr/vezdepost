@@ -35,6 +35,7 @@ const ACCESS = '/oauth/authorize/access?client_id=pca_1';
 const json = (body: any, ok = true) => ({ ok, json: async () => body });
 
 let info: any;
+let infoOk: boolean;
 let access: () => any;
 let answer: () => any;
 
@@ -73,13 +74,14 @@ beforeEach(() => {
   fetchMock.mockReset();
   query.value = 'client_id=pca_1&response_type=code';
   info = app('web', 'claude.ai');
+  infoOk = true;
   access = () =>
     json({ allowed: true, own: true, email: 'a@b.c', organization: 'Org' });
   answer = () => json({ statusCode: 400, message: 'raw' }, false);
   fetchMock.mockImplementation(async (url: string, options?: any) => {
     if (url === ACCESS) return access();
     if (options?.method === 'POST') return answer();
-    return json(info);
+    return json(info, infoOk);
   });
 });
 
@@ -135,6 +137,24 @@ describe('where the access goes', () => {
     expect(container.querySelector('img')).toBeNull();
     expect(screen.getByRole('button', { name: 'Sign in to Vezdepost' }));
     expect(accessCalls()).toBe(0);
+  });
+});
+
+describe('a request that can not be continued', () => {
+  it.each([
+    [
+      { error: 'invalid_redirect_uri', error_description: 'raw' },
+      'This app can not be connected: its address is not on our trusted list.',
+    ],
+    [{ error: 'something_else' }, 'Invalid OAuth request'],
+    [{ statusCode: 400, message: 'Invalid client_id' }, 'Invalid client_id'],
+  ])('explains the answer %j', async (body, text) => {
+    info = body;
+    infoOk = false;
+    show();
+    await screen.findByText('Authorization Error');
+    expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });
 

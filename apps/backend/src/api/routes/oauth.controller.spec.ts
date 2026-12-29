@@ -107,6 +107,17 @@ describe('describing an authorization request', () => {
     );
   });
 
+  // Prisma ignores an undefined condition and finds any app
+  it.each([[undefined], [''], [['pca_1', 'pca_2']]])(
+    'rejects %j instead of a client id',
+    async (clientId) => {
+      await expect(
+        controller.access(clientId as any, user, own)
+      ).rejects.toMatchObject({ status: 400 });
+      expect(repository.getAppByClientId).not.toHaveBeenCalled();
+    }
+  );
+
   it('rejects an unknown client', async () => {
     repository.getAppByClientId.mockResolvedValue(null);
     await expect(controller.access('nope', user, own)).rejects.toMatchObject({

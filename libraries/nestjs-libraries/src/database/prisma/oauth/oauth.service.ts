@@ -404,7 +404,8 @@ export class OAuthService {
     if (!app.dynamic) {
       return {
         kind: this.isTrustedApp(app) ? 'trusted' : 'organization',
-        host: url?.hostname || '',
+        // an address without a protocol is shown the way it was saved
+        host: url?.hostname || app.redirectUrl,
       };
     }
 
@@ -419,7 +420,10 @@ export class OAuthService {
     user: User,
     org: Organization
   ) {
-    const app = await this._oauthRepository.getAppByClientId(clientId);
+    const app =
+      !!clientId &&
+      typeof clientId === 'string' &&
+      (await this._oauthRepository.getAppByClientId(clientId));
     if (!app) {
       throw new HttpException('Invalid client_id', HttpStatus.BAD_REQUEST);
     }

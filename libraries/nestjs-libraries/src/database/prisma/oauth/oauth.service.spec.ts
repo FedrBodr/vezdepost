@@ -275,7 +275,8 @@ describe('describeApp', () => {
   it.each([
     ['https://chatgpt.com/cb', 'chatgpt.com'],
     ['http://127.0.0.1:1/cb', '127.0.0.1'],
-    ['example.com/cb', ''],
+    ['example.com/cb', 'example.com/cb'],
+    ['example.com:8080/cb', 'example.com:8080/cb'],
   ])('describes an app of the organization at %s', (url, host) => {
     expect(describeStatic(url)).toEqual({ kind: 'organization', host });
   });

@@ -83,10 +83,14 @@ export const OAuthAuthorize: FC<{ logged: boolean }> = ({ logged }) => {
     });
 
     fetch(`/oauth/authorize?${params}`)
-      .then((r) => r.json())
-      .then((data) => {
-        if (data.statusCode && data.statusCode >= 400) {
-          setError(data.message || 'Invalid OAuth request');
+      .then(async (r) => {
+        const data = await r.json();
+        if (!r.ok) {
+          setError(
+            data.error === 'invalid_redirect_uri'
+              ? data.error
+              : data.message || 'Invalid OAuth request'
+          );
         } else {
           setAppInfo(data);
         }
@@ -197,7 +201,12 @@ export const OAuthAuthorize: FC<{ logged: boolean }> = ({ logged }) => {
             {t('oauth_error_title', 'Authorization Error')}
           </div>
           <div className="text-[16px] text-gray-400 max-w-[400px]">
-            {error}
+            {error === 'invalid_redirect_uri'
+              ? t(
+                  'oauth_address_not_trusted',
+                  'This app can not be connected: its address is not on our trusted list.'
+                )
+              : error}
           </div>
         </div>
       </div>
