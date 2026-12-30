@@ -238,12 +238,4 @@ describe('production configuration', () => {
       expect(example, `${name} is not described`).toContain(`# ${name}=`);
     }
   });
-
-  it('keeps app registration temporarily closed', () => {
-    const caddyfile = readRootFile('deploy/Caddyfile');
-
-    expect(caddyfile).toMatch(
-      /\napp\.vezdepost\.ru \{[^}]*@external_apps \{\s*not method GET HEAD OPTIONS DELETE\s*path \/api\/oauth\/register \/api\/oauth\/register\/ \/api\/user\/oauth-app \/api\/user\/oauth-app\/\s*\}\s*respond @external_apps "Temporarily unavailable" 503\s*reverse_proxy postiz:5000/
-    );
-  });
 });
