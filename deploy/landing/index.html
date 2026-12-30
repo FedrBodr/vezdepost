@@ -185,6 +185,8 @@ gtag('js',new Date());gtag('config','G-NG6Q7F0Z9N');</script>
   .step-num.done { background: linear-gradient(120deg, var(--accent2), var(--accent3)); }
   .services-cta { text-align: center; margin-top: 36px; }
   .services-cta .btn { margin: 4px; }
+  .services-separate { margin: 28px auto 0; }
+  @media (max-width: 600px) { .services-cta .btn { display: block; max-width: 320px; margin: 10px auto; text-align: center; } }
   @media (max-width: 960px) { .steps.steps-4 { grid-template-columns: repeat(2, 1fr); } }
   @media (max-width: 600px) { .steps.steps-4 { grid-template-columns: 1fr; } }
 
@@ -421,34 +423,35 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <section id="services" class="alt">
   <div class="wrap">
     <h2 data-i18n="services.title">Личный контент-конвейер на ваших серверах</h2>
-    <p class="sub" data-i18n="services.subtitle">Поставим Vezdepost на ваш сервер, подключим каналы и будем обновлять. Установка — от 90 000 ₽.</p>
+    <p class="sub" data-i18n="services.subtitle">Поставим Vezdepost на ваш сервер и подключим каналы: установка — от 90 000 ₽. Обновления и наблюдение за сервером — поддержка от 10 000 ₽ в месяц.</p>
     <div class="steps steps-4">
       <div class="step">
         <div class="step-num">1</div>
-        <h3 data-i18n="services.development.title">Развёртывание</h3>
-        <p data-i18n="services.development.body">Ставлю Vezdepost на ваш сервер: домен, HTTPS, бэкапы. Данные и доступы остаются у вас.</p>
+        <h3 data-i18n="services.development.title">Установка</h3>
+        <p data-i18n="services.development.body">Ставим Vezdepost на ваш сервер: адрес и HTTPS. Данные и доступы остаются у вас.</p>
       </div>
       <div class="step">
         <div class="step-num">2</div>
         <h3 data-i18n="services.revisions.title">Каналы</h3>
-        <p data-i18n="services.revisions.body">Подключаю нужные соцсети и мессенджеры — VK, Telegram, MAX и другие — к вашим аккаунтам.</p>
+        <p data-i18n="services.revisions.body">Подключаем до пяти каналов и страниц в Telegram, MAX и ВКонтакте.</p>
       </div>
       <div class="step">
         <div class="step-num">3</div>
-        <h3 data-i18n="services.production.title">ИИ-агенты</h3>
-        <p data-i18n="services.production.body">Настраиваю агентов на ваших материалах: тексты, база знаний, тон бренда. Черновики постов готовятся сами.</p>
+        <h3 data-i18n="services.production.title">Вы публикуете</h3>
+        <p data-i18n="services.production.body">Пишете пост один раз, Vezdepost публикует его по расписанию в подключённые каналы.</p>
       </div>
       <div class="step">
-        <div class="step-num done">✓</div>
-        <h3 data-i18n="services.metrics.title">Контент-машина</h3>
-        <p data-i18n="services.metrics.body">Вы утверждаете посты, Vezdepost публикует их по расписанию во все каналы и собирает аналитику.</p>
+        <div class="step-num">4</div>
+        <h3 data-i18n="services.metrics.title">Поддержка</h3>
+        <p data-i18n="services.metrics.body">Обновления, правки и наблюдение за серверами — отдельно, от 10 000 ₽ в месяц.</p>
       </div>
     </div>
+    <p class="sub services-separate" data-i18n="services.separate">Настройку ИИ-агентов и зарубежные площадки обсуждаем отдельно.</p>
     <div class="services-cta">
       <a class="btn btn-primary" href="/na-vashih-serverah/" data-i18n="services.terms">Условия и цены</a>
       <a class="btn btn-ghost" href="https://t.me/FedrBodr" data-i18n="services.discuss">Написать в Telegram</a>
       <a class="btn btn-ghost" href="https://max.ru/u/f9LHodD0cOL-oGGq6mva4CI0F3eIz42cIU2zrs9EmgaoUJ3ax8eNHn4788U" data-i18n="services.discussMax">Написать в MAX</a>
-      <p class="sub" data-i18n="services.contactNote">Если интересно — пишите. В MAX захожу нечасто, там ответ может задержаться.</p>
+      <p class="sub" data-i18n="services.contactNote">Если интересно — пишите. В MAX отвечаем медленнее: заходим туда реже.</p>
     </div>
   </div>
 </section>
@@ -560,19 +563,20 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       'faq.ai.question': 'Что значит «AI-developed»?',
       'faq.ai.answer': 'Проект развивается с помощью Claude Code: бо́льшую часть кода пишет ИИ под контролем опытного инженера-практика. Это позволяет одному человеку поддерживать форк и быстро добавлять новые платформы.',
       'services.title': 'Личный контент-конвейер на ваших серверах',
-      'services.subtitle': 'Поставим Vezdepost на ваш сервер, подключим каналы и будем обновлять. Установка — от 90 000 ₽.',
-      'services.development.title': 'Развёртывание',
-      'services.development.body': 'Ставлю Vezdepost на ваш сервер: домен, HTTPS, бэкапы. Данные и доступы остаются у вас.',
+      'services.subtitle': 'Поставим Vezdepost на ваш сервер и подключим каналы: установка — от 90 000 ₽. Обновления и наблюдение за сервером — поддержка от 10 000 ₽ в месяц.',
+      'services.development.title': 'Установка',
+      'services.development.body': 'Ставим Vezdepost на ваш сервер: адрес и HTTPS. Данные и доступы остаются у вас.',
       'services.revisions.title': 'Каналы',
-      'services.revisions.body': 'Подключаю нужные соцсети и мессенджеры — VK, Telegram, MAX и другие — к вашим аккаунтам.',
-      'services.production.title': 'ИИ-агенты',
-      'services.production.body': 'Настраиваю агентов на ваших материалах: тексты, база знаний, тон бренда. Черновики постов готовятся сами.',
-      'services.metrics.title': 'Контент-машина',
-      'services.metrics.body': 'Вы утверждаете посты, Vezdepost публикует их по расписанию во все каналы и собирает аналитику.',
+      'services.revisions.body': 'Подключаем до пяти каналов и страниц в Telegram, MAX и ВКонтакте.',
+      'services.production.title': 'Вы публикуете',
+      'services.production.body': 'Пишете пост один раз, Vezdepost публикует его по расписанию в подключённые каналы.',
+      'services.metrics.title': 'Поддержка',
+      'services.metrics.body': 'Обновления, правки и наблюдение за серверами — отдельно, от 10 000 ₽ в месяц.',
+      'services.separate': 'Настройку ИИ-агентов и зарубежные площадки обсуждаем отдельно.',
       'services.terms': 'Условия и цены',
       'services.discuss': 'Написать в Telegram',
       'services.discussMax': 'Написать в MAX',
-      'services.contactNote': 'Если интересно — пишите. В MAX захожу нечасто, там ответ может задержаться.',
+      'services.contactNote': 'Если интересно — пишите. В MAX отвечаем медленнее: заходим туда реже.',
       'final.title': 'Попробуй прямо сейчас',
       'final.subtitle': 'Регистрация за минуту, карта не нужна.',
       'final.openApp': 'Открыть приложение',
@@ -667,19 +671,20 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       'faq.ai.question': 'What does “AI-developed” mean?',
       'faq.ai.answer': 'The project is developed with Claude Code: most of the code is written by AI under the supervision of an experienced practicing engineer. This lets one person maintain the fork and add platforms quickly.',
       'services.title': 'A private content pipeline on your own servers',
-      'services.subtitle': 'We install Vezdepost on your server, connect your channels and keep it updated. Installation from 90,000 ₽.',
-      'services.development.title': 'Deployment',
-      'services.development.body': 'I install Vezdepost on your server with a domain, HTTPS, and backups. Your data and credentials stay with you.',
+      'services.subtitle': 'We install Vezdepost on your server and connect your channels: installation from 90,000 ₽. Updates and server monitoring: support from 10,000 ₽ per month.',
+      'services.development.title': 'Installation',
+      'services.development.body': 'We install Vezdepost on your server: address and HTTPS. The data and access stay with you.',
       'services.revisions.title': 'Channels',
-      'services.revisions.body': 'I connect the social networks and messengers you need — VK, Telegram, MAX, and more — to your accounts.',
-      'services.production.title': 'AI agents',
-      'services.production.body': 'I set up agents on your materials: texts, knowledge base, brand voice. Post drafts get prepared automatically.',
-      'services.metrics.title': 'Content machine',
-      'services.metrics.body': 'You approve posts; Vezdepost publishes them on schedule to every channel and collects analytics.',
+      'services.revisions.body': 'We connect up to five channels and pages on Telegram, MAX and VK.',
+      'services.production.title': 'You publish',
+      'services.production.body': 'You write a post once, and Vezdepost publishes it on schedule to the connected channels.',
+      'services.metrics.title': 'Support',
+      'services.metrics.body': 'Updates, fixes and server monitoring are separate, from 10,000 ₽ per month.',
+      'services.separate': 'AI agents and platforms outside Russia are discussed separately.',
       'services.terms': 'Terms and prices',
       'services.discuss': 'Message on Telegram',
       'services.discussMax': 'Message on MAX',
-      'services.contactNote': 'Interested? Get in touch. I check MAX less often, so replies there may take longer.',
+      'services.contactNote': 'If this sounds useful, message us. We reply more slowly on MAX: we check it less often.',
       'final.title': 'Try it now',
       'final.subtitle': 'Sign up in a minute. No card required.',
       'final.openApp': 'Open the app',

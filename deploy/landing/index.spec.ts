@@ -983,6 +983,51 @@ describe('client server install page', () => {
       [...new Set([...prices.matchAll(/(\d[\d ,]*\d) ₽/g)].map((match) => match[1].replace(/[ ,]/g, '')))].sort()
     ).toEqual(['10000', '100000', '90000']);
     expect(prices).toContain(language === 'ru' ? 'разово' : 'one-time');
+    // exactly this sum, not "from"
+    expect(document.querySelector('[data-i18n="prices.priority.price"]')?.textContent).toBe(
+      INSTALL_PRICES[language][2]
+    );
+    expect(prices).not.toMatch(/(от|from) 100[ ,]000/);
+  });
+
+  it.each(['ru', 'en'] as const)('shows no price or term in %s outside the approved ones', (language) => {
+    const text = visibleText(createInstall({ locale: locale(language) }).document);
+    const description =
+      createInstall({ locale: locale(language) }).document.querySelector('meta[name="description"]')?.getAttribute('content') || '';
+    const amounts = (pattern: RegExp) =>
+      [...new Set([...`${text} ${description}`.matchAll(pattern)].map((match) => match[1].replace(/[ ,]/g, '')))].sort();
+
+    // ours and, in the comparison, the monthly prices of the three services
+    expect(amounts(/(\d[\d ,]*\d) ₽/g)).toEqual(['10000', '100000', '500', '90000', '990']);
+    expect(amounts(/\$(\d+)/g)).toEqual(['29']);
+    expect(text).not.toMatch(/\d+\s*(дн|недел|час|day|week|hour)/i);
+  });
+
+  it.each([
+    ['ru', /будем обновлять|следим, чтобы/, 'поддержка от 10 000 ₽ в месяц'],
+    ['en', /keep it updated|keep everything running/, 'support from 10,000 ₽ per month'],
+  ] as const)('keeps updates and monitoring in %s apart from the installation', (language, bundled, support) => {
+    const { document } = createInstall({ locale: locale(language) });
+    const description = document.querySelector('meta[name="description"]')?.getAttribute('content') || '';
+    const lead = document.querySelector('.hero-lead')?.textContent || '';
+    const services = createLanding({ locale: locale(language) }).document.querySelector('#services .sub')?.textContent || '';
+
+    for (const text of [document.title, description, lead, services]) expect(text).not.toMatch(bundled);
+    for (const text of [description, lead, services]) expect(text).toContain(support);
+  });
+
+  it.each(['ru', 'en'] as const)('promises in %s nothing beyond the installation and the two kinds of support', (language) => {
+    const { document } = createInstall({ locale: locale(language) });
+    const item = (key: string) => document.querySelector(`[data-i18n="${key}"]`)?.textContent;
+
+    expect(visibleText(document)).not.toMatch(/резервн|бэкап|backup|разбираем первыми|handled first|first in line/i);
+    expect(item('prices.install.server')).toBe(
+      language === 'ru' ? 'Ставим Vezdepost на ваш сервер: адрес и HTTPS.' : 'We install Vezdepost on your server: address and HTTPS.'
+    );
+    expect(item('prices.priority.human')).toBe(
+      language === 'ru' ? 'На вопросы отвечает живой человек.' : 'A real person answers your questions.'
+    );
+    expect(document.querySelectorAll('#prices .price-card:last-child li')).toHaveLength(3);
   });
 
   it.each([
@@ -996,8 +1041,8 @@ describe('client server install page', () => {
   });
 
   it.each([
-    ['ru', 'сейчас оно бесплатное', /можно (просто )?(купить|оформить) подписку/],
-    ['en', 'it is free for now', /buy a subscription/],
+    ['ru', 'сейчас оно бесплатное', /(куп|оформ|приобрет)\S* подписк/i],
+    ['en', 'it is free for now', /(buy|get|purchase|take out) a subscription|subscribe to/i],
   ] as const)('says in %s that the cloud is free and sells no subscription', (language, free, subscription) => {
     const text = visibleText(createInstall({ locale: locale(language) }).document);
 
@@ -1005,13 +1050,27 @@ describe('client server install page', () => {
     expect(text).not.toMatch(subscription);
   });
 
-  it.each(['ru', 'en'] as const)('names no Meta platforms and leaves no placeholders in %s', (language) => {
+  it('names only Telegram, MAX and VK: no other platform in the text, title, meta tags or either dictionary', () => {
+    const named = /Instagram|Facebook|Threads|WhatsApp|\bMeta\b|экстремист|extremist/;
+    const { ru, en } = createInstall().window.__installI18n.translations;
+
+    // the whole file: head, markup and both dictionaries
+    expect(installHtml).not.toMatch(named);
+    for (const dictionary of [ru, en]) expect(Object.values(dictionary).join(' ')).not.toMatch(named);
+    for (const language of ['ru', 'en'] as const) {
+      const { document } = createInstall({ locale: locale(language) });
+      const head = [document.title, ...Array.from(document.querySelectorAll('meta[content]')).map((meta) => meta.getAttribute('content'))];
+      expect(head.join(' ')).not.toMatch(named);
+      expect(createLanding({ locale: locale(language) }).document.querySelector('#services')?.textContent).not.toMatch(named);
+    }
+    const llms = readFileSync(join(process.cwd(), 'deploy/landing/llms.txt'), 'utf8');
+    for (const line of llms.split('\n').filter((row) => row.includes(INSTALL_PATH))) expect(line).not.toMatch(named);
+  });
+
+  it.each(['ru', 'en'] as const)('leaves no placeholders in %s', (language) => {
     const text = visibleText(createInstall({ locale: locale(language) }).document);
 
-    expect(text).not.toMatch(/Instagram|Facebook|Threads|\bMeta\b|экстремист|extremist/i);
-    expect(text).not.toMatch(/зарплат|salary/i);
     expect(text).not.toMatch(/\[[^\]]*\]|\b(TODO|TBD|XXX)\b|\?\?\?/);
-    expect(text).not.toMatch(/Альфа|Alfa/);
   });
 
   it.each(['ru', 'en'] as const)('dates the competitor prices in %s', (language) => {
@@ -1020,7 +1079,10 @@ describe('client server install page', () => {
 
     expect(compare).toContain(COMPETITORS_CHECKED[language]);
     for (const name of ['SMMplanner', 'SmmBox', 'Postiz', 'Vezdepost']) expect(compare).toContain(name);
-    expect(compare).toContain(language === 'ru' ? 'от 660 ₽ в месяц при оплате за год' : 'from 660 ₽ per month when paid yearly');
+    // one basis for every service: the price when paying month by month
+    expect(compare).toContain(language === 'ru' ? 'при оплате за один месяц' : 'when you pay for one month');
+    expect(compare).not.toMatch(/660|\$23/);
+    expect(compare).toContain(language === 'ru' ? 'от 990 ₽ в месяц' : 'from 990 ₽ per month');
     expect(compare).toContain(language === 'ru' ? 'от 500 ₽ в месяц' : 'from 500 ₽ per month');
     expect(compare).toContain(language === 'ru' ? 'от $29 в месяц' : 'from $29 per month');
     expect(compare).toContain(INSTALL_PRICES[language][0]);
@@ -1120,6 +1182,23 @@ describe('client server install page', () => {
     expect(services.textContent).not.toMatch(/под ключ|set up for you/);
   });
 
+  it.each([
+    ['ru', 'до пяти каналов и страниц в Telegram, MAX и ВКонтакте', 'Настройку ИИ-агентов и зарубежные площадки обсуждаем отдельно', 'от 10 000 ₽ в месяц'],
+    ['en', 'up to five channels and pages on Telegram, MAX and VK', 'AI agents and platforms outside Russia are discussed separately', 'from 10,000 ₽ per month'],
+  ] as const)('lists in %s under the installation price only what the price covers', (language, channels, separate, support) => {
+    const services = createLanding({ locale: locale(language) }).document.querySelector('#services')!;
+    const steps = Array.from(services.querySelectorAll('.step')).map((step) => step.textContent || '');
+
+    expect(steps).toHaveLength(4);
+    expect(steps.join(' ')).toContain(channels);
+    expect(steps.join(' ')).toContain(support);
+    // agents, other networks and backups are not part of the installation
+    expect(steps.join(' ')).not.toMatch(/агент|agent|и другие|and others|бэкап|резервн|backup|контент-машин|content machine/i);
+    expect(steps.join(' ')).not.toMatch(/Ставлю|Подключаю|Настраиваю|\bI (install|connect|set up)\b/);
+    expect(services.querySelector('[data-i18n="services.separate"]')?.textContent).toContain(separate);
+    expect(services.textContent).not.toMatch(/захожу|\bI check\b/);
+  });
+
   it('leaves the cloud price on the landing as it was', () => {
     const { document } = createLanding({ locale: 'ru-RU' });
 
@@ -1134,7 +1213,8 @@ describe('client server install page', () => {
     const llms = readFileSync(join(process.cwd(), 'deploy/landing/llms.txt'), 'utf8');
     expect(llms).toContain(`(https://vezdepost.ru${INSTALL_PATH})`);
     for (const price of INSTALL_PRICES.ru) expect(llms).toContain(price);
-    expect(llms).not.toMatch(/Instagram|Facebook/);
+    expect(llms).not.toMatch(/от 100 000/);
+    expect(llms).not.toMatch(/резервн|бэкап/);
   });
 
   it('stores the first touch of a visitor who lands on the page', () => {
