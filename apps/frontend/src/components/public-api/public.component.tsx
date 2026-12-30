@@ -605,17 +605,17 @@ const PublicApiContent = () => {
         <br />
         {t(
           'api_auth_note_line2',
-          'If you are building a product that schedules posts on behalf of other Vezdepost users,'
+          'To connect your own product to your organization, create an OAuth App under the "Apps" tab.'
         )}
         <br />
         {t(
           'api_auth_note_line3',
-          'create an OAuth App under the "Apps" tab. Your users will authorize your app via OAuth2,'
+          'Other organizations can be connected only by apps from our trusted list.'
         )}
         <br />
         {t(
           'api_auth_note_line4',
-          'and you will receive a pos_ prefixed token that works with the API and MCP — just like an API Key.'
+          'Your app will receive a pos_ prefixed token that works with the API and MCP — just like an API Key.'
         )}
       </div>
       <div className="bg-newBgColorInnerInner rounded-[12px] border border-newBorder overflow-hidden">
