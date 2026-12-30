@@ -210,7 +210,7 @@ describe('VkProvider verified publishing', () => {
       // Empty or mistyped photo/hash is retried with a fresh upload server;
       // a bad server ID is not. Nothing is saved either way.
       expect(fetchMock).toHaveBeenCalledTimes(
-        field.startsWith('server') ? 1 : 3
+        field.startsWith('server') ? 1 : 6
       );
     }
   );
@@ -647,6 +647,42 @@ describe('VkProvider personal page with several photos', () => {
       expect(pauses()).toEqual([1000]);
     }
   );
+
+  it('repeats wall.post with the same message and attachments', async () => {
+    mockUploadServer();
+    mockVkApi({ 'wall.post': 1 });
+
+    await provider.post('1', accessToken, [photoPost(2)]);
+
+    const bodies = vi
+      .mocked(provider.fetch)
+      .mock.calls.filter(([url]) => url.includes('/method/wall.post?'))
+      .map(([, options]) => [...(options!.body as FormData).entries()]);
+    expect(bodies).toEqual(
+      Array(2).fill([
+        ['message', 'Hello VK'],
+        ['attachments', 'photo1_101,photo1_102'],
+      ])
+    );
+  });
+
+  it('keeps the order of photos and a video, one upload at a time', async () => {
+    mockUploadServer();
+    mockVkApi();
+    const [first, second] = photoPost(2).media;
+
+    await expect(
+      provider.upload('1', accessToken, {
+        ...textPost,
+        media: [first, videoPost.media[0], second],
+      })
+    ).resolves.toEqual([
+      { id: '101', type: 'photo' },
+      { id: '7', type: 'video' },
+      { id: '102', type: 'photo' },
+    ]);
+    expect(maxUploadsInFlight).toBe(1);
+  });
 
   // A plain error would make the workflow run the whole publication again, up
   // to 5 times without a pause, saving the photos again each time.
