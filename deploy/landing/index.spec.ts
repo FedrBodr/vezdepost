@@ -1206,6 +1206,20 @@ describe('client server install page', () => {
     expect(document.querySelector('#pricing')?.textContent).not.toMatch(/90 000|100 000|10 000/);
   });
 
+  // the repository README sends readers to the upstream Postiz setup, there is no guide of our own
+  it.each(['ru', 'en'] as const)('offers the open code in %s without promising instructions', (language) => {
+    const install = createInstall({ locale: locale(language) }).document;
+    for (const key of ['compare.outro', 'faq.self.answer']) {
+      const node = install.querySelector(`[data-i18n-html="${key}"]`);
+      expect(node?.textContent, key).toContain('AGPL-3.0');
+      expect(node?.querySelector('a[href="https://github.com/FedrBodr/vezdepost"]'), key).not.toBeNull();
+    }
+    const llms = readFileSync(join(process.cwd(), 'deploy/landing/llms.txt'), 'utf8');
+    for (const text of [visibleText(install), visibleText(createLanding({ locale: locale(language) }).document), llms]) {
+      expect(text).not.toMatch(/инструкци|instructions/i);
+    }
+  });
+
   it('is listed in the sitemap and described in llms.txt', () => {
     expect(readFileSync(join(process.cwd(), 'deploy/landing/sitemap.xml'), 'utf8')).toContain(
       `<loc>https://vezdepost.ru${INSTALL_PATH}</loc>\n    <lastmod>${COMPETITORS_CHECKED.iso}</lastmod>`
