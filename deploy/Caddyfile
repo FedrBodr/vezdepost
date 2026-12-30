@@ -46,12 +46,6 @@ vezdepost.ru, www.vezdepost.ru {
 app.vezdepost.ru {
 	import access_log
 	import security_headers
-	# App registration is temporarily closed; viewing and deleting still work
-	@external_apps {
-		not method GET HEAD OPTIONS DELETE
-		path /api/oauth/register /api/oauth/register/ /api/user/oauth-app /api/user/oauth-app/
-	}
-	respond @external_apps "Temporarily unavailable" 503
 	reverse_proxy postiz:5000
 	encode gzip
 }
