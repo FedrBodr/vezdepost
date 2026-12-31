@@ -22,6 +22,7 @@ import {
   collectVkWallPosts,
   parseVkPositiveIntegerId,
   unwrapVkResponse,
+  VkRateLimitError,
   vkPostAnalytics,
   vkWallAnalytics,
   vkWallItems,
@@ -36,8 +37,12 @@ import type { VkIdentifier } from './vk.oauth';
 
 // VK upload servers intermittently answer 405 or return empty photo fields;
 // a fresh upload server usually accepts the same file on the next attempt.
+// Rejections hit ~15-20% of uploads, so a post with several photos needs
+// several tries per photo to publish reliably. Same pauses as in vk-group.
 // Videos are not retried: every video.save creates a new video entry.
-const PHOTO_UPLOAD_RETRY_DELAYS_MS = [1000, 3000];
+const PHOTO_UPLOAD_RETRY_DELAYS_MS = [1000, 3000, 5000, 10000, 15000];
+// VK counts requests per second, so a short pause is usually enough
+const RATE_LIMIT_RETRY_DELAYS_MS = [1000, 3000, 5000];
 const PHOTO_UPLOAD_FAILED = 'VK photos.getWallUploadServer media upload failed';
 const PHOTO_UPLOAD_INVALID_FIELDS =
   'VK photos.getWallUploadServer returned invalid upload fields';
@@ -47,6 +52,28 @@ const isTransientPhotoUploadFailure = (error: unknown) =>
   error instanceof BadBody &&
   (error.message === PHOTO_UPLOAD_FAILED ||
     error.message === PHOTO_UPLOAD_INVALID_FIELDS);
+
+// Why the upload server refused a file: its HTTP status or the network code.
+// The axios message is never used, it can name the host and the IP.
+const uploadFailureReason = (error: unknown) => {
+  const { response, code } = (error || {}) as {
+    response?: { status?: unknown };
+    code?: unknown;
+  };
+  if (Number.isInteger(response?.status)) {
+    return ` (HTTP ${response!.status})`;
+  }
+  return typeof code === 'string' && /^[A-Z0-9_]{1,64}$/.test(code)
+    ? ` (${code})`
+    : '';
+};
+
+// The reason is kept beside the message: retries compare the message exactly
+class PhotoUploadError extends BadBody {
+  constructor(readonly reason: string) {
+    super('vk', '{}', {} as BodyInit, PHOTO_UPLOAD_FAILED);
+  }
+}
 
 export class VkProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 2; // VK has moderate API limits
@@ -78,6 +105,35 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
       {} as BodyInit,
       `VK ${method} returned ${detail}`
     );
+  }
+
+  // Repeats a call only when VK answers error 6. A network failure is never
+  // repeated: VK may have published the post before the connection broke.
+  // When the pauses are over it throws BadBody, because after a plain error the
+  // workflow runs the whole publication again and saves the photos again.
+  private async callVk<T>(
+    method: string,
+    request: () => Promise<Response>
+  ): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return unwrapVkResponse<T>(await (await request()).json(), method);
+      } catch (error) {
+        if (!(error instanceof VkRateLimitError)) {
+          throw error;
+        }
+        if (attempt >= RATE_LIMIT_RETRY_DELAYS_MS.length) {
+          throw new BadBody(
+            'vk',
+            JSON.stringify({ code: 6 }),
+            {} as BodyInit,
+            `${error.message} (too many requests per second)`
+          );
+        }
+        console.warn(`[vk] ${method} hit the rate limit, retrying`);
+        await timer(RATE_LIMIT_RETRY_DELAYS_MS[attempt]);
+      }
+    }
   }
 
   private parseUploadUrl(value: unknown, method: string): string {
@@ -204,15 +260,12 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
         {},
         async ({ stream, size }) => {
           sourceOpened = true;
-          const upload = unwrapVkResponse<unknown>(
-            await (
-              await this.fetch(
-                isVideo
-                  ? `https://api.vk.com/method/video.save?access_token=${accessToken}&v=5.251`
-                  : `https://api.vk.com/method/photos.getWallUploadServer?owner_id=${userId}&access_token=${accessToken}&v=5.251`
-              )
-            ).json(),
-            method
+          const upload = await this.callVk<unknown>(method, () =>
+            this.fetch(
+              isVideo
+                ? `https://api.vk.com/method/video.save?access_token=${accessToken}&v=5.251`
+                : `https://api.vk.com/method/photos.getWallUploadServer?owner_id=${userId}&access_token=${accessToken}&v=5.251`
+            )
           );
           if (!upload || typeof upload !== 'object') {
             this.badResponse(method, 'invalid upload response');
@@ -246,12 +299,15 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
               })
             ).data;
             return { value, videoId };
-          } catch {
+          } catch (error) {
+            if (!isVideo) {
+              throw new PhotoUploadError(uploadFailureReason(error));
+            }
             throw new BadBody(
               'vk',
               '{}',
               {} as BodyInit,
-              isVideo ? `VK ${method} media upload failed` : PHOTO_UPLOAD_FAILED
+              `VK ${method} media upload failed`
             );
           }
         }
@@ -275,79 +331,87 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
     accessToken: string,
     post: PostDetails
   ): Promise<{ id: string; type: string }[]> {
-    return await Promise.all(
-      (post?.media || []).map(async (media) => {
-        const isVideo = hasExtension(media.path, 'mp4');
-        if (isVideo) {
-          const { videoId } = await this.uploadToServer(
+    // One at a time: parallel uploads hit the VK limit of requests per second
+    const uploaded: { id: string; type: string }[] = [];
+    for (const media of post?.media || []) {
+      const isVideo = hasExtension(media.path, 'mp4');
+      if (isVideo) {
+        const { videoId } = await this.uploadToServer(
+          userId,
+          accessToken,
+          media.path,
+          true
+        );
+        uploaded.push({
+          id: videoId!,
+          type: 'video',
+        });
+        continue;
+      }
+
+      let photoUpload:
+        | { photo: string; server: string; hash: string }
+        | undefined;
+      for (let attempt = 0; !photoUpload; attempt++) {
+        try {
+          const { value } = await this.uploadToServer(
             userId,
             accessToken,
             media.path,
-            true
+            false
           );
-          return {
-            id: videoId!,
-            type: 'video',
-          };
-        }
-
-        let photoUpload:
-          | { photo: string; server: string; hash: string }
-          | undefined;
-        for (let attempt = 0; !photoUpload; attempt++) {
-          try {
-            const { value } = await this.uploadToServer(
-              userId,
-              accessToken,
-              media.path,
-              false
-            );
-            photoUpload = this.parsePhotoUploadResponse(value);
-          } catch (error) {
-            if (
-              !isTransientPhotoUploadFailure(error) ||
-              attempt >= PHOTO_UPLOAD_RETRY_DELAYS_MS.length
-            ) {
-              throw error;
-            }
-            console.warn(
-              `[vk] photo upload attempt ${attempt + 1} failed, retrying`
-            );
-            await timer(PHOTO_UPLOAD_RETRY_DELAYS_MS[attempt]);
+          photoUpload = this.parsePhotoUploadResponse(value);
+        } catch (error) {
+          if (!isTransientPhotoUploadFailure(error)) {
+            throw error;
           }
+          if (attempt >= PHOTO_UPLOAD_RETRY_DELAYS_MS.length) {
+            throw error instanceof PhotoUploadError
+              ? new BadBody(
+                  'vk',
+                  '{}',
+                  {} as BodyInit,
+                  `${error.message}${error.reason}`
+                )
+              : error;
+          }
+          console.warn(
+            `[vk] photo upload attempt ${attempt + 1} failed, retrying`
+          );
+          await timer(PHOTO_UPLOAD_RETRY_DELAYS_MS[attempt]);
         }
-        const formSend = new FormData();
-        formSend.append('photo', photoUpload.photo);
-        formSend.append('server', photoUpload.server);
-        formSend.append('hash', photoUpload.hash);
+      }
+      const formSend = new FormData();
+      formSend.append('photo', photoUpload.photo);
+      formSend.append('server', photoUpload.server);
+      formSend.append('hash', photoUpload.hash);
 
-        const savedPhoto = unwrapVkResponse<unknown>(
-          await (
-            await this.fetch(
-              `https://api.vk.com/method/photos.saveWallPhoto?access_token=${accessToken}&v=5.251`,
-              {
-                method: 'POST',
-                body: formSend,
-              }
-            )
-          ).json(),
-          'photos.saveWallPhoto'
-        );
-        if (!Array.isArray(savedPhoto)) {
-          this.badResponse('photos.saveWallPhoto', 'invalid photo response');
-        }
-        const photoId = parseVkPositiveIntegerId(
-          savedPhoto[0]?.id,
-          'photos.saveWallPhoto',
-          'photo ID'
-        );
+      const savedPhoto = await this.callVk<unknown>(
+        'photos.saveWallPhoto',
+        () =>
+          this.fetch(
+            `https://api.vk.com/method/photos.saveWallPhoto?access_token=${accessToken}&v=5.251`,
+            {
+              method: 'POST',
+              body: formSend,
+            }
+          )
+      );
+      if (!Array.isArray(savedPhoto)) {
+        this.badResponse('photos.saveWallPhoto', 'invalid photo response');
+      }
+      const photoId = parseVkPositiveIntegerId(
+        savedPhoto[0]?.id,
+        'photos.saveWallPhoto',
+        'photo ID'
+      );
 
-        return {
-          id: photoId,
-          type: 'photo',
-        };
-      })
-    );
+      uploaded.push({
+        id: photoId,
+        type: 'photo',
+      });
+    }
+    return uploaded;
   }
 
   async post(
@@ -370,17 +434,16 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
       );
     }
 
-    const wallPost = unwrapVkResponse<{ post_id?: number | string }>(
-      await (
-        await this.fetch(
+    const wallPost = await this.callVk<{ post_id?: number | string }>(
+      'wall.post',
+      () =>
+        this.fetch(
           `https://api.vk.com/method/wall.post?v=5.251&access_token=${accessToken}&client_id=${process.env.VK_ID}`,
           {
             method: 'POST',
             body,
           }
         )
-      ).json(),
-      'wall.post'
     );
     const publishedPostId = parseVkPositiveIntegerId(
       wallPost.post_id,
@@ -422,17 +485,16 @@ export class VkProvider extends SocialAbstract implements SocialProvider {
       );
     }
 
-    const wallComment = unwrapVkResponse<{ comment_id?: number | string }>(
-      await (
-        await this.fetch(
+    const wallComment = await this.callVk<{ comment_id?: number | string }>(
+      'wall.createComment',
+      () =>
+        this.fetch(
           `https://api.vk.com/method/wall.createComment?v=5.251&access_token=${accessToken}&client_id=${process.env.VK_ID}`,
           {
             method: 'POST',
             body,
           }
         )
-      ).json(),
-      'wall.createComment'
     );
     const publishedCommentId = parseVkPositiveIntegerId(
       wallComment.comment_id,

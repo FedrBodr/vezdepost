@@ -40,16 +40,10 @@ jobs:
       - name: Blog pages and sitemap are rebuilt
         run: node deploy/blog/build.mjs --check
 
-      # Excluded, one test: media.source.contract.spec.ts, "vk.provider.ts
-      # authorizes/acquires its source before requesting a provider upload slot".
-      # It looks for a string with exact indentation in vk.provider.ts, which
-      # b224f3bd8 shifted. The other tests of that file run. Drop the -t option
-      # once the test is fixed.
       - name: Vitest
         run: >-
           pnpm exec vitest run
           --exclude '**/local.media.processor*.spec.ts'
-          -t '^(?!.*vk\.provider\.ts authorizes/acquires its source)'
 
       # The encoder runs at nice 19: next to the other specs it gets no CPU and
       # the tests time out, so these files run alone.
