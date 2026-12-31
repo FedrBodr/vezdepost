@@ -83,6 +83,10 @@ function slimPost(post: any) {
 // sweep period plus retry margin is a stale anchor, not a missed publish.
 const REANCHOR_GRACE_MS = 2 * 60 * 60 * 1000;
 
+// Starting the email workflow has no deadline of its own, and a hung activity
+// would be reported as an unconfirmed post.
+const NOTICE_TIMEOUT_MS = 30_000;
+
 // A repeat post keeps its original anchor publishDate forever (updatePost only
 // flips the state, the calendar expands occurrences virtually). If the workflow
 // gets that raw past date, any (re)start - an accidental edit resetting the
@@ -531,16 +535,24 @@ export class PostActivity {
       // the activity.
       if (result.status === 'completed' && result.notice) {
         try {
-          await this._notificationService.inAppNotification(
-            integration.organizationId,
-            `Your post on ${capitalize(integration.providerIdentifier)} for ${
-              integration.name
-            } needs attention`,
-            result.notice,
-            true,
-            false,
-            'info'
-          );
+          const sent = await Promise.race([
+            this._notificationService
+              .inAppNotification(
+                integration.organizationId,
+                `Your post on ${capitalize(
+                  integration.providerIdentifier
+                )} for ${integration.name} needs attention`,
+                result.notice,
+                true,
+                false,
+                'info'
+              )
+              .then(() => true),
+            timer(NOTICE_TIMEOUT_MS),
+          ]);
+          if (!sent) {
+            console.log('The notice of a published post is taking too long');
+          }
         } catch (err) {
           console.log('Failed to send the notice of a published post', err);
         }

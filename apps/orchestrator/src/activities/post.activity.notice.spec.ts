@@ -71,6 +71,26 @@ describe('PostActivity.finalizePost notice', () => {
     expect(notifications.inAppNotification).not.toHaveBeenCalled();
   });
 
+  it('does not wait for a notification that hangs', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const { activity, notifications } = createActivity({
+      ...completed,
+      notice: 'Published without the cover',
+    });
+    notifications.inAppNotification.mockReturnValue(new Promise(() => undefined));
+
+    try {
+      const finished = vi.fn();
+      activity.finalizePost(integration, {}).then(finished);
+      await vi.advanceTimersByTimeAsync(31_000);
+
+      expect(finished).toHaveBeenCalledWith(expect.objectContaining(completed));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the post published when the notification fails', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const { activity, notifications } = createActivity({

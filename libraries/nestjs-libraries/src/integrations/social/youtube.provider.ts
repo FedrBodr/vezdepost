@@ -817,24 +817,34 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
     const youtubeClient = youtube(client);
 
     for (let attempt = 1; ; attempt++) {
+      let image: Buffer;
+      try {
+        image = await this.readOrFetch(thumbnail, {
+          maxBytes: SAFE_REMOTE_IMAGE_FETCH_MAX_BYTES,
+        });
+      } catch (err: any) {
+        console.log(
+          `YouTube thumbnail read failed (attempt ${attempt})`,
+          err?.message
+        );
+        if (
+          err instanceof BadBody ||
+          attempt === YoutubeProvider.THUMBNAIL_ATTEMPTS
+        ) {
+          return 'не удалось прочитать файл';
+        }
+        await timer(2000);
+        continue;
+      }
+
       try {
         setHeartbeatDetails('youtube: set thumbnail');
         await youtubeClient.thumbnails.set({
           videoId,
-          media: {
-            body: Readable.from(
-              await this.readOrFetch(thumbnail, {
-                maxBytes: SAFE_REMOTE_IMAGE_FETCH_MAX_BYTES,
-              })
-            ),
-          },
+          media: { body: Readable.from(image) },
         });
         return undefined;
       } catch (err: any) {
-        if (err instanceof BadBody) {
-          return 'не удалось прочитать файл';
-        }
-
         const status: number | undefined = err?.response?.status;
         const body = JSON.stringify(err?.response?.data || {});
         const handleError = this.handleErrors(body);
@@ -864,10 +874,16 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
           status >= 500 ||
           body.includes('rateLimitExceeded');
         if (!transient || attempt === YoutubeProvider.THUMBNAIL_ATTEMPTS) {
-          return (
-            handleError?.value ||
-            (transient ? 'YouTube не ответил' : 'YouTube не принял файл')
-          );
+          if (handleError) {
+            return handleError.value;
+          }
+          if (body.includes('quotaExceeded')) {
+            return 'исчерпан дневной лимит запросов к YouTube';
+          }
+          if (status === 429) {
+            return 'слишком много запросов к YouTube';
+          }
+          return transient ? 'YouTube не ответил' : 'YouTube не принял файл';
         }
 
         await timer(2000);

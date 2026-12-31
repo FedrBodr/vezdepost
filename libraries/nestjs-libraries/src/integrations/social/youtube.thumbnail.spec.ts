@@ -89,6 +89,11 @@ describe('YouTube cover', () => {
       'Your account is not verified, we have uploaded your video but we could not set the thumbnail. Please verify your account and try again',
     ],
     [
+      'a used up quota',
+      googleError(403, { error: { errors: [{ reason: 'quotaExceeded' }] } }),
+      'исчерпан дневной лимит запросов к YouTube',
+    ],
+    [
       'an answer we do not know',
       googleError(400, '<img src=x onerror=alert(1)>'),
       'YouTube не принял файл',
@@ -138,6 +143,35 @@ describe('YouTube cover', () => {
         'Видео опубликовано, обложка не установлена: YouTube не ответил. Добавьте её в YouTube Studio',
     });
     expect(setThumbnail).toHaveBeenCalledTimes(3);
+  });
+
+  it('names too many requests as the reason when they do not stop', async () => {
+    setThumbnail.mockRejectedValue(
+      googleError(429, { error: { errors: [{ reason: 'uploadRateLimitExceeded' }] } })
+    );
+
+    await expect(finalize()).resolves.toMatchObject({
+      notice:
+        'Видео опубликовано, обложка не установлена: слишком много запросов к YouTube. Добавьте её в YouTube Studio',
+    });
+    expect(setThumbnail).toHaveBeenCalledTimes(3);
+  });
+
+  it('reads a missing cover again, then names the file as the reason', async () => {
+    const read = vi
+      .spyOn(provider as any, 'readOrFetch')
+      .mockRejectedValue(
+        Object.assign(new Error('ENOENT: no such file'), { code: 'ENOENT' })
+      );
+
+    await expect(finalize()).resolves.toMatchObject({
+      status: 'completed',
+      releaseURL: LINK,
+      notice:
+        'Видео опубликовано, обложка не установлена: не удалось прочитать файл. Добавьте её в YouTube Studio',
+    });
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(setThumbnail).not.toHaveBeenCalled();
   });
 
   it('gives an unreadable cover its own reason', async () => {
