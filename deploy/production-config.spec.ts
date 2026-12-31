@@ -6,19 +6,13 @@ const readRootFile = (path: string) =>
   readFileSync(join(process.cwd(), path), 'utf8');
 
 describe('production configuration', () => {
-  it('keeps request-only X credentials optional and forwards optional PostHog values', () => {
+  it('keeps request-only X credentials optional and forwards optional values', () => {
     const override = readRootFile('docker-compose.override.yaml');
     const example = readRootFile('.env.example');
     const readme = readRootFile('deploy/README.md');
 
     expect(override).toContain("X_API_KEY: '${X_API_KEY:-}'");
     expect(override).toContain("X_API_SECRET: '${X_API_SECRET:-}'");
-    expect(override).toContain(
-      "NEXT_PUBLIC_POSTHOG_KEY: '${NEXT_PUBLIC_POSTHOG_KEY:-}'"
-    );
-    expect(override).toContain(
-      "NEXT_PUBLIC_POSTHOG_HOST: '${NEXT_PUBLIC_POSTHOG_HOST:-}'"
-    );
     expect(override).toContain(
       "MOBILE_ROUTE_ENABLED: '${MOBILE_ROUTE_ENABLED:-false}'"
     );
@@ -34,10 +28,6 @@ describe('production configuration', () => {
     expect(example).toContain('LEGAL_REQUISITES=""');
     expect(example).toContain('MAX_ASSISTANT_TOKEN=""');
     expect(example).toContain('MOBILE_ROUTE_ENABLED="false"');
-    expect(example).toContain('NEXT_PUBLIC_POSTHOG_KEY=""');
-    expect(example).toContain(
-      'NEXT_PUBLIC_POSTHOG_HOST="https://eu.i.posthog.com"'
-    );
     expect(readme).toContain('https://app.vezdepost.ru/integrations/social/x');
     expect(readme).toContain('OAuth 1.0a');
     expect(readme).toContain('Read and write');
@@ -157,14 +147,6 @@ describe('production configuration', () => {
     expect(caddyfile).toMatch(
       /vezdepost\.ru, www\.vezdepost\.ru \{[^}]*header Cache-Control "no-cache"[^}]*root \* \/srv\/landing/
     );
-  });
-
-  it('sends the app to the same GA4 stream as the landing', () => {
-    const override = readRootFile('docker-compose.override.yaml');
-    const landing = readRootFile('deploy/landing/index.html');
-
-    expect(override).toContain("GOOGLE_ANALYTICS_ID: 'G-NG6Q7F0Z9N'");
-    expect(landing).toContain('gtag/js?id=G-NG6Q7F0Z9N');
   });
 
   it('serves UTM-tagged short links on vezdepost.ru from a reloadable directory', () => {

@@ -26,7 +26,7 @@
   } catch (e) {}
 })();
 
-// конверсионные события в Метрику и GA4 — те же, что на лендинге
+// конверсионные события в Метрику — те же, что на лендинге
 document.addEventListener('click', function (e) {
   var a = e.target.closest ? e.target.closest('a') : null;
   if (!a) return;
@@ -36,7 +36,6 @@ document.addEventListener('click', function (e) {
     : null;
   if (!goal) return;
   if (typeof ym === 'function') ym(110559699, 'reachGoal', goal);
-  if (typeof gtag === 'function') gtag('event', goal, { link_url: a.href });
 });
 
 // Язык страницы блога переносится на главную, чтобы «Цены» из английской статьи

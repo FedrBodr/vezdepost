@@ -701,7 +701,6 @@ declare global {
       translations: Record<'ru' | 'en', Record<string, string>>;
     };
     ym?: (...args: unknown[]) => void;
-    gtag?: (...args: unknown[]) => void;
   }
 }
 
@@ -1115,8 +1114,7 @@ describe('client server install page', () => {
 
   it('sends the services_click goal for both contact buttons', () => {
     const ym = vi.fn();
-    const { document, window } = createInstall({ ym });
-    window.gtag = vi.fn();
+    const { document } = createInstall({ ym });
 
     for (const link of document.querySelectorAll<HTMLAnchorElement>('main .cta a')) {
       link.addEventListener('click', (event) => event.preventDefault());
@@ -1124,8 +1122,6 @@ describe('client server install page', () => {
     }
 
     expect(ym.mock.calls).toEqual(Array(4).fill([110559699, 'reachGoal', 'services_click']));
-    expect(window.gtag).toHaveBeenCalledTimes(4);
-    expect(window.gtag).toHaveBeenCalledWith('event', 'services_click', { link_url: 'https://t.me/FedrBodr' });
   });
 
   it('counts the app link as cta_app_click and the footer Telegram link as tg_footer_click', () => {

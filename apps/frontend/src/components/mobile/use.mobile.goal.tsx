@@ -8,7 +8,7 @@ export type MobileGoal =
   | 'mobile_quick_post_sent'
   | 'mobile_login_to_register';
 
-/** Product goals: PostHog/Plausible via useFireEvents plus a GTM dataLayer event. */
+/** Product goals: useFireEvents plus a dataLayer event. */
 export const useMobileGoal = () => {
   const fireEvents = useFireEvents();
   return useCallback(

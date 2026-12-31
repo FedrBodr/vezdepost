@@ -165,23 +165,18 @@ export const loadArticles = (lang = 'ru') => {
   return articles;
 };
 
-const GTM_HEAD = `<!-- Google Tag Manager -->
-<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
-new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
-j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
-'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
-})(window,document,'script','dataLayer','GTM-5JNQTLP2');</script>
-<!-- End Google Tag Manager -->
-<!-- Google Analytics 4 -->
-<script async src="https://www.googletagmanager.com/gtag/js?id=G-NG6Q7F0Z9N"></script>
-<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}
-gtag('js',new Date());gtag('config','G-NG6Q7F0Z9N');</script>
-<!-- End Google Analytics 4 -->`;
+const METRIKA_HEAD = `<!-- Yandex.Metrika counter -->
+<script>(function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
+m[i].l=1*new Date();
+for(var j=0;j<document.scripts.length;j++){if(document.scripts[j].src===r){return;}}
+k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)
+})(window,document,'script','https://mc.yandex.ru/metrika/tag.js?id=110559699','ym');
+ym(110559699,'init',{ssr:true,webvisor:true,clickmap:true,ecommerce:'dataLayer',referrer:document.referrer,url:location.href,accurateTrackBounce:true,trackLinks:true});</script>
+<!-- /Yandex.Metrika counter -->`;
 
-const GTM_BODY = `<!-- Google Tag Manager (noscript) -->
-<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-5JNQTLP2"
-height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
-<!-- End Google Tag Manager (noscript) -->`;
+const METRIKA_BODY = `<!-- Yandex.Metrika counter (noscript) -->
+<noscript><div><img src="https://mc.yandex.ru/watch/110559699" style="position:absolute; left:-9999px;" alt=""></div></noscript>
+<!-- /Yandex.Metrika counter (noscript) -->`;
 
 // paths — адрес этой же страницы на каждом языке: для hreflang и переключателя.
 const head = ({ lang, paths, title, description, url, ogType, ld, extra = '' }) => {
@@ -191,7 +186,7 @@ const head = ({ lang, paths, title, description, url, ogType, ld, extra = '' }) 
   return `<!doctype html>
 <html lang="${lang}">
 <head>
-${GTM_HEAD}
+${METRIKA_HEAD}
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
@@ -222,7 +217,7 @@ ${jsonLd(ld)}
 </script>
 </head>
 <body>
-${GTM_BODY}
+${METRIKA_BODY}
 
 <header class="site-header">
   <div class="wrap nav">
