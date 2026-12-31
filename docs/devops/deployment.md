@@ -187,7 +187,7 @@ the `pnpm install` cache layer on **any** file change. Mitigations:
   the wait = the Actions build failed: nothing is deployed and the marker stays
   (fix the build or push again). Only an unreachable `ghcr.io` falls back to
   the old local `docker compose up -d --build`. The package must be public
-  (pulled without credentials); `NEXT_PUBLIC_GTM_ID` is a repo Actions variable.
+  (pulled without credentials).
 - **Rollback image** — the containerd image store deletes the old image when
   `postiz-max:local` moves, so autodeploy tags the last image that passed
   readiness (`/var/lib/vezdepost-deployed-image`, written after the gate)

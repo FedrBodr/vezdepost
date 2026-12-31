@@ -49,6 +49,8 @@ const CLAIM_CONTACTS = [
 ];
 // The day the new seller and the offer go live.
 const EFFECTIVE = { iso: '2026-12-29', ru: '29 декабря 2026 года', en: 'December 29, 2026' };
+// The privacy policy has its own date: it changed with the analytics.
+const PRIVACY_EFFECTIVE = { ru: '31 декабря 2026 года', en: 'December 31, 2026' };
 
 const publicPages = (): Record<string, string> => {
   const pages: Record<string, string> = {
@@ -612,7 +614,7 @@ describe('privacy policy', () => {
     expect(document.title).toBe('Политика конфиденциальности — Vezdepost');
     expect(document.querySelector('#data h2')?.textContent).toBe('Какие данные мы обрабатываем');
     expect(document.querySelector('#contacts h2')?.textContent).toBe('Контакты');
-    expect(text).toContain(EFFECTIVE.ru);
+    expect(text).toContain(PRIVACY_EFFECTIVE.ru);
     expect(text).toContain('включая Pinterest');
   });
 
@@ -678,7 +680,7 @@ describe('privacy policy', () => {
     expect(operator?.textContent).toContain(LEGAL_ADDRESS.ru);
 
     window.__privacyI18n.applyLanguage('en');
-    expect(document.querySelector('.updated')?.textContent).toContain(EFFECTIVE.en);
+    expect(document.querySelector('.updated')?.textContent).toContain(PRIVACY_EFFECTIVE.en);
     expect(operator?.textContent).toContain('D. A. Fedorenko');
     expect(operator?.textContent).not.toContain('Федоренко');
     expect(operator?.textContent).toContain(LEGAL_ADDRESS.en);
@@ -727,7 +729,6 @@ declare global {
       translations: Record<'ru' | 'en', Record<string, string>>;
     };
     ym?: (...args: unknown[]) => void;
-    gtag?: (...args: unknown[]) => void;
   }
 }
 
@@ -1141,8 +1142,7 @@ describe('client server install page', () => {
 
   it('sends the services_click goal for both contact buttons', () => {
     const ym = vi.fn();
-    const { document, window } = createInstall({ ym });
-    window.gtag = vi.fn();
+    const { document } = createInstall({ ym });
 
     for (const link of document.querySelectorAll<HTMLAnchorElement>('main .cta a')) {
       link.addEventListener('click', (event) => event.preventDefault());
@@ -1150,8 +1150,6 @@ describe('client server install page', () => {
     }
 
     expect(ym.mock.calls).toEqual(Array(4).fill([110559699, 'reachGoal', 'services_click']));
-    expect(window.gtag).toHaveBeenCalledTimes(4);
-    expect(window.gtag).toHaveBeenCalledWith('event', 'services_click', { link_url: 'https://t.me/FedrBodr' });
   });
 
   it('counts the app link as cta_app_click and the footer Telegram link as tg_footer_click', () => {
