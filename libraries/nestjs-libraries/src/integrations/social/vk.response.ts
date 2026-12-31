@@ -7,6 +7,10 @@ type VkEnvelope<T> = {
   error?: { error_code?: number; error_msg?: string };
 };
 
+// Error 6, too many requests per second. VK did not execute the call, so
+// repeating just this call can not publish anything twice.
+export class VkRateLimitError extends Error {}
+
 export function unwrapVkResponse<T>(payload: unknown, method: string): T {
   const envelope = (payload || {}) as VkEnvelope<T>;
   if (envelope.error) {
@@ -20,9 +24,12 @@ export function unwrapVkResponse<T>(payload: unknown, method: string): T {
         message
       );
     }
-    // rate limits (too many requests, flood control, method limit): nothing
-    // was created, so a plain error lets the activity retry later
-    if ([6, 9, 29].includes(code)) {
+    if (code === 6) {
+      throw new VkRateLimitError(message);
+    }
+    // other limits (flood control, method limit): nothing was created, so a
+    // plain error lets the activity retry later
+    if ([9, 29].includes(code)) {
       throw new Error(message);
     }
     throw new BadBody('vk', JSON.stringify({ code }), {} as BodyInit, message);

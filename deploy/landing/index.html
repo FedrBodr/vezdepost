@@ -1,18 +1,14 @@
 <!doctype html>
 <html lang="ru" class="i18n-pending">
 <head>
-<!-- Google Tag Manager -->
-<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
-new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
-j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
-'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
-})(window,document,'script','dataLayer','GTM-5JNQTLP2');</script>
-<!-- End Google Tag Manager -->
-<!-- Google Analytics 4 -->
-<script async src="https://www.googletagmanager.com/gtag/js?id=G-NG6Q7F0Z9N"></script>
-<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}
-gtag('js',new Date());gtag('config','G-NG6Q7F0Z9N');</script>
-<!-- End Google Analytics 4 -->
+<!-- Yandex.Metrika counter -->
+<script>(function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
+m[i].l=1*new Date();
+for(var j=0;j<document.scripts.length;j++){if(document.scripts[j].src===r){return;}}
+k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)
+})(window,document,'script','https://mc.yandex.ru/metrika/tag.js?id=110559699','ym');
+ym(110559699,'init',{ssr:true,webvisor:true,clickmap:true,ecommerce:'dataLayer',referrer:document.referrer,url:location.href,accurateTrackBounce:true,trackLinks:true});</script>
+<!-- /Yandex.Metrika counter -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="yandex-verification" content="d52236b56c480f80">
@@ -82,6 +78,7 @@ gtag('js',new Date());gtag('config','G-NG6Q7F0Z9N');</script>
   .nav-links a { font-size: 14px; text-decoration: none; color: var(--dim); transition: color .15s; }
   .nav-links a:hover { color: var(--text); }
   .nav .btn { padding: 8px 18px; font-size: 14px; }
+  .nav-cta-short { display: none; }
   .language-switcher { display: flex; align-items: center; gap: 5px; color: var(--dim); font-size: 12px; }
   .language-switcher button { border: 0; padding: 5px 3px; background: transparent; color: var(--dim); font: inherit; font-weight: 700; cursor: pointer; }
   .language-switcher button:hover, .language-switcher button[aria-pressed="true"] { color: var(--text); }
@@ -89,13 +86,21 @@ gtag('js',new Date());gtag('config','G-NG6Q7F0Z9N');</script>
   /* Полное меню в одну строку помещается от 1060px, уже — короткое, как в блоге. */
   @media (max-width: 1059px) { .nav-wide { display: none; } }
   @media (max-width: 720px) {
-    .nav { gap: 12px; }
-    .nav-logo { margin-right: auto; }
-    .nav-links { display: none; }
-    .nav .btn { margin-left: 0; padding: 8px 12px; }
+    /* меню переезжает на вторую строку шапки: 60px + 40px */
+    .nav { flex-wrap: wrap; gap: 0 12px; height: auto; }
+    .nav-logo { height: 60px; margin-right: auto; }
+    .nav-links { order: 1; width: 100%; }
+    .nav-links a { line-height: 40px; }
+    .nav .btn { padding: 8px 12px; }
+    section { scroll-margin-top: 40px; }
+  }
+  /* полная подпись кнопки помещается от 443px */
+  @media (max-width: 480px) {
+    .nav-cta-full { display: none; }
+    .nav-cta-short { display: inline; }
   }
   @media (max-width: 430px) {
-    .nav { gap: 8px; }
+    .nav { gap: 0 8px; padding: 0 16px; }
     .nav-logo { font-size: 17px; }
     .nav .btn { font-size: 12px; padding: 7px 9px; }
   }
@@ -175,6 +180,9 @@ gtag('js',new Date());gtag('config','G-NG6Q7F0Z9N');</script>
   .steps.steps-4 { grid-template-columns: repeat(4, 1fr); }
   .step-num.done { background: linear-gradient(120deg, var(--accent2), var(--accent3)); }
   .services-cta { text-align: center; margin-top: 36px; }
+  .services-cta .btn { margin: 4px; }
+  .services-separate { margin: 28px auto 0; }
+  @media (max-width: 600px) { .services-cta .btn { display: block; max-width: 320px; margin: 10px auto; text-align: center; } }
   @media (max-width: 960px) { .steps.steps-4 { grid-template-columns: repeat(2, 1fr); } }
   @media (max-width: 600px) { .steps.steps-4 { grid-template-columns: 1fr; } }
 
@@ -223,10 +231,9 @@ gtag('js',new Date());gtag('config','G-NG6Q7F0Z9N');</script>
 <noscript><style>.i18n-pending body { visibility: visible; }</style></noscript>
 </head>
 <body>
-<!-- Google Tag Manager (noscript) -->
-<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-5JNQTLP2"
-height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
-<!-- End Google Tag Manager (noscript) -->
+<!-- Yandex.Metrika counter (noscript) -->
+<noscript><div><img src="https://mc.yandex.ru/watch/110559699" style="position:absolute; left:-9999px;" alt=""></div></noscript>
+<!-- /Yandex.Metrika counter (noscript) -->
 
 <header>
   <div class="wrap nav">
@@ -248,7 +255,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       <span aria-hidden="true">/</span>
       <button type="button" data-language="en" aria-pressed="false" data-i18n-aria-label="language.en" aria-label="Английский">EN</button>
     </div>
-    <a class="btn btn-primary" href="https://app.vezdepost.ru" data-i18n="nav.openApp">Открыть приложение</a>
+    <a class="btn btn-primary" href="https://app.vezdepost.ru" data-i18n-aria-label="nav.openApp" aria-label="Открыть приложение"><span class="nav-cta-full" data-i18n="nav.openApp">Открыть приложение</span><span class="nav-cta-short" data-i18n="nav.openAppShort">Открыть</span></a>
   </div>
 </header>
 
@@ -368,7 +375,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           <li data-i18n="pricing.selfHost.feature2">Docker-развёртывание</li>
           <li data-i18n="pricing.selfHost.feature3">Синхронизация с апстримом Postiz</li>
         </ul>
-        <a class="btn btn-ghost" href="https://github.com/FedrBodr/vezdepost" data-i18n="pricing.selfHost.instructions">Инструкция на GitHub</a>
+        <a class="btn btn-ghost" href="https://github.com/FedrBodr/vezdepost" data-i18n="pricing.selfHost.instructions">Код на GitHub</a>
       </div>
     </div>
     <p class="honest" data-i18n="pricing.honest">Честно: это не бизнес, а открытый проект. Автору сейчас ничего не нужно — серверы оплачены из его кармана на пару месяцев вперёд, а там посмотрим, как пойдёт. Если понадобится подписка, она покроет ровно расходы на инфраструктуру — без наценки. И только если проект по-настоящему вырастет, часть подписки пойдёт на время человека, который его поддерживает.</p>
@@ -410,34 +417,36 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
 <section id="services" class="alt">
   <div class="wrap">
-    <h2 data-i18n="services.title">Vezdepost на ваших серверах — под ключ</h2>
-    <p class="sub" data-i18n="services.subtitle">Разверну Vezdepost на вашей инфраструктуре, подключу нужные соцсети и настрою работу с ИИ-агентами. По сути это контент-машина на ваших данных: агенты готовят посты из ваших материалов, вы проверяете, Vezdepost публикует.</p>
+    <h2 data-i18n="services.title">Личный контент-конвейер на ваших серверах</h2>
+    <p class="sub" data-i18n="services.subtitle">Поставим Vezdepost на ваш сервер и подключим каналы: установка — от 90 000 ₽. Обновления и наблюдение за сервером — поддержка от 10 000 ₽ в месяц.</p>
     <div class="steps steps-4">
       <div class="step">
         <div class="step-num">1</div>
-        <h3 data-i18n="services.development.title">Развёртывание</h3>
-        <p data-i18n="services.development.body">Ставлю Vezdepost на ваш сервер: домен, HTTPS, бэкапы. Данные и доступы остаются у вас.</p>
+        <h3 data-i18n="services.development.title">Установка</h3>
+        <p data-i18n="services.development.body">Ставим Vezdepost на ваш сервер: адрес и HTTPS. Данные и доступы остаются у вас.</p>
       </div>
       <div class="step">
         <div class="step-num">2</div>
         <h3 data-i18n="services.revisions.title">Каналы</h3>
-        <p data-i18n="services.revisions.body">Подключаю нужные соцсети и мессенджеры — VK, Telegram, MAX и другие — к вашим аккаунтам.</p>
+        <p data-i18n="services.revisions.body">Подключаем до пяти каналов и страниц в Telegram, MAX и ВКонтакте.</p>
       </div>
       <div class="step">
         <div class="step-num">3</div>
-        <h3 data-i18n="services.production.title">ИИ-агенты</h3>
-        <p data-i18n="services.production.body">Настраиваю агентов на ваших материалах: тексты, база знаний, тон бренда. Черновики постов готовятся сами.</p>
+        <h3 data-i18n="services.production.title">Вы публикуете</h3>
+        <p data-i18n="services.production.body">Пишете пост один раз, Vezdepost публикует его по расписанию в подключённые каналы.</p>
       </div>
       <div class="step">
-        <div class="step-num done">✓</div>
-        <h3 data-i18n="services.metrics.title">Контент-машина</h3>
-        <p data-i18n="services.metrics.body">Вы утверждаете посты, Vezdepost публикует их по расписанию во все каналы и собирает аналитику.</p>
+        <div class="step-num">4</div>
+        <h3 data-i18n="services.metrics.title">Поддержка</h3>
+        <p data-i18n="services.metrics.body">Обновления, правки и наблюдение за серверами — отдельно, от 10 000 ₽ в месяц.</p>
       </div>
     </div>
+    <p class="sub services-separate" data-i18n="services.separate">Настройку ИИ-агентов и зарубежные площадки обсуждаем отдельно.</p>
     <div class="services-cta">
-      <a class="btn btn-primary" href="https://t.me/FedrBodr" data-i18n="services.discuss">Написать в Telegram</a>
+      <a class="btn btn-primary" href="/na-vashih-serverah/" data-i18n="services.terms">Условия и цены</a>
+      <a class="btn btn-ghost" href="https://t.me/FedrBodr" data-i18n="services.discuss">Написать в Telegram</a>
       <a class="btn btn-ghost" href="https://max.ru/u/f9LHodD0cOL-oGGq6mva4CI0F3eIz42cIU2zrs9EmgaoUJ3ax8eNHn4788U" data-i18n="services.discussMax">Написать в MAX</a>
-      <p class="sub" data-i18n="services.contactNote">Если интересно — пишите. В MAX захожу нечасто, там ответ может задержаться.</p>
+      <p class="sub" data-i18n="services.contactNote">Если интересно — пишите. В MAX отвечаем медленнее: заходим туда реже.</p>
     </div>
   </div>
 </section>
@@ -455,14 +464,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
 <footer>
   <span data-i18n-html="footer.body">Vezdepost — открытый AI-developed форк <a href="https://github.com/gitroomhq/postiz-app">Postiz</a> (AGPL-3.0), развиваемый <a href="https://t.me/FedrBodr">FedrBodr</a> с помощью Claude Code.<br>Исходный код: <a href="https://github.com/FedrBodr/vezdepost">github.com/FedrBodr/vezdepost</a></span>
-  <br><span data-i18n-html="footer.legal">ИП Рокина Татьяна Сергеевна · ИНН 433903178209 · ОГРНИП 326430000074285<br>Кировская область, г. Яранск · <a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/Tatasi3D">Telegram @Tatasi3D</a></span>
+  <br><span data-i18n-html="footer.legal">ИП Федоренко Дмитрий Александрович · ИНН 772373964340 · ОГРНИП 326774600702237<br>г. Москва · <a href="tel:+79265803341">+7 (926) 580-33-41</a> · <a href="https://t.me/FedrBodr">Telegram @FedrBodr</a></span>
   <br><span style="font-size:11px" data-i18n="footer.footnote">* через VK-провайдер апстрима, где доступен</span>
-  <br><a href="/blog/" data-i18n-href="nav.blogUrl" data-i18n="footer.blog">Блог: гайды по отложенному постингу</a> · <a href="/privacy" data-i18n="footer.privacy">Политика конфиденциальности</a>
+  <br><a href="/blog/" data-i18n-href="nav.blogUrl" data-i18n="footer.blog">Блог: гайды по отложенному постингу</a> · <a href="/privacy" data-i18n="footer.privacy">Политика конфиденциальности</a> · <a href="/terms/" data-i18n="footer.terms">Публичная оферта и условия использования</a>
 </footer>
 
 <script id="landing-i18n">
 (function () {
   var STORAGE_KEY = 'vezdepost-language';
+  // только нажатие RU/EN: в STORAGE_KEY блог кладёт и язык прочитанной статьи
+  var CHOICE_KEY = 'vezdepost-language-choice';
   var RUSSIAN_REGIONS = ['RU', 'BY', 'KZ', 'KG'];
   var currentLanguage = 'en';
   var translations = {
@@ -480,6 +491,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       'nav.blog': 'Блог',
       'nav.blogUrl': '/blog/',
       'nav.openApp': 'Открыть приложение',
+      'nav.openAppShort': 'Открыть',
       'hero.badge': 'Open source · AGPL-3.0 · сейчас бесплатно',
       'hero.tagline': 'Планируй и публикуй посты во все соцсети и мессенджеры из одного окна — по расписанию, с календарём и аналитикой.',
       'hero.channels': 'Telegram · MAX · X · Instagram · VK* · YouTube · и ещё 30+ платформ',
@@ -529,7 +541,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       'pricing.selfHost.feature1': 'Полный контроль над данными',
       'pricing.selfHost.feature2': 'Docker-развёртывание',
       'pricing.selfHost.feature3': 'Синхронизация с апстримом Postiz',
-      'pricing.selfHost.instructions': 'Инструкция на GitHub',
+      'pricing.selfHost.instructions': 'Код на GitHub',
       'pricing.honest': 'Честно: это не бизнес, а открытый проект. Автору сейчас ничего не нужно — серверы оплачены из его кармана на пару месяцев вперёд, а там посмотрим, как пойдёт. Если понадобится подписка, она покроет ровно расходы на инфраструктуру — без наценки. И только если проект по-настоящему вырастет, часть подписки пойдёт на время человека, который его поддерживает.',
       'faq.title': 'Частые вопросы',
       'faq.subtitle': 'Коротко о главном.',
@@ -545,26 +557,29 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       'faq.max.answer': 'MAX — российский мессенджер от VK. Vezdepost умеет публиковать посты в каналы MAX по расписанию — так же, как в Telegram.',
       'faq.ai.question': 'Что значит «AI-developed»?',
       'faq.ai.answer': 'Проект развивается с помощью Claude Code: бо́льшую часть кода пишет ИИ под контролем опытного инженера-практика. Это позволяет одному человеку поддерживать форк и быстро добавлять новые платформы.',
-      'services.title': 'Vezdepost на ваших серверах — под ключ',
-      'services.subtitle': 'Разверну Vezdepost на вашей инфраструктуре, подключу нужные соцсети и настрою работу с ИИ-агентами. По сути это контент-машина на ваших данных: агенты готовят посты из ваших материалов, вы проверяете, Vezdepost публикует.',
-      'services.development.title': 'Развёртывание',
-      'services.development.body': 'Ставлю Vezdepost на ваш сервер: домен, HTTPS, бэкапы. Данные и доступы остаются у вас.',
+      'services.title': 'Личный контент-конвейер на ваших серверах',
+      'services.subtitle': 'Поставим Vezdepost на ваш сервер и подключим каналы: установка — от 90 000 ₽. Обновления и наблюдение за сервером — поддержка от 10 000 ₽ в месяц.',
+      'services.development.title': 'Установка',
+      'services.development.body': 'Ставим Vezdepost на ваш сервер: адрес и HTTPS. Данные и доступы остаются у вас.',
       'services.revisions.title': 'Каналы',
-      'services.revisions.body': 'Подключаю нужные соцсети и мессенджеры — VK, Telegram, MAX и другие — к вашим аккаунтам.',
-      'services.production.title': 'ИИ-агенты',
-      'services.production.body': 'Настраиваю агентов на ваших материалах: тексты, база знаний, тон бренда. Черновики постов готовятся сами.',
-      'services.metrics.title': 'Контент-машина',
-      'services.metrics.body': 'Вы утверждаете посты, Vezdepost публикует их по расписанию во все каналы и собирает аналитику.',
+      'services.revisions.body': 'Подключаем до пяти каналов и страниц в Telegram, MAX и ВКонтакте.',
+      'services.production.title': 'Вы публикуете',
+      'services.production.body': 'Пишете пост один раз, Vezdepost публикует его по расписанию в подключённые каналы.',
+      'services.metrics.title': 'Поддержка',
+      'services.metrics.body': 'Обновления, правки и наблюдение за серверами — отдельно, от 10 000 ₽ в месяц.',
+      'services.separate': 'Настройку ИИ-агентов и зарубежные площадки обсуждаем отдельно.',
+      'services.terms': 'Условия и цены',
       'services.discuss': 'Написать в Telegram',
       'services.discussMax': 'Написать в MAX',
-      'services.contactNote': 'Если интересно — пишите. В MAX захожу нечасто, там ответ может задержаться.',
+      'services.contactNote': 'Если интересно — пишите. В MAX отвечаем медленнее: заходим туда реже.',
       'final.title': 'Попробуй прямо сейчас',
       'final.subtitle': 'Регистрация за минуту, карта не нужна.',
       'final.openApp': 'Открыть приложение',
       'footer.body': 'Vezdepost — открытый AI-developed форк <a href="https://github.com/gitroomhq/postiz-app">Postiz</a> (AGPL-3.0), развиваемый <a href="https://t.me/FedrBodr">FedrBodr</a> с помощью Claude Code.<br>Исходный код: <a href="https://github.com/FedrBodr/vezdepost">github.com/FedrBodr/vezdepost</a>',
-      'footer.legal': 'ИП Рокина Татьяна Сергеевна · ИНН 433903178209 · ОГРНИП 326430000074285<br>Кировская область, г. Яранск · <a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/Tatasi3D">Telegram @Tatasi3D</a>',
+      'footer.legal': 'ИП Федоренко Дмитрий Александрович · ИНН 772373964340 · ОГРНИП 326774600702237<br>г. Москва · <a href="tel:+79265803341">+7 (926) 580-33-41</a> · <a href="https://t.me/FedrBodr">Telegram @FedrBodr</a>',
       'footer.footnote': '* через VK-провайдер апстрима, где доступен',
       'footer.privacy': 'Политика конфиденциальности',
+      'footer.terms': 'Публичная оферта и условия использования',
       'footer.blog': 'Блог: гайды по отложенному постингу',
       'language.label': 'Язык',
       'language.ru': 'Русский',
@@ -584,6 +599,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       'nav.blog': 'Blog',
       'nav.blogUrl': '/blog/en/',
       'nav.openApp': 'Open the app',
+      'nav.openAppShort': 'Open',
       'hero.badge': 'Open source · AGPL-3.0 · free for now',
       'hero.tagline': 'Schedule and publish posts to every social network and messenger from one place — with scheduling, a calendar, and analytics.',
       'hero.channels': 'Telegram · MAX · X · Instagram · VK* · YouTube · and 30+ more platforms',
@@ -633,7 +649,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       'pricing.selfHost.feature1': 'Full control over your data',
       'pricing.selfHost.feature2': 'Docker deployment',
       'pricing.selfHost.feature3': 'Synced with upstream Postiz',
-      'pricing.selfHost.instructions': 'Instructions on GitHub',
+      'pricing.selfHost.instructions': 'Code on GitHub',
       'pricing.honest': 'Honestly, this is an open project, not a business. The author needs nothing from it right now: the servers are paid out of pocket for a few months, and then we will see how it goes. If a subscription becomes necessary, it will cover infrastructure costs only, with no markup. Only if the project genuinely grows would part of it support the time of the person maintaining it.',
       'faq.title': 'Frequently asked questions',
       'faq.subtitle': 'The essentials, briefly.',
@@ -649,26 +665,29 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       'faq.max.answer': 'MAX is a Russian messenger from VK. Vezdepost can publish scheduled posts to MAX channels just like it does for Telegram.',
       'faq.ai.question': 'What does “AI-developed” mean?',
       'faq.ai.answer': 'The project is developed with Claude Code: most of the code is written by AI under the supervision of an experienced practicing engineer. This lets one person maintain the fork and add platforms quickly.',
-      'services.title': 'Vezdepost on your own servers, set up for you',
-      'services.subtitle': 'I will deploy Vezdepost on your infrastructure, connect the social networks you need, and set up AI agents. In effect, a content machine running on your data: agents draft posts from your materials, you review them, and Vezdepost publishes.',
-      'services.development.title': 'Deployment',
-      'services.development.body': 'I install Vezdepost on your server with a domain, HTTPS, and backups. Your data and credentials stay with you.',
+      'services.title': 'A private content pipeline on your own servers',
+      'services.subtitle': 'We install Vezdepost on your server and connect your channels: installation from 90,000 ₽. Updates and server monitoring: support from 10,000 ₽ per month.',
+      'services.development.title': 'Installation',
+      'services.development.body': 'We install Vezdepost on your server: address and HTTPS. The data and access stay with you.',
       'services.revisions.title': 'Channels',
-      'services.revisions.body': 'I connect the social networks and messengers you need — VK, Telegram, MAX, and more — to your accounts.',
-      'services.production.title': 'AI agents',
-      'services.production.body': 'I set up agents on your materials: texts, knowledge base, brand voice. Post drafts get prepared automatically.',
-      'services.metrics.title': 'Content machine',
-      'services.metrics.body': 'You approve posts; Vezdepost publishes them on schedule to every channel and collects analytics.',
+      'services.revisions.body': 'We connect up to five channels and pages on Telegram, MAX and VK.',
+      'services.production.title': 'You publish',
+      'services.production.body': 'You write a post once, and Vezdepost publishes it on schedule to the connected channels.',
+      'services.metrics.title': 'Support',
+      'services.metrics.body': 'Updates, fixes and server monitoring are separate, from 10,000 ₽ per month.',
+      'services.separate': 'AI agents and platforms outside Russia are discussed separately.',
+      'services.terms': 'Terms and prices',
       'services.discuss': 'Message on Telegram',
       'services.discussMax': 'Message on MAX',
-      'services.contactNote': 'Interested? Get in touch. I check MAX less often, so replies there may take longer.',
+      'services.contactNote': 'If this sounds useful, message us. We reply more slowly on MAX: we check it less often.',
       'final.title': 'Try it now',
       'final.subtitle': 'Sign up in a minute. No card required.',
       'final.openApp': 'Open the app',
       'footer.body': 'Vezdepost is an open, AI-developed fork of <a href="https://github.com/gitroomhq/postiz-app">Postiz</a> (AGPL-3.0), maintained by <a href="https://t.me/FedrBodr">FedrBodr</a> with Claude Code.<br>Source code: <a href="https://github.com/FedrBodr/vezdepost">github.com/FedrBodr/vezdepost</a>',
-      'footer.legal': 'Sole proprietor T. S. Rokina · INN 433903178209 · OGRNIP 326430000074285<br>Yaransk, Kirov Region · <a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/Tatasi3D">Telegram @Tatasi3D</a>',
+      'footer.legal': 'Sole proprietor D. A. Fedorenko · INN 772373964340 · OGRNIP 326774600702237<br>Moscow · <a href="tel:+79265803341">+7 (926) 580-33-41</a> · <a href="https://t.me/FedrBodr">Telegram @FedrBodr</a>',
       'footer.footnote': '* through the upstream VK provider where available',
       'footer.privacy': 'Privacy Policy',
+      'footer.terms': 'Public Offer and Terms of Service',
       'footer.blog': 'Blog: post scheduling guides',
       'language.label': 'Language',
       'language.ru': 'Russian',
@@ -763,14 +782,12 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       if (persist) {
         try {
           window.localStorage.setItem(STORAGE_KEY, selected);
+          window.localStorage.setItem(CHOICE_KEY, selected);
         } catch (error) {}
         if (typeof window.ym === 'function') {
           window.ym(110559699, 'reachGoal', 'language_switch', {
             language: selected
           });
-        }
-        if (typeof window.gtag === 'function') {
-          window.gtag('event', 'language_switch', { language: selected });
         }
       }
     } finally {
@@ -839,8 +856,7 @@ window.addEventListener('load', function () {
 </script>
 
 <script>
-// конверсионные события: цели Метрики (создаются в интерфейсе Метрики) и
-// одноимённые события GA4 (ключевые события отмечаются в интерфейсе GA4)
+// конверсионные события: цели Метрики (создаются в интерфейсе Метрики)
 document.addEventListener('click', function (e) {
   var a = e.target.closest ? e.target.closest('a') : null;
   if (!a) return;
@@ -851,7 +867,22 @@ document.addEventListener('click', function (e) {
     : null;
   if (!goal) return;
   if (typeof ym === 'function') ym(110559699, 'reachGoal', goal);
-  if (typeof gtag === 'function') gtag('event', goal, { link_url: a.href });
+});
+</script>
+
+<script id="landing-app-lang">
+// Язык, выбранный кнопкой RU/EN, передаём приложению в ?lang=. Угаданный язык
+// и язык статьи блога не передаём. Тот же обработчик — в blog/blog.js.
+document.addEventListener('click', function (e) {
+  var a = e.target.closest ? e.target.closest('a') : null;
+  if (!a || a.origin !== 'https://app.vezdepost.ru') return;
+  try {
+    var language = localStorage.getItem('vezdepost-language-choice');
+    if (language !== 'ru' && language !== 'en') return;
+    var url = new URL(a.href);
+    url.searchParams.set('lang', language);
+    a.href = url.href;
+  } catch (error) {}
 });
 </script>
 </body>

@@ -6,19 +6,13 @@ const readRootFile = (path: string) =>
   readFileSync(join(process.cwd(), path), 'utf8');
 
 describe('production configuration', () => {
-  it('keeps request-only X credentials optional and forwards optional PostHog values', () => {
+  it('keeps request-only X credentials optional and forwards optional values', () => {
     const override = readRootFile('docker-compose.override.yaml');
     const example = readRootFile('.env.example');
     const readme = readRootFile('deploy/README.md');
 
     expect(override).toContain("X_API_KEY: '${X_API_KEY:-}'");
     expect(override).toContain("X_API_SECRET: '${X_API_SECRET:-}'");
-    expect(override).toContain(
-      "NEXT_PUBLIC_POSTHOG_KEY: '${NEXT_PUBLIC_POSTHOG_KEY:-}'"
-    );
-    expect(override).toContain(
-      "NEXT_PUBLIC_POSTHOG_HOST: '${NEXT_PUBLIC_POSTHOG_HOST:-}'"
-    );
     expect(override).toContain(
       "MOBILE_ROUTE_ENABLED: '${MOBILE_ROUTE_ENABLED:-false}'"
     );
@@ -29,16 +23,11 @@ describe('production configuration', () => {
       "MAX_ASSISTANT_BOT_NAME: '${MAX_ASSISTANT_BOT_NAME:-}'"
     );
     expect(override).toContain(
-      "LEGAL_REQUISITES: 'ИП Рокина Татьяна Сергеевна · ИНН 433903178209 · ОГРНИП 326430000074285 · Кировская область, г. Яранск · +7 (996) 362-05-14 · Telegram @Tatasi3D'"
+      "LEGAL_REQUISITES: 'ИП Федоренко Дмитрий Александрович · ИНН 772373964340 · ОГРНИП 326774600702237 · г. Москва · +7 (926) 580-33-41 · Telegram @FedrBodr'"
     );
-    expect(override).not.toContain('772373964340');
     expect(example).toContain('LEGAL_REQUISITES=""');
     expect(example).toContain('MAX_ASSISTANT_TOKEN=""');
     expect(example).toContain('MOBILE_ROUTE_ENABLED="false"');
-    expect(example).toContain('NEXT_PUBLIC_POSTHOG_KEY=""');
-    expect(example).toContain(
-      'NEXT_PUBLIC_POSTHOG_HOST="https://eu.i.posthog.com"'
-    );
     expect(readme).toContain('https://app.vezdepost.ru/integrations/social/x');
     expect(readme).toContain('OAuth 1.0a');
     expect(readme).toContain('Read and write');
@@ -50,7 +39,7 @@ describe('production configuration', () => {
     const example = readRootFile('.env.example');
     const readme = readRootFile('deploy/README.md');
     const productionAllowlist =
-      "ENABLED_SOCIAL_INTEGRATIONS: 'telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon'";
+      "ENABLED_SOCIAL_INTEGRATIONS: 'telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon,pinterest'";
 
     expect(base).toContain(
       "ENABLED_SOCIAL_INTEGRATIONS: '${ENABLED_SOCIAL_INTEGRATIONS:-}'"
@@ -60,16 +49,15 @@ describe('production configuration', () => {
     )?.[1];
 
     expect(override).toContain(productionAllowlist);
-    expect(configuredValue).toBe('telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon');
+    expect(configuredValue).toBe('telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon,pinterest');
     expect(configuredValue?.split(',')).not.toContain('x');
-    expect(configuredValue?.split(',')).not.toContain('pinterest');
     expect(example).toContain('ENABLED_SOCIAL_INTEGRATIONS=""');
     expect(example).toContain(
       'Blank or unset keeps every registered provider connectable.'
     );
-    expect(readme).toContain('telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon');
+    expect(readme).toContain('telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon,pinterest');
     expect(readme).toMatch(/X remains\s+request-only/);
-    expect(readme).toContain('Pinterest remains request-only');
+    expect(readme).not.toContain('Pinterest remains request-only');
     expect(readme).toContain('rtk docker compose config --quiet');
     expect(readme).toContain(
       'Unknown identifiers are ignored while valid identifiers remain enabled; a configured list containing only unknown identifiers fails closed and allows no new connections.'
@@ -161,14 +149,6 @@ describe('production configuration', () => {
     );
   });
 
-  it('sends the app to the same GA4 stream as the landing', () => {
-    const override = readRootFile('docker-compose.override.yaml');
-    const landing = readRootFile('deploy/landing/index.html');
-
-    expect(override).toContain("GOOGLE_ANALYTICS_ID: 'G-NG6Q7F0Z9N'");
-    expect(landing).toContain('gtag/js?id=G-NG6Q7F0Z9N');
-  });
-
   it('serves UTM-tagged short links on vezdepost.ru from a reloadable directory', () => {
     const caddyfile = readRootFile('deploy/Caddyfile');
     const override = readRootFile('docker-compose.override.yaml');
@@ -215,5 +195,29 @@ describe('production configuration', () => {
       expect(copy).toBeLessThan(install);
     }
     expect(install).toBeLessThan(dockerfile.indexOf('COPY . /app'));
+  });
+
+  it('lists the domains allowed as web callbacks of external apps', () => {
+    const override = readRootFile('docker-compose.override.yaml');
+
+    expect(override).toContain(
+      "DCR_VERIFIED_DOMAINS: 'claude.ai,claude.com,chatgpt.com,www.cursor.com'"
+    );
+  });
+
+  it('restricts external apps to the known ones', () => {
+    const override = readRootFile('docker-compose.override.yaml');
+    const example = readRootFile('.env.example');
+
+    expect(override).toContain("OAUTH_RESTRICT_APPS: 'true'");
+    expect(override).toContain("DCR_VERIFIED_SCHEMES: 'cursor'");
+    expect(override).toContain("OAUTH_TRUSTED_CLIENT_IDS: ''");
+    for (const name of [
+      'OAUTH_RESTRICT_APPS',
+      'DCR_VERIFIED_SCHEMES',
+      'OAUTH_TRUSTED_CLIENT_IDS',
+    ]) {
+      expect(example, `${name} is not described`).toContain(`# ${name}=`);
+    }
   });
 });

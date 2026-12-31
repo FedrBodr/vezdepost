@@ -62,7 +62,7 @@ describe('social adapter MediaSource contract', () => {
     [
       'vk.provider.ts',
       'withMediaSourceStream(',
-      'await this.fetch(\n                    isVideo',
+      'https://api.vk.com/method/photos.getWallUploadServer',
     ],
     [
       'vk.group.provider.ts',

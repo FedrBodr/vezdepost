@@ -3,9 +3,12 @@
 import { useCallback } from 'react';
 import { useFireEvents } from '@gitroom/helpers/utils/use.fire.events';
 
-export type MobileGoal = 'mobile_channel_added' | 'mobile_quick_post_sent';
+export type MobileGoal =
+  | 'mobile_channel_added'
+  | 'mobile_quick_post_sent'
+  | 'mobile_login_to_register';
 
-/** Product goals: PostHog/Plausible via useFireEvents plus a GTM dataLayer event. */
+/** Product goals: useFireEvents plus a dataLayer event. */
 export const useMobileGoal = () => {
   const fireEvents = useFireEvents();
   return useCallback(

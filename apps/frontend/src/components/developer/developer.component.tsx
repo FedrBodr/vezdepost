@@ -1,6 +1,6 @@
 'use client';
 
-import { FC, useCallback, useState } from 'react';
+import React, { FC, useCallback, useState } from 'react';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import useSWR from 'swr';
 import { useToaster } from '@gitroom/react/toaster/toaster';
@@ -150,7 +150,7 @@ export const DeveloperComponent: FC = () => {
 
   const updateApp = useCallback(async () => {
     try {
-      await fetch('/user/oauth-app', {
+      const response = await fetch('/user/oauth-app', {
         method: 'PUT',
         body: JSON.stringify({
           name,
@@ -159,6 +159,9 @@ export const DeveloperComponent: FC = () => {
           pictureId,
         }),
       });
+      if (!response.ok) {
+        throw new Error('Failed to update app');
+      }
       toaster.show('App updated', 'success');
       setEditing(false);
       mutate();
@@ -223,7 +226,7 @@ export const DeveloperComponent: FC = () => {
         <div className="text-[14px] text-textColor leading-[1.7]">
           {t(
             'oauth_app_note_line1',
-            'Create an OAuth App to let other Vezdepost users authorize your product to post on their behalf.'
+            'Create an OAuth App to connect your product to your Vezdepost organization. Other organizations can be connected only by apps from our trusted list.'
           )}
           <br />
           {t(
@@ -240,7 +243,7 @@ export const DeveloperComponent: FC = () => {
               <div className="text-[13px] text-customColor18 mt-[2px]">
                 {t(
                   'create_an_oauth_application',
-                  'Create an OAuth application to allow third-party integrations with Vezdepost on behalf of your users.'
+                  'Create an OAuth application to connect your product to your Vezdepost organization.'
                 )}
               </div>
             </div>
@@ -276,7 +279,7 @@ export const DeveloperComponent: FC = () => {
         <div className="text-[14px] text-textColor leading-[1.7]">
           {t(
             'oauth_app_note_line1',
-            'Create an OAuth App to let other Vezdepost users authorize your product to post on their behalf.'
+            'Create an OAuth App to connect your product to your Vezdepost organization. Other organizations can be connected only by apps from our trusted list.'
           )}
           <br />
           {t(
@@ -385,7 +388,7 @@ export const DeveloperComponent: FC = () => {
       <div className="text-[14px] text-textColor leading-[1.7]">
         {t(
           'oauth_app_note_line1',
-          'Create an OAuth App to let other Vezdepost users authorize your product to post on their behalf.'
+          'Create an OAuth App to connect your product to your Vezdepost organization. Other organizations can be connected only by apps from our trusted list.'
         )}
         <br />
         {t(

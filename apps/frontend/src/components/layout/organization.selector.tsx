@@ -71,8 +71,11 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
           {data?.length > 1 && (
             <div
               className={clsx(
-                'hidden py-[12px] px-[12px] group-hover:flex absolute top-[100%] end-0 w-max max-w-[400px] bg-third border-tableBorder border gap-[12px] cursor-pointer flex-col',
-                asOpenSelect ? '!flex !relative max-w-[500px] mx-auto mb-[10px]' : '',
+                'hidden py-[12px] px-[12px] group-hover:flex bg-third border-tableBorder border gap-[12px] cursor-pointer flex-col',
+                // a phone has no room to the left of the icon: use its whole width
+                asOpenSelect
+                  ? 'absolute top-[100%] end-0 w-max !flex !relative max-w-[500px] mx-auto mb-[10px]'
+                  : 'fixed start-[12px] end-[12px] z-[100] sm:absolute sm:start-auto sm:end-0 sm:top-[100%] sm:w-max sm:max-w-[400px]'
               )}
             >
               {withoutCurrent?.map(

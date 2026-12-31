@@ -16,22 +16,76 @@ import {
   isSupportedLanguage,
   languageCookieMaxAgeSeconds,
   languages,
+  LanguageSource,
+  languageSourceCookieName,
 } from '@gitroom/react/translation/i18n.config';
 import {
   DESKTOP_COOKIE,
+  isPhoneUserAgent,
   resolveMobileRedirect,
 } from '@gitroom/frontend/components/mobile/mobile.detect';
+import {
+  resolveAnonymousEntry,
+  RETURNING_COOKIE,
+} from '@gitroom/frontend/components/mobile/mobile.entry';
 acceptLanguage.languages(languages);
 
+// The source is stored next to the language. Without a (valid) one the cookie
+// dates from the time when a guess and a choice looked the same.
 export const resolveProxyLanguage = (
   cookieLanguage: string | undefined,
-  acceptLanguageHeader: string | null
-): string => {
-  if (typeof cookieLanguage !== 'undefined') {
-    return isSupportedLanguage(cookieLanguage) ? cookieLanguage : fallbackLng;
+  acceptLanguageHeader: string | null,
+  {
+    phone,
+    requested,
+    source,
+    keepUnmarked,
+  }: {
+    phone?: boolean;
+    requested?: string | null;
+    source?: string;
+    keepUnmarked?: boolean;
+  } = {}
+): { language: string; source?: LanguageSource } => {
+  if (source === 'chosen' && isSupportedLanguage(cookieLanguage)) {
+    return { language: cookieLanguage, source };
   }
 
-  return acceptLanguage.get(acceptLanguageHeader || '') || fallbackLng;
+  if (isSupportedLanguage(requested)) {
+    return { language: requested, source: 'auto' };
+  }
+
+  const detected =
+    acceptLanguage.get(acceptLanguageHeader || '') || fallbackLng;
+  // English on a phone is mostly the factory setting, not a choice
+  const guessed = phone && detected === fallbackLng ? 'ru' : detected;
+
+  if (typeof cookieLanguage === 'undefined') {
+    return { language: guessed, source: 'auto' };
+  }
+
+  if (!isSupportedLanguage(cookieLanguage)) {
+    return { language: fallbackLng, source: 'auto' };
+  }
+
+  if (source === 'chosen' || source === 'auto') {
+    return { language: cookieLanguage, source };
+  }
+
+  if (keepUnmarked) {
+    return { language: cookieLanguage };
+  }
+
+  // a language the proxy would not have guessed was chosen by the person
+  if (cookieLanguage !== detected && cookieLanguage !== guessed) {
+    return { language: cookieLanguage, source: 'chosen' };
+  }
+
+  // the English guessed in the past becomes Russian, once: the mark stops it
+  return {
+    language: cookieLanguage === fallbackLng ? 'ru' : cookieLanguage,
+    source: 'auto',
+  };
 };
 
 // Remember where an anonymous visitor came from on their first request; the
@@ -70,8 +124,38 @@ export const rememberFirstTouch = (
   return response;
 };
 
+// Lets a signed-out phone open sign-in instead of registration next time.
+const rememberSignedIn = (request: NextRequest, response: NextResponse) => {
+  if (!request.cookies.has('auth')) {
+    return response;
+  }
+
+  response.cookies.set({
+    name: RETURNING_COOKIE,
+    value: '1',
+    path: '/',
+    maxAge: 60 * 60 * 24 * 365,
+    sameSite: 'lax',
+    // behind Caddy the proxy sees plain http; the public scheme is in FRONTEND_URL
+    secure: !!process.env.FRONTEND_URL?.startsWith('https:'),
+    httpOnly: true,
+  });
+  return response;
+};
+
+const getAppHost = () => {
+  try {
+    return new URL(process.env.FRONTEND_URL || '').host;
+  } catch {
+    return '';
+  }
+};
+
 export async function proxy(request: NextRequest) {
-  return rememberFirstTouch(request, await routeRequest(request));
+  return rememberSignedIn(
+    request,
+    rememberFirstTouch(request, await routeRequest(request))
+  );
 }
 
 async function routeRequest(request: NextRequest) {
@@ -80,10 +164,22 @@ async function routeRequest(request: NextRequest) {
     request.cookies.get('auth') ||
     request.headers.get('auth') ||
     nextUrl.searchParams.get('loggedAuth');
-  const lng = resolveProxyLanguage(
+  const mobileEnabled = process.env.MOBILE_ROUTE_ENABLED === 'true';
+  const source = request.cookies.get(languageSourceCookieName)?.value;
+  const { language: lng, source: lngSource } = resolveProxyLanguage(
     request.cookies.get(cookieName)?.value,
     request.headers.get('Accept-Language') ||
-      request.headers.get('accept-language')
+      request.headers.get('accept-language'),
+    // the consent screen serves users of outside clients from all over the world
+    nextUrl.pathname.startsWith('/oauth/authorize')
+      ? { source, keepUnmarked: true }
+      : {
+          source,
+          phone:
+            mobileEnabled &&
+            isPhoneUserAgent(request.headers.get('user-agent')),
+          requested: nextUrl.searchParams.get('lang'),
+        }
   );
 
   const requestHeaders = new Headers(request.headers);
@@ -95,15 +191,21 @@ async function routeRequest(request: NextRequest) {
     },
   });
 
-  topResponse.cookies.set({
-    name: cookieName,
-    value: lng,
+  const languageCookie = {
     path: '/',
     maxAge: languageCookieMaxAgeSeconds,
-    sameSite: 'lax',
+    sameSite: 'lax' as const,
     secure: nextUrl.protocol === 'https:',
     httpOnly: false,
-  });
+  };
+  topResponse.cookies.set({ name: cookieName, value: lng, ...languageCookie });
+  if (lngSource) {
+    topResponse.cookies.set({
+      name: languageSourceCookieName,
+      value: lngSource,
+      ...languageCookie,
+    });
+  }
 
   if (nextUrl.pathname.startsWith('/modal/') && !authCookie) {
     return NextResponse.redirect(new URL(`/auth/login-required`, nextUrl.href));
@@ -159,7 +261,10 @@ async function routeRequest(request: NextRequest) {
   const url = new URL(nextUrl).search;
   if (!nextUrl.pathname.startsWith('/auth') && !authCookie) {
     const providers = ['google', 'settings'];
-    const findIndex = providers.find((p) => nextUrl.href.indexOf(p) > -1);
+    // by path and code: a utm tag or a bookmark is not a return from a service
+    const findIndex = nextUrl.searchParams.get('code')
+      ? providers.find((p) => nextUrl.pathname.indexOf(p) > -1)
+      : undefined;
     const additional = !findIndex
       ? ''
       : (url.indexOf('?') > -1 ? '&' : '?') +
@@ -169,8 +274,20 @@ async function routeRequest(request: NextRequest) {
             : 'github'
           : findIndex
         ).toUpperCase()}`;
+    const entry = findIndex
+      ? '/auth'
+      : resolveAnonymousEntry({
+          pathname: nextUrl.pathname,
+          searchParams: nextUrl.searchParams,
+          appHost: getAppHost(),
+          referer: request.headers.get('referer'),
+          userAgent: request.headers.get('user-agent'),
+          returning: request.cookies.has(RETURNING_COOKIE),
+          invited: request.cookies.has('org'),
+          enabled: mobileEnabled,
+        });
     return NextResponse.redirect(
-      new URL(`/auth${url}${additional}`, nextUrl.href)
+      new URL(`${entry}${url}${additional}`, nextUrl.href)
     );
   }
 
@@ -227,12 +344,15 @@ async function routeRequest(request: NextRequest) {
       return redirect;
     }
     if (nextUrl.pathname === '/') {
-      return NextResponse.redirect(
-        new URL(
-          !!process.env.IS_GENERAL ? '/launches' : `/analytics`,
-          nextUrl.href
-        )
+      const home = new URL(
+        !!process.env.IS_GENERAL ? '/launches' : `/analytics`,
+        nextUrl.href
       );
+      const requested = nextUrl.searchParams.get('lang');
+      if (isSupportedLanguage(requested)) {
+        home.searchParams.set('lang', requested);
+      }
+      return NextResponse.redirect(home);
     }
 
     const mobileTarget = resolveMobileRedirect({
@@ -240,7 +360,7 @@ async function routeRequest(request: NextRequest) {
       search: nextUrl.search,
       userAgent: request.headers.get('user-agent'),
       desktopCookie: request.cookies.get(DESKTOP_COOKIE)?.value,
-      enabled: process.env.MOBILE_ROUTE_ENABLED === 'true',
+      enabled: mobileEnabled,
     });
     if (mobileTarget) {
       return NextResponse.redirect(new URL(mobileTarget, nextUrl.href));

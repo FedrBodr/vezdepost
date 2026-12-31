@@ -47,4 +47,30 @@ describe('MaxAssistantButton', () => {
     const { container } = render(<MaxAssistantButton />);
     expect(container.innerHTML).toBe('');
   });
+
+  it('shows its label by default', () => {
+    render(<MaxAssistantButton />);
+    expect(screen.getByText('Постить из MAX')).toBeTruthy();
+  });
+
+  it('compact hides the label but keeps the name, the size and the bot', async () => {
+    const tab = { close: vi.fn(), location: { href: '' } };
+    window.open = vi.fn(() => tab as any);
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ url: 'https://max.ru/bot?start=c' }),
+    });
+    render(<MaxAssistantButton compact />);
+    const button = screen.getByRole('button', { name: 'Постить из MAX' });
+    expect(screen.queryByText('Постить из MAX')).toBeNull();
+    expect(button.className).toContain('w-[44px]');
+    expect(button.className).toContain('h-[44px]');
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(tab.location.href).toBe('https://max.ru/bot?start=c')
+    );
+    expect(fetchMock).toHaveBeenCalledWith('/assistant/link/max', {
+      method: 'POST',
+    });
+  });
 });

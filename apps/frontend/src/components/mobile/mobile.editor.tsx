@@ -159,8 +159,13 @@ const LinkSheet: FC<{
     >
       <input
         autoFocus
-        type="url"
+        // Not "url" or "text": Chrome on Android shows its passwords, cards and
+        // addresses bar above the keyboard for both, even with autofill off.
+        type="search"
+        name="post-link"
+        autoComplete="off"
         inputMode="url"
+        enterKeyHint="done"
         autoCapitalize="none"
         autoCorrect="off"
         spellCheck={false}
@@ -169,7 +174,7 @@ const LinkSheet: FC<{
         onChange={(event) => setUrl(event.target.value)}
         placeholder="https://"
         aria-label={t('mobile_editor_link_address', 'Адрес ссылки')}
-        className="h-[44px] rounded-[10px] bg-newBgColor px-[12px] text-[16px] text-newTextColor outline-none"
+        className="h-[44px] rounded-[10px] bg-newBgColor px-[12px] text-[16px] text-newTextColor outline-none [&::-webkit-search-cancel-button]:hidden"
       />
       {invalid && (
         <div role="alert" className="text-[13px] text-amber-400">
@@ -273,10 +278,11 @@ export const MobileEditor: FC<{
       }
       // A bare domain ("vk.com") gets https://: the server keeps only
       // http(s) links, so a scheme-less href would be dropped on save.
-      const url =
-        typed && !/^[a-z][a-z0-9+.-]*:/i.test(typed)
-          ? `https://${typed}`
-          : typed;
+      // "vezdepost.ru:8080" is a host with a port, not a scheme.
+      const hasScheme =
+        /^[a-z][a-z0-9+.-]*:/i.test(typed) &&
+        !/^[a-z0-9-]+(\.[a-z0-9-]+)+:\d{1,5}([/?#]|$)/i.test(typed);
+      const url = typed && !hasScheme ? `https://${typed}` : typed;
       // The address goes through the desktop link rules (setLink's
       // isAllowedUri) before anything is inserted; a rejected one keeps the
       // sheet open instead of leaving an empty or unsafe link behind.

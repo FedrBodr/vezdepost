@@ -167,12 +167,12 @@ describe('VkGroupContinue', () => {
         'Публикации размещаются от имени выбранного сообщества.',
       ],
       vk_group_photo_limit: [
-        'VK Group supports up to 10 photographs per post.',
-        '«ВКонтакте (сообщество)» поддерживает не более 10 фотографий в одной публикации.',
+        'VK Group supports up to 10 photographs and videos per post.',
+        '«ВКонтакте (сообщество)» поддерживает не более 10 фотографий и видео в одной публикации.',
       ],
-      vk_group_video_unsupported: [
-        'VK Group does not support video posts.',
-        '«ВКонтакте (сообщество)» не поддерживает публикации с видео.',
+      vk_group_video_supported: [
+        'MP4 videos need access to community videos, which VK may refuse.',
+        'Для видео MP4 нужен доступ к видео сообщества, ВКонтакте может его не дать.',
       ],
       vk_group_no_managed_communities: [
         'No managed VK communities were found.',
@@ -201,22 +201,22 @@ describe('VkGroupContinue', () => {
       'en',
       [
         'How VK Group authorization works',
-        'Authorize with VK. Vezdepost requests basic account information plus only the communities, wall, and photos permissions needed for this integration.',
+        'Authorize with VK. Vezdepost requests basic account information plus only the communities, wall, photos, videos, and statistics permissions needed for this integration.',
         'Choose one community where this VK account is an administrator.',
         'Posts are published on behalf of the selected community.',
-        'VK Group supports up to 10 photographs per post.',
-        'VK Group does not support video posts.',
+        'VK Group supports up to 10 photographs and videos per post.',
+        'MP4 videos need access to community videos, which VK may refuse.',
       ],
     ],
     [
       'ru',
       [
         'Как работает авторизация «ВКонтакте (сообщество)»',
-        'Авторизуйтесь через VK. Vezdepost запросит основные данные аккаунта и только права на сообщества, стену и фотографии, необходимые для этой интеграции.',
+        'Авторизуйтесь через VK. Vezdepost запросит основные данные аккаунта и только права на сообщества, стену, фотографии, видео и статистику, необходимые для этой интеграции.',
         'Выберите одно сообщество, в котором этот аккаунт VK является администратором.',
         'Публикации размещаются от имени выбранного сообщества.',
-        '«ВКонтакте (сообщество)» поддерживает не более 10 фотографий в одной публикации.',
-        '«ВКонтакте (сообщество)» не поддерживает публикации с видео.',
+        '«ВКонтакте (сообщество)» поддерживает не более 10 фотографий и видео в одной публикации.',
+        'Для видео MP4 нужен доступ к видео сообщества, ВКонтакте может его не дать.',
       ],
     ],
   ] as const)(

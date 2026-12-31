@@ -65,7 +65,8 @@ export function Register() {
       setShow(true);
     }
   }, [provider, code]);
-  if (!code && !provider) {
+  // a code means nothing without the service that issued it
+  if (!provider) {
     return <RegisterAfter token="" provider="LOCAL" />;
   }
   if (!show) {

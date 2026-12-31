@@ -12,12 +12,12 @@ Server: 201.51.7.50 (`~/postiz-app`, branch `prod`).
 The hosted Vezdepost connection allowlist is tracked in
 `docker-compose.override.yaml` as:
 
-`telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon`
+`telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon,pinterest`
 
 The application still shows other registered adapters as request-only. X remains
 request-only until production OAuth credentials and API credits are configured.
-Pinterest remains request-only until Standard access and public readiness are
-verified.
+Pinterest has been on Standard access since October 2026: Pins it creates are
+public.
 Unknown identifiers are ignored while valid identifiers remain enabled; a configured list containing only unknown identifiers fails closed and allows no new connections.
 Adding a hosted provider requires both an end-to-end production connection check
 and an explicit update to this tracked list and `deploy/production-config.spec.ts`.
@@ -59,66 +59,6 @@ Put the app's **API Key** in `X_API_KEY` and its **API Key Secret** in
 `X_API_SECRET`. Purchase API credits and set a spending limit in the X console
 before connecting the channel. Never commit the real values or paste them into
 chat or logs.
-
-## PostHog
-
-Set the public frontend values `NEXT_PUBLIC_POSTHOG_KEY` and
-`NEXT_PUBLIC_POSTHOG_HOST` in the server `.env`. Analytics remains safely
-disabled when either value is absent.
-
-Apply the EU Cloud configuration through the numbered production script:
-
-```bash
-scp -q -o BatchMode=yes -o ConnectTimeout=10 docs/server-scripts/14-configure-posthog.sh vezdepost:/tmp/vezdepost-configure-posthog.sh
-ssh -tt -o BatchMode=yes -o ConnectTimeout=10 vezdepost \
-  'status=0; bash /tmp/vezdepost-configure-posthog.sh || status=$?; rm -f /tmp/vezdepost-configure-posthog.sh; exit "$status"'
-```
-
-Enter the `phc_` project token at the hidden prompt. The script updates `.env`
-without printing the token, validates Compose, and recreates only `postiz`
-without rebuilding the image. Copying first is required: piping the script into
-`ssh` would occupy standard input and prevent the hidden remote prompt from
-receiving the token.
-
-### Unavailable-channel demand
-
-Create a PostHog dashboard named `Unavailable channel demand`. Create the
-saved Trends insight `Unavailable channel demand — all-time unique users`, add
-it to that dashboard, and configure it with:
-
-- event `platform_request_clicked`;
-- event-property filter `source = unavailable_channel`;
-- aggregation `Unique users`;
-- event-property breakdown `platform`;
-- date range `All time`.
-
-This breakdown is the demand dashboard only. Do not attach one alert to the
-breakdown and assume it tracks each platform independently: PostHog keeps one
-alert state for the insight and can report only the first breaching breakdown.
-
-For each platform selected for monitoring, create an explicit
-platform-filtered non-time-series Trends aggregate using the same event,
-`source = unavailable_channel`, `aggregation = Unique users`, and `All time`
-date range. Add an event-property filter named `platform` and select the exact
-stable identifier displayed for that provider in the saved breakdown dashboard.
-Use a Bold number or another non-time-series aggregate; a time-series alert
-evaluates an interval rather than lifetime cumulative demand.
-
-Attach one absolute `has value` alert to each explicit platform aggregate:
-
-1. set the upper bound to `9` because PostHog uses strict `>` comparison and
-   must fire when the value becomes 10;
-2. select the desired hourly or daily check cadence;
-3. subscribe the Vezdepost owner's existing PostHog user so the owner receives
-   email and in-app notification;
-4. when the first threshold email arrives, disable the alert immediately,
-   because a cumulative breached insight re-notifies on each scheduled check;
-5. use the breakdown dashboard to assign the freed slot to the next candidate.
-
-The free tier permits five alerts per organization, not per project. Alert
-checks are asynchronous and do not fire synchronously on the tenth click.
-Exact automatic one-shot notification for every platform requires external
-state or automation and is intentionally not part of this deployment.
 
 ## Tumblr
 
@@ -180,9 +120,10 @@ The provider requests only `boards:read`, `boards:write`, `pins:read`,
 `PINTEREST_CLIENT_SECRET` through the guarded script; enter both values only at
 its hidden prompts.
 
-Trial access is used to validate OAuth, the authenticated Business account,
-board discovery, and an unpublished draft. Do not publish a public Pin until
-Standard access is active and the user explicitly approves the test.
+The app has Standard access. Under Trial access Pinterest rejects every Pin with
+"Apps with Trial access may not create Pins in production"; if that error comes
+back, the app was downgraded: remove `pinterest` from the allowlist and check the
+app card in the Pinterest developer portal.
 
 Copy the script first so that the interactive SSH session can use standard
 input for the two hidden prompts. Start the guarded deployment before pushing

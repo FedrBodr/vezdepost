@@ -16,8 +16,8 @@ import { fileURLToPath } from 'node:url';
 const SITE = 'https://vezdepost.ru';
 const AUTHOR_URL = 'https://t.me/FedrBodr';
 const OG_IMAGE = `${SITE}/assets/vezdepost-og.png`;
-// Public seller requisites. The address is the region and town only, never a street.
-const LEGAL_CONTACTS = '<a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/Tatasi3D">Telegram @Tatasi3D</a>';
+// Public seller requisites. The address is the city only, never a street.
+const LEGAL_CONTACTS = '<a href="tel:+79265803341">+7 (926) 580-33-41</a> · <a href="https://t.me/FedrBodr">Telegram @FedrBodr</a>';
 
 const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 const MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -34,9 +34,10 @@ const LOCALES = {
     menuLabel: 'Разделы сайта',
     languageLabel: 'Язык',
     openApp: 'Открыть приложение',
+    openAppShort: 'Открыть',
     footerAbout: 'Vezdepost — открытый планировщик постов для Telegram, MAX, VK и 30+ платформ. Форк <a href="https://github.com/gitroomhq/postiz-app">Postiz</a> (AGPL-3.0), исходный код — <a href="https://github.com/FedrBodr/vezdepost">github.com/FedrBodr/vezdepost</a>.',
-    footerLinks: { home: 'Главная', privacy: 'Политика конфиденциальности', contact: 'Написать автору' },
-    legal: `ИП Рокина Татьяна Сергеевна · ИНН 433903178209 · ОГРНИП 326430000074285<br>Кировская область, г. Яранск · ${LEGAL_CONTACTS}`,
+    footerLinks: { home: 'Главная', privacy: 'Политика конфиденциальности', terms: 'Публичная оферта', contact: 'Написать автору' },
+    legal: `ИП Федоренко Дмитрий Александрович · ИНН 772373964340 · ОГРНИП 326774600702237<br>г. Москва · ${LEGAL_CONTACTS}`,
     ctaLabel: 'Попробовать Vezdepost',
     ctaTitle: 'Один пост — сразу в Telegram, MAX и VK',
     ctaText: 'Vezdepost публикует по расписанию во все подключённые каналы из одного окна. Сейчас бесплатно, код открыт.',
@@ -63,9 +64,10 @@ const LOCALES = {
     menuLabel: 'Site sections',
     languageLabel: 'Language',
     openApp: 'Open the app',
+    openAppShort: 'Open',
     footerAbout: 'Vezdepost is an open-source post scheduler for Telegram, MAX, VK, and 30+ platforms. A fork of <a href="https://github.com/gitroomhq/postiz-app">Postiz</a> (AGPL-3.0); source code: <a href="https://github.com/FedrBodr/vezdepost">github.com/FedrBodr/vezdepost</a>.',
-    footerLinks: { home: 'Home', privacy: 'Privacy Policy', contact: 'Message the author' },
-    legal: `Sole proprietor T. S. Rokina · INN 433903178209 · OGRNIP 326430000074285<br>Yaransk, Kirov Region · ${LEGAL_CONTACTS}`,
+    footerLinks: { home: 'Home', privacy: 'Privacy Policy', terms: 'Public Offer', contact: 'Message the author' },
+    legal: `Sole proprietor D. A. Fedorenko · INN 772373964340 · OGRNIP 326774600702237<br>Moscow · ${LEGAL_CONTACTS}`,
     ctaLabel: 'Try Vezdepost',
     ctaTitle: 'One post, straight to Telegram, MAX, and VK',
     ctaText: 'Vezdepost publishes on schedule to all your connected channels from one place. Free for now, open source.',
@@ -163,23 +165,18 @@ export const loadArticles = (lang = 'ru') => {
   return articles;
 };
 
-const GTM_HEAD = `<!-- Google Tag Manager -->
-<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
-new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
-j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
-'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
-})(window,document,'script','dataLayer','GTM-5JNQTLP2');</script>
-<!-- End Google Tag Manager -->
-<!-- Google Analytics 4 -->
-<script async src="https://www.googletagmanager.com/gtag/js?id=G-NG6Q7F0Z9N"></script>
-<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}
-gtag('js',new Date());gtag('config','G-NG6Q7F0Z9N');</script>
-<!-- End Google Analytics 4 -->`;
+const METRIKA_HEAD = `<!-- Yandex.Metrika counter -->
+<script>(function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
+m[i].l=1*new Date();
+for(var j=0;j<document.scripts.length;j++){if(document.scripts[j].src===r){return;}}
+k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)
+})(window,document,'script','https://mc.yandex.ru/metrika/tag.js?id=110559699','ym');
+ym(110559699,'init',{ssr:true,webvisor:true,clickmap:true,ecommerce:'dataLayer',referrer:document.referrer,url:location.href,accurateTrackBounce:true,trackLinks:true});</script>
+<!-- /Yandex.Metrika counter -->`;
 
-const GTM_BODY = `<!-- Google Tag Manager (noscript) -->
-<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-5JNQTLP2"
-height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
-<!-- End Google Tag Manager (noscript) -->`;
+const METRIKA_BODY = `<!-- Yandex.Metrika counter (noscript) -->
+<noscript><div><img src="https://mc.yandex.ru/watch/110559699" style="position:absolute; left:-9999px;" alt=""></div></noscript>
+<!-- /Yandex.Metrika counter (noscript) -->`;
 
 // paths — адрес этой же страницы на каждом языке: для hreflang и переключателя.
 const head = ({ lang, paths, title, description, url, ogType, ld, extra = '' }) => {
@@ -189,7 +186,7 @@ const head = ({ lang, paths, title, description, url, ogType, ld, extra = '' }) 
   return `<!doctype html>
 <html lang="${lang}">
 <head>
-${GTM_HEAD}
+${METRIKA_HEAD}
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
@@ -220,7 +217,7 @@ ${jsonLd(ld)}
 </script>
 </head>
 <body>
-${GTM_BODY}
+${METRIKA_BODY}
 
 <header class="site-header">
   <div class="wrap nav">
@@ -242,7 +239,7 @@ ${GTM_BODY}
       <span aria-hidden="true">/</span>
       ${languageLink('en', 'English')}
     </div>
-    <a class="btn btn-primary btn-small" href="https://app.vezdepost.ru">${t.openApp}</a>
+    <a class="btn btn-primary btn-small" href="https://app.vezdepost.ru" aria-label="${t.openApp}"><span class="nav-cta-full">${t.openApp}</span><span class="nav-cta-short">${t.openAppShort}</span></a>
   </div>
 </header>
 `;
@@ -252,7 +249,7 @@ const footer = (t) => `
 <footer class="site-footer">
   <div class="wrap">
     <p>${t.footerAbout}</p>
-    <p><a href="/">${t.footerLinks.home}</a> · <a href="${t.base}">${t.menu.blog}</a> · <a href="/privacy">${t.footerLinks.privacy}</a> · <a href="https://t.me/FedrBodr">${t.footerLinks.contact}</a></p>
+    <p><a href="/">${t.footerLinks.home}</a> · <a href="${t.base}">${t.menu.blog}</a> · <a href="/privacy">${t.footerLinks.privacy}</a> · <a href="/terms/">${t.footerLinks.terms}</a> · <a href="https://t.me/FedrBodr">${t.footerLinks.contact}</a></p>
     <p>${t.legal}</p>
   </div>
 </footer>

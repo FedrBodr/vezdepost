@@ -26,7 +26,7 @@
   } catch (e) {}
 })();
 
-// конверсионные события в Метрику и GA4 — те же, что на лендинге
+// конверсионные события в Метрику — те же, что на лендинге
 document.addEventListener('click', function (e) {
   var a = e.target.closest ? e.target.closest('a') : null;
   if (!a) return;
@@ -36,7 +36,6 @@ document.addEventListener('click', function (e) {
     : null;
   if (!goal) return;
   if (typeof ym === 'function') ym(110559699, 'reachGoal', goal);
-  if (typeof gtag === 'function') gtag('event', goal, { link_url: a.href });
 });
 
 // Язык страницы блога переносится на главную, чтобы «Цены» из английской статьи
@@ -46,5 +45,28 @@ document.addEventListener('click', function (e) {
   if (!a || a.origin !== location.origin || a.pathname.indexOf('/blog/') === 0) return;
   try {
     localStorage.setItem('vezdepost-language', document.documentElement.lang);
+  } catch (error) {}
+});
+
+// Нажатие RU/EN — выбор языка, его запоминаем так же, как кнопки лендинга.
+document.addEventListener('click', function (e) {
+  var a = e.target.closest ? e.target.closest('.language-switcher a') : null;
+  if (!a) return;
+  try {
+    localStorage.setItem('vezdepost-language-choice', a.hreflang);
+  } catch (error) {}
+});
+
+// Выбранный язык передаём приложению в ?lang=, язык статьи — нет.
+// Тот же обработчик — в deploy/landing/index.html (landing-app-lang).
+document.addEventListener('click', function (e) {
+  var a = e.target.closest ? e.target.closest('a') : null;
+  if (!a || a.origin !== 'https://app.vezdepost.ru') return;
+  try {
+    var language = localStorage.getItem('vezdepost-language-choice');
+    if (language !== 'ru' && language !== 'en') return;
+    var url = new URL(a.href);
+    url.searchParams.set('lang', language);
+    a.href = url.href;
   } catch (error) {}
 });
