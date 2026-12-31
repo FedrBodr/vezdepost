@@ -899,16 +899,18 @@ describe('terms of service and public offer', () => {
   });
 });
 
-// The proposed tariffs, pending the owner's approval. This table is the
+// The tariffs approved by the owner on 2026-12-31. This table is the
 // reference: change a value here and the tests list every place on the landing,
 // in the offer and in llms.txt that still shows the old one.
 const TARIFFS = {
   free: { month: 0, year: 0, channels: 3, posts: 50 },
-  plus: { month: 290, year: 2900, channels: 10 },
-  team: { month: 790, year: 7900, channels: 30 },
+  plus: { month: 300, year: 3000, channels: 10 },
+  team: { month: 1190, year: 11900, channels: 30 },
 };
 const NOTICE_DAYS = 30;
-const EARLY_USER_MONTHS = 12;
+// Early users: approved on 2026-12-29, for accounts within the channel cap.
+const EARLY_USER_MONTHS = 6;
+const EARLY_USER_CHANNELS = 30;
 
 describe('tariffs on the landing and in the offer', () => {
   const languages = ['ru', 'en'] as const;
@@ -952,6 +954,17 @@ describe('tariffs on the landing and in the offer', () => {
   const offerPrice = (language: Language) =>
     normalize(offer(language).document.querySelector('#price')?.textContent);
 
+  const faq = (language: Language) =>
+    landing(language).window.__landingI18n.translations[language]['faq.free.answer'];
+  const pricing = (language: Language) =>
+    normalize(landing(language).document.querySelector('#pricing')?.textContent);
+  const llmsPrice = () =>
+    normalize(
+      readFileSync(join(process.cwd(), 'deploy/landing/llms.txt'), 'utf8')
+        .split('\n')
+        .find((line) => line.startsWith('- Цена:'))
+    );
+
   it('charges ten months for a year', () => {
     for (const { month, year } of Object.values(TARIFFS)) {
       expect(year).toBe(month * 10);
@@ -982,12 +995,10 @@ describe('tariffs on the landing and in the offer', () => {
   });
 
   it('repeats the same prices and limits in llms.txt', () => {
-    const text = normalize(
-      readFileSync(join(process.cwd(), 'deploy/landing/llms.txt'), 'utf8')
-    );
+    const text = llmsPrice();
+    const { plus, team } = TARIFFS;
+    expect(amounts(text)).toEqual([plus.month, plus.year, team.month, team.year]);
     for (const plan of ['plus', 'team'] as const) {
-      expect(text).toContain(money('ru', TARIFFS[plan].month));
-      expect(text).toContain(money('ru', TARIFFS[plan].year));
       expect(text).toMatch(channels('ru', TARIFFS[plan].channels));
     }
     expect(text).toMatch(channels('ru', TARIFFS.free.channels));
@@ -1113,16 +1124,41 @@ describe('tariffs on the landing and in the offer', () => {
     );
   });
 
+  it.each(languages)('defines a publication next to the limit in the %s offer and FAQ', (language) => {
+    const definition =
+      language === 'ru'
+        ? /до 50 публикаций в месяц\. Публикация — это выход поста в одном канале: один пост в три канала — это три публикации\./
+        : /up to 50 publications (a|per) month\. A publication is a post going out in one channel: one post sent to three channels is three publications\./;
+    expect(faq(language)).toMatch(definition);
+    expect(offerPrice(language)).toMatch(definition);
+  });
+
   it.each(languages)('keeps the early users promise the same in %s', (language) => {
     const promise =
       language === 'ru'
-        ? new RegExp(`${EARLY_USER_MONTHS} месяцев`)
-        : new RegExp(`${EARLY_USER_MONTHS} months`);
-    expect(card(language, 'free')).toMatch(promise);
-    expect(offerPrice(language)).toMatch(promise);
-    expect(
-      landing(language).window.__landingI18n.translations[language]['faq.free.answer']
-    ).toMatch(promise);
+        ? new RegExp(`${EARLY_USER_MONTHS} месяцев.{0,60}без лимитов, если в аккаунте не больше ${EARLY_USER_CHANNELS} каналов`)
+        : new RegExp(`without limits for (another )?${EARLY_USER_MONTHS} months.{0,30} if the account has no more than ${EARLY_USER_CHANNELS} channels`);
+    const texts: Record<string, string> = {
+      card: card(language, 'free'),
+      offer: offerPrice(language),
+      faq: faq(language),
+    };
+    if (language === 'ru') texts.llms = llmsPrice();
+    for (const [place, text] of Object.entries(texts)) {
+      expect(text, place).toMatch(promise);
+      expect(text, place).not.toMatch(/12 (месяцев|months)/);
+    }
+  });
+
+  it.each(languages)('offers a separate plan on request far above the Team limit in %s', (language) => {
+    const { channels: limit } = TARIFFS.team;
+    const onRequest =
+      language === 'ru'
+        ? new RegExp(`намного больше ${limit} каналов.*отдельный тариф по запросу`)
+        : new RegExp(`far more than ${limit} channels.*separate plan on request`);
+    expect(pricing(language)).toMatch(onRequest);
+    expect(offerPrice(language)).toMatch(onRequest);
+    if (language === 'ru') expect(llmsPrice()).toMatch(onRequest);
   });
 
   it.each(languages)('drops the old %s promise of a price split among users', (language) => {
