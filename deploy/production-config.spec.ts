@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -92,6 +93,29 @@ describe('production configuration', () => {
     );
     expect(override).toContain(
       "TUMBLR_CLIENT_SECRET: '${TUMBLR_CLIENT_SECRET:?set in .env}'"
+    );
+  });
+
+  it('keeps copies of .env out of git and the image', () => {
+    const ignored = (path: string) => {
+      try {
+        execFileSync('git', ['check-ignore', '-q', '--no-index', path]);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const dockerignore = readRootFile('.dockerignore').split('\n');
+
+    expect(ignored('.env')).toBe(true);
+    expect(ignored('.env.bak-youtube-orgs')).toBe(true);
+    expect(ignored('.env.social-app.Ab12Cd')).toBe(true);
+    expect(ignored('.env.example')).toBe(false);
+    expect(dockerignore).toContain('.env');
+    // the last matching line wins
+    expect(dockerignore.indexOf('.env.*')).toBeGreaterThan(-1);
+    expect(dockerignore.indexOf('!.env.example')).toBeGreaterThan(
+      dockerignore.indexOf('.env.*')
     );
   });
 

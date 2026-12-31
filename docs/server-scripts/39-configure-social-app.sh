@@ -72,7 +72,11 @@ temp_file=$(mktemp "$REPO_DIR/.env.social-app.XXXXXX")
 trap 'rm -f "$temp_file"' EXIT
 
 pattern="^($(IFS='|'; echo "${vars[*]}"))="
-grep -Ev "$pattern" "$ENV_FILE" > "$temp_file" || true
+# 1 only means that no other lines are left
+grep -Ev "$pattern" "$ENV_FILE" > "$temp_file" || [[ $? -eq 1 ]] || {
+  echo 'Could not write the new .env; nothing was changed' >&2
+  exit 1
+}
 for var in "${vars[@]}"; do
   printf '%s=%s\n' "$var" "${values[$var]}" >> "$temp_file"
 done

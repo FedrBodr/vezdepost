@@ -10,7 +10,7 @@ describe('YoutubeProvider.isAvailableForOrg', () => {
   it.each([
     [undefined, true],
     ['', true],
-    ['   ', true],
+    ['   ', false],
     ['none', false],
     [',', false],
     ['org-1', true],

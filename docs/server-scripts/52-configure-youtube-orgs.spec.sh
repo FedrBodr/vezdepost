@@ -42,6 +42,7 @@ case "$*" in
     [[ "$*" == *"'org-own'"* ]] && printf 'org-own\tMy company\n'
     [[ "$*" == *"'org-client'"* ]] && printf 'org-client\tClient company\n'
     ;;
+  'compose up'*) exit "${COMPOSE_UP_STATUS:-0}" ;;
   'compose config') printf '%s\n' "$COMPOSE_CONFIG" ;;
   *YOUTUBE_ORG_IDS*) sed -n 's/^YOUTUBE_ORG_IDS=//p' "$REPO_DIR/.env" ;;
 esac
@@ -86,6 +87,9 @@ YOUTUBE_ORG_IDS=org-own" 'second run changed .env'
 run_case '' org-own org-client || fail "ids: $(cat "$case_dir/output")"
 assert_env "$START_ENV
 YOUTUBE_ORG_IDS=org-own,org-client" 'ids are not written'
+grep -q 'org-own.*My company' "$case_dir/output" || fail 'the name of the first id is not shown'
+grep -q 'org-client.*Client company' "$case_dir/output" || fail 'the name of the second id is not shown'
+grep -q 'again' "$case_dir/output" && fail 'a good run asks to repeat it'
 
 # "none" closes YouTube.
 run_case '' none || fail "none: $(cat "$case_dir/output")"
@@ -114,6 +118,29 @@ refuse 'no arguments' ''
 
 # Before the new compose file is deployed the value would not reach the app.
 COMPOSE_CONFIG='      JWT_SECRET: x' refuse 'an old compose file' '' org-own
+
+# A write that breaks half way, as on a full disk, leaves .env as it was.
+real_grep=$(command -v grep)
+cat > "$TMP_DIR/bin/grep" <<STUB
+#!/usr/bin/env bash
+[[ "\$1" == -v ]] || exec "$real_grep" "\$@"
+echo 'JWT_SECRET=keep'
+echo 'grep: write error: No space left on device' >&2
+exit 2
+STUB
+chmod +x "$TMP_DIR/bin/grep"
+refuse 'a broken write' '' org-own
+grep -q 'nothing was changed' "$case_dir/output" || fail 'a broken write is not explained'
+rm "$TMP_DIR/bin/grep"
+
+# postiz did not start: .env is new already, the person is told what to do.
+new_case restart
+if COMPOSE_UP_STATUS=1 run_case '' org-own; then fail 'a failed restart was hidden'; fi
+assert_env "$START_ENV
+YOUTUBE_ORG_IDS=org-own" 'the list is not written before the restart'
+grep -q 'already in .env.*run this script again' "$case_dir/output" ||
+  fail 'a failed restart does not say to run the script again'
+run_case '' org-own || fail 'the repeated run failed'
 
 # Without the keys the card would open an error page of Google.
 new_case no-keys 'JWT_SECRET=keep

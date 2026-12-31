@@ -100,6 +100,7 @@ else
       exit 1
     fi
   done
+  [[ -n "$email" ]] || printf 'Organizations to allow:\n%s' "$offered"
   if ! grep -Eq '^YOUTUBE_CLIENT_ID=.+' "$ENV_FILE" ||
     ! grep -Eq '^YOUTUBE_CLIENT_SECRET=.+' "$ENV_FILE"; then
     echo 'The YouTube keys are missing; run 39-configure-social-app.sh youtube first' >&2
@@ -113,11 +114,15 @@ cp -p "$ENV_FILE" "$ENV_FILE.bak-youtube-orgs"
 temp_file=$(mktemp "$REPO_DIR/.env.youtube-orgs.XXXXXX")
 trap 'rm -f "$temp_file"' EXIT
 
-grep -v '^YOUTUBE_ORG_IDS=' "$ENV_FILE" > "$temp_file" || true
+# 1 only means that no other lines are left
+grep -v '^YOUTUBE_ORG_IDS=' "$ENV_FILE" > "$temp_file" || [[ $? -eq 1 ]] || {
+  echo 'Could not write the new .env; nothing was changed' >&2
+  exit 1
+}
 printf 'YOUTUBE_ORG_IDS=%s\n' "$org_ids" >> "$temp_file"
 chmod 600 "$temp_file"
 mv "$temp_file" "$ENV_FILE"
-trap - EXIT
+trap 'echo "The new list is already in .env, but postiz may still run with the old one; run this script again" >&2' EXIT
 
 docker compose config -q
 docker compose up -d --no-deps --force-recreate postiz > /dev/null
@@ -128,5 +133,6 @@ if [[ "$in_container" != "$org_ids" ]]; then
   echo 'The postiz container did not get the new list' >&2
   exit 4
 fi
+trap - EXIT
 
 echo "YouTube may be connected by: $org_ids; previous .env kept as .env.bak-youtube-orgs"

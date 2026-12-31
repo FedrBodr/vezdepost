@@ -69,9 +69,10 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
     'https://www.googleapis.com/auth/yt-analytics.readonly',
   ];
 
-  // Blank keeps YouTube open for everybody, any other value is the full list
+  // Unset or empty keeps YouTube open for everybody, any other value is the
+  // full list: a broken one, like a space or a comma, opens it to nobody
   isAvailableForOrg(orgId: string) {
-    const orgIds = (process.env.YOUTUBE_ORG_IDS || '').trim();
+    const orgIds = process.env.YOUTUBE_ORG_IDS;
     return (
       !orgIds ||
       orgIds

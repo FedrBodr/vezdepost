@@ -82,4 +82,21 @@ run_in_terminal youtube "$ID" "$SECRET" || fail 'second run exited non-zero'
 if run_in_terminal youtube "$ID" ''; then fail 'an empty value was accepted'; fi
 [[ "$(cat "$env_file")" == "$expected" ]] || fail 'an empty answer changed .env'
 
+# A write that breaks half way, as on a full disk, leaves .env as it was.
+real_grep=$(command -v grep)
+cat > "$TMP_DIR/bin/grep" <<STUB
+#!/usr/bin/env bash
+[[ "\$1" == -Ev ]] || exec "$real_grep" "\$@"
+echo 'JWT_SECRET=keep'
+echo 'grep: write error: No space left on device' >&2
+exit 2
+STUB
+chmod +x "$TMP_DIR/bin/grep"
+: > "$TMP_DIR/docker.calls"
+if run_in_terminal youtube "$ID" "$SECRET"; then fail 'a broken write was accepted'; fi
+rm "$TMP_DIR/bin/grep"
+[[ "$(cat "$env_file")" == "$expected" ]] || fail 'a broken write changed .env'
+grep -q 'nothing was changed' "$TMP_DIR/output" || fail 'a broken write is not explained'
+grep -q 'compose up' "$TMP_DIR/docker.calls" && fail 'a broken write restarted postiz'
+
 echo 'PASS 39-configure-social-app'

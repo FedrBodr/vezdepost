@@ -147,8 +147,8 @@ rolls all changed state back if verification fails and never publishes a Pin.
 ## YouTube
 
 Only the organizations in `YOUTUBE_ORG_IDS` may connect YouTube. Without the
-variable the override passes `none`, which closes it for everybody; blank would
-open it, that is the default of other installations. The list is checked when a
+variable the override passes `none`, which closes it for everybody; an empty
+value would open it, that is the default of other installations. The list is checked when a
 connection starts and when it ends. A channel already connected keeps
 publishing after its organization leaves the list.
 
