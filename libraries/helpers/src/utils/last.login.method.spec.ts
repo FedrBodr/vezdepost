@@ -26,7 +26,10 @@ describe('last login method', () => {
   });
 
   it('reads a payload with Cyrillic and base64url-only characters', () => {
-    const value = token({ name: 'Алёна ???>>> Ёжик 🦔', providerName: 'GOOGLE' });
+    const value = token({
+      name: 'Алёна ???>>> Ёжик 🦔',
+      providerName: 'GOOGLE',
+    });
     expect(value.split('.')[1]).toMatch(/[-_]/);
     expect(readLoginMethod(value)).toBe('GOOGLE');
   });
@@ -39,7 +42,10 @@ describe('last login method', () => {
     ['not JSON', token('not json')],
     ['null', token('null')],
     ['a string', token('"LOCAL"')],
-    ['no method, as after an activation link', token({ id: '1', email: 'a@b.c' })],
+    [
+      'no method, as after an activation link',
+      token({ id: '1', email: 'a@b.c' }),
+    ],
     ['an unknown method', token({ providerName: 'VK' })],
     ['another case', token({ providerName: 'google' })],
     ['an object key', token({ providerName: 'constructor' })],

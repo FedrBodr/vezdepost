@@ -48,7 +48,9 @@ describe('proxy remembers the last sign-in method', () => {
     'on %s of a signed-in browser',
     async (path) => {
       const value = hint(
-        await open(path, { cookie: `auth=${token({ providerName: 'GOOGLE' })}` })
+        await open(path, {
+          cookie: `auth=${token({ providerName: 'GOOGLE' })}`,
+        })
       );
       expect(value).toContain('vz-login-method=GOOGLE;');
       expect(value).toContain('Path=/');
@@ -113,7 +115,14 @@ describe('proxy remembers the last sign-in method', () => {
     const log = (['log', 'info', 'warn', 'error'] as const).map((name) =>
       vi.spyOn(console, name).mockImplementation(() => undefined)
     );
-    const paths = ['/', '/launches', '/m', '/auth', '/auth/logout', '/settings'];
+    const paths = [
+      '/',
+      '/launches',
+      '/m',
+      '/auth',
+      '/auth/logout',
+      '/settings',
+    ];
     const answers = async (auth: string, signedIn = true) =>
       Promise.all(
         paths.map(async (path) => {

@@ -37,8 +37,10 @@ vi.mock('@gitroom/react/helpers/use.track', () => ({
   useTrack: () => vi.fn(),
 }));
 vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
-  useT: () => (_key: string, fallback: string, values: any = {}) =>
-    fallback.replace(/{{(\w+)}}/g, (_all, name) => values[name]),
+  useT:
+    () =>
+    (_key: string, fallback: string, values: any = {}) =>
+      fallback.replace(/{{(\w+)}}/g, (_all, name) => values[name]),
 }));
 vi.mock('@gitroom/frontend/components/auth/providers/google.provider', () => ({
   GoogleProvider: () => <div data-testid="GOOGLE" />,

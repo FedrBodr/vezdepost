@@ -26,9 +26,7 @@ const project = (row: any, { select, omit }: any = {}): any => {
       .filter(([key]) => (select ? !!select[key] : !omit?.[key]))
       .map(([key, value]) => [
         key,
-        typeof select?.[key] === 'object'
-          ? project(value, select[key])
-          : value,
+        typeof select?.[key] === 'object' ? project(value, select[key]) : value,
       ])
   );
 };
@@ -58,7 +56,9 @@ const setup = (stored?: { providerName: string }) => {
           project(
             {
               id: 'org-1',
-              users: [{ user: { id: 'user-2', ...data.users.create.user.create } }],
+              users: [
+                { user: { id: 'user-2', ...data.users.create.user.create } },
+              ],
             },
             args
           ),
@@ -126,7 +126,13 @@ describe('the session token tells how the person signed in', () => {
 
   it('after a return from a service to an existing account', async () => {
     const service = setup({ providerName: 'GOOGLE' });
-    const { jwt } = await service.checkExists('GOOGLE', 'code', undefined, 's', 's');
+    const { jwt } = await service.checkExists(
+      'GOOGLE',
+      'code',
+      undefined,
+      's',
+      's'
+    );
     expect(readLoginMethod(jwt!)).toBe('GOOGLE');
   });
 });
