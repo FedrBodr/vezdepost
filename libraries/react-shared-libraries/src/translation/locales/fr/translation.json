@@ -877,5 +877,7 @@
   "post_now_all_channels": "Publier maintenant sur tous les canaux",
   "schedule_post_in_all_channels_question": "Ce post a été créé pour plusieurs canaux. Voulez-vous tous les planifier ?",
   "schedule_all_channels": "Planifier tous les canaux",
-  "only_channel": "Uniquement"
+  "only_channel": "Uniquement",
+  "last_sign_in_method": "Dernière connexion dans ce navigateur : {{method}}",
+  "last_sign_in_new_account": "La dernière connexion dans ce navigateur utilisait une autre méthode : {{method}}. Si vous continuez, un nouveau compte distinct sera créé."
 }

@@ -877,5 +877,7 @@
   "post_now_all_channels": "立即在所有频道发布",
   "schedule_post_in_all_channels_question": "此帖子是为多个频道创建的。要在所有频道安排发布吗？",
   "schedule_all_channels": "在所有频道安排发布",
-  "only_channel": "仅"
+  "only_channel": "仅",
+  "last_sign_in_method": "此浏览器上次登录方式：{{method}}",
+  "last_sign_in_new_account": "此浏览器上次使用了其他登录方式：{{method}}。如果继续，将创建一个新的独立账户。"
 }
