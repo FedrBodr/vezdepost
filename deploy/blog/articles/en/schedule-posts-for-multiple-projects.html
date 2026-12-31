@@ -1,0 +1,124 @@
+<!--
+{
+  "title": "How to schedule posts for multiple projects or clients in one account",
+  "h1": "How to schedule posts for multiple projects in one account",
+  "description": "How to run the channels of several projects or clients in one account without mixing them up: projects in Vezdepost, the calendar filter, and channel selection in the post editor.",
+  "translationOf": "otlozhennyj-posting-dlya-neskolkih-proektov",
+  "order": 1,
+  "published": "2026-12-29",
+  "updated": "2026-12-29",
+  "lead": "When one scheduler holds the channels of several projects, it is easy to mix up two VK communities in the list. Since December 27, 2026, you can sort channels in Vezdepost into projects. Here is how to set it up and what changes in the calendar and the editor.",
+  "card": "How to sort client channels into projects, view the calendar of one project, and avoid posting to the wrong place.",
+  "related": ["cross-posting-to-max", "auto-posting-services", "schedule-vk-posts"]
+}
+-->
+<div class="answer">
+  <p><strong>In short:</strong> to run several projects in one post scheduler, sort the channels into projects and plan posts for each one separately. In <a href="https://app.vezdepost.ru">Vezdepost</a>, press “+” next to the “Channels” heading, create a project, and drag channels into it. You can then filter the calendar by project, and the post editor groups the channels.</p>
+</div>
+
+<h2 id="what-is-a-project">What a project is in Vezdepost</h2>
+<p><strong>A project in Vezdepost is a group of channels inside one account.</strong> For example, it can hold the Telegram channel, MAX channel, and VK community of one client.</p>
+<ul>
+  <li>A channel belongs to one project only.</li>
+  <li>Channels you have not added anywhere stay in the “No project” group.</li>
+  <li>Projects are there to keep things in order. Moving a channel does not change the channel, its settings, or its scheduled posts.</li>
+</ul>
+<p>The feature was released on December 27, 2026, and works in the web version.</p>
+
+<h2 id="who-needs-it">Who needs it</h2>
+<p>Projects help if one account holds:</p>
+<ul>
+  <li>channels of several clients, each with their own Telegram, MAX, and VK;</li>
+  <li>several projects of your own, such as a shop and a personal blog;</li>
+  <li>several VK communities with similar names and pictures.</li>
+</ul>
+<p>If you have one project and three channels, there is nothing to group. Until you create a project, the channel list stays plain, with no groups.</p>
+
+<h2 id="one-or-several">One account with projects or a separate account for each client</h2>
+<p>Projects work well when you or one team run all the channels. If a client should see only their own channels, create a separate account for them.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th></th><th>One account with projects</th><th>A separate account per client</th></tr></thead>
+  <tbody>
+    <tr><td>Calendar</td><td>shared, with a project filter</td><td>its own in each account</td></tr>
+    <tr><td>One post to channels of different clients</td><td>can be sent at once</td><td>has to be created in each account</td></tr>
+    <tr><td>Access for an employee or a client</td><td>to all projects in the account</td><td>only to the channels of that account</td></tr>
+    <tr><td>Who it suits</td><td>an author, a social media manager, one team</td><td>those who let the client into the service</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="how-to-sort">How to sort channels into projects</h2>
+<ol>
+  <li>Open “Calendar” in Vezdepost. The “Channels” list is on the left.</li>
+  <li>Press “+” next to the “Channels” heading. The “Create project” window opens.</li>
+  <li>Enter a name, such as the client’s name, and press “Save”. The project appears in the list on the left.</li>
+  <li>Drag channels into it with the mouse. Or open the channel menu (three dots), choose “Move to project”, and click the one you need.</li>
+  <li>Repeat for your other projects.</li>
+</ol>
+<p>The number of channels is shown next to the project name. Click the name to fold the group. The browser remembers which groups are folded.</p>
+<p>To rename or delete a project, hover over its name: two buttons appear on the right. To take a channel out of a project, drag it to “No project”.</p>
+<h2 id="calendar">How to see the calendar of one project</h2>
+<p>There is a filter above the calendar. You can choose “All projects”, one project, or “No project”. The filter appears once at least one channel is in a project.</p>
+<figure>
+  <img src="/blog/img/projects-calendar-filter.webp" width="1330" height="326" loading="lazy" alt="Vezdepost calendar with channels grouped by project on the left and the project filter open at the top">
+  <figcaption>Channels are grouped on the left, and the project filter is open at the top. The interface is in Russian, and the projects are test data.</figcaption>
+</figure>
+<p>The calendar then shows only the posts of that project. It is easier to spot empty days for one client when another client’s week is full. The choice is saved in the browser, so the filter stays the same after you reload the page.</p>
+
+<h2 id="editor">How to avoid posting to the wrong channel</h2>
+<p>The “Create Post” window also groups channels by project. Each project has a counter of selected channels and a “Select all” button that picks the channels of that project only.</p>
+<figure>
+  <img src="/blog/img/projects-post-editor.webp" width="560" height="184" loading="lazy" alt="Channel selection in the Vezdepost post editor: a project with a 0 / 2 counter and a select-all button, with ungrouped channels below">
+  <figcaption>Channel selection in the editor: every project has a counter and a “Select all” button.</figcaption>
+</figure>
+<p>A handy routine for client channels:</p>
+<ol>
+  <li>Choose the project in the calendar filter.</li>
+  <li>Press “Create Post”. Only this project is unfolded in the editor, the others are folded.</li>
+  <li>Press “Select all” or pick channels one by one.</li>
+  <li>Check the counters before you save. If another project does not show zero, an extra channel is selected there.</li>
+</ol>
+<p>Hover over a channel icon to see its name and project. This helps to tell apart two VK communities with the same picture.</p>
+<p>Posting across projects is not blocked: one post can go to channels of several projects at once if you need it to.</p>
+
+<h2 id="where-else">Where else projects work</h2>
+<ul>
+  <li><strong>Analytics and the agent:</strong> channels in the list are grouped the same way as in the calendar.</li>
+  <li><strong>Auto Post and Webhooks in the settings:</strong> you choose their channels by project.</li>
+  <li><strong>Public API:</strong> <code>GET /public/v1/groups</code> returns the list of projects, and <code>GET /public/v1/integrations?group=ID</code> returns the channels of one project. The value <code>none</code> returns channels without a project.</li>
+  <li><strong>MCP for AI agents:</strong> the <code>groupList</code> tool lists projects, while <code>integrationList</code> and <code>postsListTool</code> can filter channels and posts by project.</li>
+</ul>
+<p>In the API and MCP, a project is called <code>group</code> or <code>customer</code>. You can create, rename, and delete projects only in the web version.</p>
+
+<h2 id="limits">What projects do not do</h2>
+<ul>
+  <li><strong>They do not limit access.</strong> You cannot give an employee or a client access to one project only.</li>
+  <li><strong>They do not nest.</strong> There are no subprojects, and a channel cannot be in two projects at once.</li>
+  <li><strong>They are not shown in the mobile version.</strong> The channel list there is still a single list without groups.</li>
+</ul>
+
+<h2 id="get-started">How to get started</h2>
+<ol>
+  <li>Sign up at <a href="https://app.vezdepost.ru">app.vezdepost.ru</a> by email or with Google.</li>
+  <li>Press “Add Channel” and connect the channels of your first project: Telegram, MAX, VK, or other platforms. Our <a href="/blog/en/cross-posting-to-max/">guide to cross-posting to MAX</a> has the details.</li>
+  <li>Create a project with the “+” button and drag the channels into it.</li>
+  <li>Choose the project in the calendar filter, press “Create Post”, and set the time.</li>
+</ol>
+<p>Already have an account? Open the <a href="https://app.vezdepost.ru">calendar</a>: the “+” button is next to the “Channels” heading.</p>
+
+<h2 id="faq">FAQ</h2>
+<dl class="faq">
+  <dt>Can I run channels of several clients in one account?</dt>
+  <dd>Yes. In Vezdepost, create a project for each client and move their channels into it. You can view the calendar of one project, and the editor does not mix the channels of different clients in a single list.</dd>
+  <dt>Can one channel be in two projects?</dt>
+  <dd>No, a channel belongs to one project or stays in the “No project” group. When you move it to another project, it leaves the previous one.</dd>
+  <dt>What happens to posts if I delete a project?</dt>
+  <dd>Posts and channels stay. The channels of the deleted project move to “No project”, and scheduled posts go out on time.</dd>
+  <dt>How do I connect two VK communities from different projects?</dt>
+  <dd>Connect each community as a separate channel through “Add Channel”, then move the channels to different projects. For scheduled posts themselves, see <a href="/blog/en/schedule-vk-posts/">“Scheduled posts on VK”</a>.</dd>
+  <dt>Can I give a client access only to their project?</dt>
+  <dd>No. Projects in Vezdepost group channels but do not limit the rights of team members.</dd>
+  <dt>Do I need to change anything if I have only one project?</dt>
+  <dd>No. Without projects, the channel list, calendar, and editor work as before.</dd>
+</dl>

@@ -81,6 +81,26 @@ describe('AssistantRouter', () => {
     expect(lastText(transport)).toContain('Постить из MAX');
   });
 
+  it('sends an unlinked user straight to registration', async () => {
+    const { handle, transport } = make(false);
+    for (const text of ['/start', 'Hello']) {
+      await handle(msg(text));
+      expect(lastText(transport)).toContain(
+        'Зарегистрируйтесь на https://app.vezdepost.ru/auth и подключите'
+      );
+    }
+  });
+
+  it('keeps the plain address in the other hints', async () => {
+    const { handle, transport } = make(false);
+    await handle(msg('/help'));
+    expect(lastText(transport)).toMatch(/https:\/\/app\.vezdepost\.ru$/);
+    await handle(msg('/start stale'));
+    expect(lastText(transport)).toContain(
+      'Откройте https://app.vezdepost.ru и нажмите'
+    );
+  });
+
   it('builds a draft and renders the panel', async () => {
     const { handle, transport } = make();
     await handle(msg('Hello', { files: [{ fileId: 'f', kind: 'image', size: 10 }] }));

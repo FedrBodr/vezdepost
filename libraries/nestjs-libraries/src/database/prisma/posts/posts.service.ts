@@ -1102,7 +1102,14 @@ export class PostsService {
         }
 
         const settings = post.settings || {};
-        const media = (post.value || []).map((p) => p.image || []);
+        // The media library, quick posts and MCP send no `type`
+        const media = (post.value || []).map((p) =>
+          (p.image || []).map((item) =>
+            !item?.type && hasExtension(item?.path, 'mp4')
+              ? { ...item, type: 'video' }
+              : item
+          )
+        );
 
         // Settings DTO validation — mirrors the client `form.trigger()`.
         let valid = true;

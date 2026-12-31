@@ -13,16 +13,12 @@
 #   PINTEREST_CLIENT_SECRET=...
 #   X_API_KEY=...
 #   X_API_SECRET=...
-# Optional integrations: NEXT_PUBLIC_POSTHOG_KEY, NEXT_PUBLIC_POSTHOG_HOST.
 services:
   postiz:
     image: postiz-max:local
     build:
       context: .
       dockerfile: Dockerfile.vezdepost
-      args:
-        # baked at build time: fetch-gtm.mjs self-hosts the GTM script into public/g.js
-        NEXT_PUBLIC_GTM_ID: '${NEXT_PUBLIC_GTM_ID:-}'
     depends_on:
       postiz-postgres:
         condition: service_healthy
@@ -59,7 +55,7 @@ services:
       # Written to .env by 37-configure-max-assistant.sh from the bot's /me
       MAX_ASSISTANT_BOT_NAME: '${MAX_ASSISTANT_BOT_NAME:-}'
       # Seller details shown at the bottom of the app; empty hides them
-      LEGAL_REQUISITES: 'ИП Рокина Татьяна Сергеевна · ИНН 433903178209 · ОГРНИП 326430000074285 · Кировская область, г. Яранск · +7 (996) 362-05-14 · Telegram @Tatasi3D'
+      LEGAL_REQUISITES: 'ИП Федоренко Дмитрий Александрович · ИНН 772373964340 · ОГРНИП 326774600702237 · г. Москва · +7 (926) 580-33-41 · Telegram @FedrBodr'
       # Outgoing email (Unisender Go). Off until 39-configure-email.sh
       # writes EMAIL_PROVIDER and the credentials to .env. The prod host
       # cannot reach Unisender's SMTP relays, so it sends over the HTTP API
@@ -78,10 +74,17 @@ services:
       EMAIL_REPLY_TO: '${EMAIL_REPLY_TO:-}'
       # Keep auto-activation: a confirm-your-email step loses new users
       EMAIL_ACTIVATION_DISABLED: 'true'
+      # Web callback domains of external apps (MCP clients)
+      DCR_VERIFIED_DOMAINS: 'claude.ai,claude.com,chatgpt.com,www.cursor.com'
+      # Callback schemes of external apps installed on a device
+      DCR_VERIFIED_SCHEMES: 'cursor'
+      # Only external apps from the lists above and below
+      OAUTH_RESTRICT_APPS: 'true'
+      OAUTH_TRUSTED_CLIENT_IDS: ''
       MAX_TOKEN: '${MAX_TOKEN:?set in .env}'
       MAX_BOT_NAME: 'se13478462_bot'
       VK_ID: '${VK_ID:?set in .env}'
-      ENABLED_SOCIAL_INTEGRATIONS: 'telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon'
+      ENABLED_SOCIAL_INTEGRATIONS: 'telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon,pinterest'
       GOOGLE_CLIENT_ID: '${GOOGLE_CLIENT_ID:?set in .env}'
       GOOGLE_CLIENT_SECRET: '${GOOGLE_CLIENT_SECRET:?set in .env}'
       LINKEDIN_CLIENT_ID: '${LINKEDIN_CLIENT_ID:?set in .env}'
@@ -111,10 +114,10 @@ services:
       SLACK_SECRET: '${SLACK_SECRET:-}'
       MASTODON_CLIENT_ID: '${MASTODON_CLIENT_ID:-}'
       MASTODON_CLIENT_SECRET: '${MASTODON_CLIENT_SECRET:-}'
-      NEXT_PUBLIC_POSTHOG_KEY: '${NEXT_PUBLIC_POSTHOG_KEY:-}'
-      NEXT_PUBLIC_POSTHOG_HOST: '${NEXT_PUBLIC_POSTHOG_HOST:-}'
-      # GA4 stream shared with the landing; public measurement ID, read at runtime
-      GOOGLE_ANALYTICS_ID: 'G-NG6Q7F0Z9N'
+      # Yandex Metrika counter shared with the landing; public ID, read at runtime
+      YANDEX_METRIKA_ID: '110559699'
+      # @mastra/core can report usage to its authors
+      MASTRA_TELEMETRY_DISABLED: '1'
       # Phone user agents are redirected from /launches to /m when 'true'
       MOBILE_ROUTE_ENABLED: '${MOBILE_ROUTE_ENABLED:-false}'
 

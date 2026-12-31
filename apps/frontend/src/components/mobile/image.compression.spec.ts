@@ -75,7 +75,7 @@ describe('sizeProblem', () => {
     expect(sizeProblem({ type: 'video/mp4', size: 20 * MB })).toBeNull();
     expect(
       sizeProblem({ type: 'video/quicktime', size: 501 * MB })
-    ).toContain('больше 500 МБ');
+    ).toBe('Видео больше 500 МБ — сократите его или пришлите в формате MP4');
     expect(
       sizeProblem({ type: '', name: 'IMG_1.MOV', size: 20 * MB })
     ).toBeNull();

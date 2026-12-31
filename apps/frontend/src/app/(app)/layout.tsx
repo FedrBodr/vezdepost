@@ -11,14 +11,10 @@ import PlausibleProvider from 'next-plausible';
 import clsx from 'clsx';
 import { VariableContextComponent } from '@gitroom/react/helpers/variable.context';
 import { Fragment } from 'react';
-import { PHProvider } from '@gitroom/react/helpers/posthog';
 import UtmSaver from '@gitroom/helpers/utils/utm.saver';
 import { DubAnalytics } from '@gitroom/frontend/components/layout/dubAnalytics';
 import { FacebookComponent } from '@gitroom/frontend/components/layout/facebook.component';
-import {
-  GoogleAnalyticsComponent,
-  GoogleTagManagerComponent,
-} from '@gitroom/frontend/components/layout/gtm.component';
+import { MetrikaComponent } from '@gitroom/frontend/components/layout/metrika.component';
 import { getLanguageDirection } from '@gitroom/react/translation/i18n.config';
 import { getRequestLanguage } from '@gitroom/react/translation/get.request.language';
 import { HtmlComponent } from '@gitroom/frontend/components/layout/html.component';
@@ -117,22 +113,14 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             <HtmlComponent />
             <DubAnalytics />
             <FacebookComponent />
-            <GoogleTagManagerComponent gtmId={process.env.NEXT_PUBLIC_GTM_ID} />
-            <GoogleAnalyticsComponent
-              measurementId={process.env.GOOGLE_ANALYTICS_ID}
-            />
+            <MetrikaComponent counterId={process.env.YANDEX_METRIKA_ID} />
             <Plausible
               domain={!!process.env.IS_GENERAL ? 'postiz.com' : 'gitroom.com'}
             >
-              <PHProvider
-                phkey={process.env.NEXT_PUBLIC_POSTHOG_KEY}
-                host={process.env.NEXT_PUBLIC_POSTHOG_HOST}
-              >
-                <LayoutContext>
-                  <UtmSaver />
-                  {children}
-                </LayoutContext>
-              </PHProvider>
+              <LayoutContext>
+                <UtmSaver />
+                {children}
+              </LayoutContext>
             </Plausible>
           </SentryComponent>
         </VariableContextComponent>

@@ -77,7 +77,7 @@ export const sizeProblem = (
 ): string | null => {
   if (isQuickTime({ type: file.type, name: file.name || '' })) {
     return file.size > QUICKTIME_MAX_BYTES
-      ? 'Видео MOV больше 500 МБ — сократите его или пришлите MP4'
+      ? 'Видео больше 500 МБ — сократите его или пришлите в формате MP4'
       : null;
   }
   if (file.type.startsWith('image/')) {

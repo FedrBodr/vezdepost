@@ -10,13 +10,10 @@
 # deploy/ and docs/ out of the context, so such builds hit the registry cache
 # and only add the sha tag the poller waits for.
 #
-# One-time setup by the owner:
-#   1. Repo Settings > Secrets and variables > Actions > Variables:
-#        NEXT_PUBLIC_GTM_ID  (the public GTM id baked into the frontend)
-#   2. The package must stay public (it inherited the public repo's visibility
-#      on the first run, 2026-11-27): the server pulls without credentials.
-#      The image holds the public code, node_modules and the build output only;
-#      .env, deploy/ and docs/ are in .dockerignore (checked on 7aab137f).
+# The package must stay public (it inherited the public repo's visibility on
+# the first run, 2026-11-27): the server pulls without credentials. The image
+# holds the public code, node_modules and the build output only; .env, deploy/
+# and docs/ are in .dockerignore (checked on 7aab137f).
 name: Vezdepost image
 
 on:
@@ -65,8 +62,6 @@ jobs:
           push: true
           provenance: false
           sbom: false
-          build-args: |
-            NEXT_PUBLIC_GTM_ID=${{ vars.NEXT_PUBLIC_GTM_ID }}
           tags: |
             ghcr.io/fedrbodr/vezdepost:${{ github.sha }}
             ${{ github.ref_name == 'prod' && 'ghcr.io/fedrbodr/vezdepost:prod' || '' }}

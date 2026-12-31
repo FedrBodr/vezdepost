@@ -209,7 +209,7 @@ describe('analyzePlatformContentV2', () => {
   });
 
   it('emits a complete unsupported-media diagnostic', () => {
-    const media = [{ type: 'video' as const }];
+    const media = [{}];
     const result = analyze({
       canonicalHtml: '<p>Post</p>',
       media,

@@ -1,3 +1,5 @@
+import { UploadRequestInit, xhrFetch } from './xhr.fetch';
+
 export interface Params {
   baseUrl: string;
   beforeRequest?: (url: string, options: RequestInit) => Promise<RequestInit>;
@@ -13,7 +15,10 @@ export const customFetch = (
   showorg?: string,
   secured: boolean = true
 ) => {
-  return async function newFetch(url: string, options: RequestInit = {}) {
+  return async function newFetch(
+    url: string,
+    options: UploadRequestInit = {}
+  ) {
     const loggedAuth =
       typeof window === 'undefined'
         ? undefined
@@ -43,9 +48,14 @@ export const customFetch = (
             .find((p) => p.includes('impersonate='))
             ?.split('=')[1];
 
-    const fetchRequest = await fetch(params.baseUrl + url, {
+    // Same request either way; XHR only adds the upload progress.
+    const send = options.onUploadProgress ? xhrFetch : fetch;
+    const fetchRequest = await send(params.baseUrl + url, {
       ...(secured ? { credentials: 'include' } : {}),
       ...(newRequestObject || options),
+      ...(options.onUploadProgress
+        ? { onUploadProgress: options.onUploadProgress }
+        : {}),
       headers: {
         ...(showorg
           ? { showorg }
@@ -73,10 +83,13 @@ export const customFetch = (
         : {}),
     });
 
-    if (
-      !params?.afterRequest ||
-      (await params?.afterRequest?.(url, options, fetchRequest))
-    ) {
+    const proceed = params?.afterRequest?.(url, options, fetchRequest);
+    if (options.alwaysAnswer) {
+      proceed?.catch((): undefined => undefined);
+      return fetchRequest;
+    }
+
+    if (!params?.afterRequest || (await proceed)) {
       return fetchRequest;
     }
 

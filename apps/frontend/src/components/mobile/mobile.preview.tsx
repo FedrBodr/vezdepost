@@ -1,6 +1,13 @@
 'use client';
 
-import React, { FC, MouseEvent, useMemo, useState } from 'react';
+import React, {
+  FC,
+  MouseEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import clsx from 'clsx';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { sanitizePostContent } from '@gitroom/helpers/utils/sanitize.post.content';
@@ -91,22 +98,14 @@ const keepOnPage = (event: MouseEvent) => {
   }
 };
 
-// Brings the whole tapped tab into view with its neighbours peeking out on
-// both sides. Moves the tab strip only: scrollIntoView could move the page.
-const centerTab = (tab: HTMLElement) => {
-  const strip = tab.parentElement;
-  if (strip) {
-    strip.scrollLeft =
-      tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2;
-  }
-};
-
 /** The quick post as each selected channel will publish it. */
 export const MobilePreview: FC<{
   html?: string;
   media: QuickPostMedia[];
   channels: PreviewChannel[];
-}> = ({ html, media, channels }) => {
+  /** Height of what the preview replaces. */
+  minHeight?: number;
+}> = ({ html, media, channels, minHeight = 0 }) => {
   const t = useT();
   const noteText = usePreviewNote();
   const [chosen, setChosen] = useState<string | null>(null);
@@ -116,13 +115,26 @@ export const MobilePreview: FC<{
     [channel, html, media]
   );
 
+  // Grows with the tallest tab and never shrinks while it is open: the
+  // buttons under it must not move away from the finger.
+  const root = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(minHeight);
+  useLayoutEffect(() => {
+    const shown = root.current?.offsetHeight || 0;
+    if (shown > height) {
+      setHeight(shown);
+    }
+  });
+
   if (!channel || !preview) {
     return (
-      <div className="min-h-[120px] rounded-[12px] bg-newBgColorInner p-[12px] text-[15px] text-textItemBlur">
-        {t(
-          'mobile_preview_no_channel',
-          'Выберите канал ниже, чтобы увидеть пост.'
-        )}
+      <div ref={root} style={{ minHeight: height }}>
+        <div className="min-h-[120px] rounded-[12px] bg-newBgColorInner p-[12px] text-[15px] text-textItemBlur">
+          {t(
+            'mobile_preview_no_channel',
+            'Выберите канал ниже, чтобы увидеть пост.'
+          )}
+        </div>
       </div>
     );
   }
@@ -140,12 +152,15 @@ export const MobilePreview: FC<{
   );
 
   return (
-    <div className="flex flex-col gap-[8px]">
+    <div
+      ref={root}
+      style={{ minHeight: height }}
+      className="flex flex-col gap-[8px]"
+    >
       <div
         role="tablist"
         aria-label={t('mobile_preview_channels', 'Каналы')}
-        // Reaches the screen edges, so a cut-off tab reads as "scrolls".
-        className="relative flex gap-[8px] overflow-x-auto scroll-smooth -mx-[16px] px-[16px]"
+        className="flex flex-wrap gap-[8px]"
       >
         {channels.map((item) => (
           <button
@@ -153,12 +168,9 @@ export const MobilePreview: FC<{
             type="button"
             role="tab"
             aria-selected={item.id === channel.id}
-            onClick={(event) => {
-              setChosen(item.id);
-              centerTab(event.currentTarget);
-            }}
+            onClick={() => setChosen(item.id)}
             className={clsx(
-              'flex items-center gap-[6px] shrink-0 max-w-[220px] h-[44px] px-[12px] rounded-[10px] text-[14px] font-[600]',
+              'flex items-center gap-[6px] max-w-full h-[44px] px-[12px] rounded-[10px] text-[14px] font-[600]',
               item.id === channel.id
                 ? 'bg-boxFocused text-textItemFocused'
                 : 'bg-newBgColorInner text-textItemBlur'

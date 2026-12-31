@@ -1,12 +1,16 @@
 'use client';
 
-import React, { useCallback, useState } from 'react';
+import React, { FC, useCallback, useState } from 'react';
+import clsx from 'clsx';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 
-/** Opens the MAX assistant bot with a one-time link code for this account. */
-export const MaxAssistantButton = () => {
+/**
+ * Opens the MAX assistant bot with a one-time link code for this account.
+ * `compact` is the icon-only version for the phone header.
+ */
+export const MaxAssistantButton: FC<{ compact?: boolean }> = ({ compact }) => {
   const fetch = useFetch();
   const t = useT();
   const { maxAssistantEnabled } = useVariables();
@@ -39,17 +43,25 @@ export const MaxAssistantButton = () => {
     return null;
   }
 
+  const label = t('max_assistant_button', 'Постить из MAX');
+
   return (
     <button
       type="button"
       onClick={() => void openBot()}
       disabled={loading}
-      className="flex items-center gap-[6px] rounded-[8px] bg-[#1B6CF2] px-[12px] py-[6px] text-[13px] font-[600] text-white hover:opacity-90 disabled:opacity-60"
+      aria-label={compact ? label : undefined}
+      className={clsx(
+        'flex items-center gap-[6px] rounded-[8px] bg-[#1B6CF2] font-[600] text-white hover:opacity-90 disabled:opacity-60',
+        compact
+          ? 'justify-center w-[44px] h-[44px] text-[18px]'
+          : 'px-[12px] py-[6px] text-[13px]'
+      )}
     >
       <span aria-hidden="true" className="font-[700]">
         M
       </span>
-      {t('max_assistant_button', 'Постить из MAX')}
+      {!compact && label}
     </button>
   );
 };

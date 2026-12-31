@@ -16,46 +16,48 @@ const termsHtml = readFileSync(
   join(process.cwd(), 'deploy/landing/terms/index.html'),
   'utf8'
 );
+// Installation on the client's server: prices and support.
+const INSTALL_PATH = '/na-vashih-serverah/';
+const installFile = join(process.cwd(), 'deploy/landing/na-vashih-serverah/index.html');
+const installHtml = existsSync(installFile) ? readFileSync(installFile, 'utf8') : '';
+// The only prices of the installation service, approved by the owner on 2026-12-30.
+const INSTALL_PRICES = {
+  ru: ['от 90 000 ₽', 'от 10 000 ₽ в месяц', '100 000 ₽ в месяц'],
+  en: ['from 90,000 ₽', 'from 10,000 ₽ per month', '100,000 ₽ per month'],
+};
+// The day competitor prices were last read from their official sites.
+const COMPETITORS_CHECKED = { iso: '2026-12-30', ru: '30 декабря 2026 года', en: 'December 30, 2026' };
 
-// Public seller requisites. Footers show the region and town only; the full
-// correspondence address appears in the offer and nowhere else.
+// Public seller requisites. The address is the city only: the seller's home
+// address is never published.
 const LEGAL_ADDRESS = {
-  ru: 'Кировская область, г. Яранск',
-  en: 'Yaransk, Kirov Region',
+  ru: 'г. Москва',
+  en: 'Moscow',
 };
+const SELLER_INN = '772373964340';
+const SELLER_OGRNIP = '326774600702237';
 const LEGAL_FOOTER = {
-  ru: `ИП Рокина Татьяна Сергеевна · ИНН 433903178209 · ОГРНИП 326430000074285<br>${LEGAL_ADDRESS.ru} · <a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/Tatasi3D">Telegram @Tatasi3D</a>`,
-  en: `Sole proprietor T. S. Rokina · INN 433903178209 · OGRNIP 326430000074285<br>${LEGAL_ADDRESS.en} · <a href="tel:+79963620514">+7 (996) 362-05-14</a> · <a href="https://t.me/Tatasi3D">Telegram @Tatasi3D</a>`,
-};
-// Pending from the owner. Put the real address here first: the tests then list
-// every place in the offer that still shows the placeholder.
-const CORRESPONDENCE_ADDRESS = {
-  ru: '[адрес для корреспонденции]',
-  en: '[correspondence address]',
+  ru: `ИП Федоренко Дмитрий Александрович · ИНН ${SELLER_INN} · ОГРНИП ${SELLER_OGRNIP}<br>${LEGAL_ADDRESS.ru} · <a href="tel:+79265803341">+7 (926) 580-33-41</a> · <a href="https://t.me/FedrBodr">Telegram @FedrBodr</a>`,
+  en: `Sole proprietor D. A. Fedorenko · INN ${SELLER_INN} · OGRNIP ${SELLER_OGRNIP}<br>${LEGAL_ADDRESS.en} · <a href="tel:+79265803341">+7 (926) 580-33-41</a> · <a href="https://t.me/FedrBodr">Telegram @FedrBodr</a>`,
 };
 // Where buyers send claims and questions.
-const MAX_BOT_URL = 'https://max.ru/id772373964340_bot';
 const CLAIM_CONTACTS = [
   'https://t.me/FedrBodr',
-  'tel:+79963620514',
-  MAX_BOT_URL,
+  'tel:+79265803341',
+  'https://max.ru/id772373964340_bot',
   'mailto:fedrbodr@gmail.com',
 ];
-const PREVIOUS_REQUISITES = [
-  'Федоренко',
-  'Fedorenko',
-  '772373964340',
-  '326774600702237',
-  '79265803341',
-  'Люблинская',
-  'Lyublinskaya',
-];
+// The day the new seller and the offer go live.
+const EFFECTIVE = { iso: '2026-12-29', ru: '29 декабря 2026 года', en: 'December 29, 2026' };
+// The privacy policy has its own date: it changed with the analytics.
+const PRIVACY_EFFECTIVE = { ru: '31 декабря 2026 года', en: 'December 31, 2026' };
 
 const publicPages = (): Record<string, string> => {
   const pages: Record<string, string> = {
     'index.html': landingHtml,
     'privacy/index.html': privacyHtml,
     'terms/index.html': termsHtml,
+    'na-vashih-serverah/index.html': installHtml,
   };
   const landingDir = join(process.cwd(), 'deploy/landing');
   for (const file of readdirSync(join(landingDir, 'blog'), { recursive: true, encoding: 'utf8' })) {
@@ -167,6 +169,20 @@ const createTerms = (options: LandingOptions = {}) =>
     'terms-i18n',
     options
   );
+
+const createInstall = (options: LandingOptions = {}) => {
+  const page = createLegalPage(
+    installHtml,
+    `https://vezdepost.ru${INSTALL_PATH}`,
+    'install-i18n',
+    options
+  );
+  if (options.ym) page.window.ym = options.ym as never;
+  const goals = page.document.querySelector('script#install-goals');
+  expect(goals).not.toBeNull();
+  page.window.eval(goals!.textContent || '');
+  return page;
+};
 
 describe('landing locale detection', () => {
   it.each(['ru', 'ru-RU', 'ru-KZ', 'RU_ru'])(
@@ -598,7 +614,7 @@ describe('privacy policy', () => {
     expect(document.title).toBe('Политика конфиденциальности — Vezdepost');
     expect(document.querySelector('#data h2')?.textContent).toBe('Какие данные мы обрабатываем');
     expect(document.querySelector('#contacts h2')?.textContent).toBe('Контакты');
-    expect(text).toContain('13 августа 2026 года');
+    expect(text).toContain(PRIVACY_EFFECTIVE.ru);
     expect(text).toContain('включая Pinterest');
   });
 
@@ -634,23 +650,21 @@ describe('privacy policy', () => {
     ).toBe('https://vezdepost.ru/privacy/');
     window.__privacyI18n.applyLanguage('ru');
     const operator = document.querySelector('[data-i18n-html="intro.operator"]');
-    expect(operator?.textContent).toContain('Рокина Татьяна Сергеевна');
+    expect(operator?.textContent).toContain('Федоренко Дмитрий Александрович');
     expect(operator?.textContent).toContain(LEGAL_ADDRESS.ru);
 
     window.__privacyI18n.applyLanguage('en');
-    expect(operator?.textContent).toContain('T. S. Rokina');
-    expect(operator?.textContent).not.toContain('Рокина Татьяна Сергеевна');
+    expect(document.querySelector('.updated')?.textContent).toContain(PRIVACY_EFFECTIVE.en);
+    expect(operator?.textContent).toContain('D. A. Fedorenko');
+    expect(operator?.textContent).not.toContain('Федоренко');
     expect(operator?.textContent).toContain(LEGAL_ADDRESS.en);
-    expect(operator?.textContent).toContain('433903178209');
-    expect(operator?.textContent).toContain('326430000074285');
+    expect(operator?.textContent).toContain(SELLER_INN);
+    expect(operator?.textContent).toContain(SELLER_OGRNIP);
+    // The operator answers personally, nobody acts on their behalf.
     const contacts = document.querySelector('[data-i18n-html="contacts.body"]');
-    expect(contacts?.textContent).toContain(
-      '@FedrBodr, acting on behalf of sole proprietor T. S. Rokina'
-    );
+    expect(contacts?.textContent).not.toContain('on behalf of');
     window.__privacyI18n.applyLanguage('ru');
-    expect(contacts?.textContent).toContain(
-      '@FedrBodr — отвечает от имени ИП Рокиной Т. С.'
-    );
+    expect(contacts?.textContent).not.toContain('от имени');
     expect(
       document.querySelector('a[href="https://t.me/FedrBodr"]')?.textContent
     ).toContain('@FedrBodr');
@@ -668,6 +682,13 @@ declare global {
       translations: Record<'ru' | 'en', Record<string, string>>;
     };
     __privacyI18n: {
+      languageFromLocale: (locale?: string) => 'ru' | 'en';
+      detectLanguage: () => 'ru' | 'en';
+      getCurrentLanguage: () => 'ru' | 'en';
+      applyLanguage: (language: 'ru' | 'en', persist?: boolean) => void;
+      translations: Record<'ru' | 'en', Record<string, string>>;
+    };
+    __installI18n: {
       languageFromLocale: (locale?: string) => 'ru' | 'en';
       detectLanguage: () => 'ru' | 'en';
       getCurrentLanguage: () => 'ru' | 'en';
@@ -694,29 +715,51 @@ describe('public seller requisites', () => {
 
   it('uses the English requisites in the landing, privacy and terms dictionaries', () => {
     const pages = publicPages();
-    for (const page of ['index.html', 'privacy/index.html', 'terms/index.html']) {
+    for (const page of ['index.html', 'privacy/index.html', 'terms/index.html', 'na-vashih-serverah/index.html']) {
       expect(pages[page], page).toContain(LEGAL_FOOTER.en);
     }
   });
 
-  it('keeps no previous requisites or street address on public pages', () => {
+  // An allowlist instead of a list of former details: the repository keeps no
+  // personal data of a former seller, and any other mismatch fails too.
+  it('shows no other seller, phone, Telegram account or address', () => {
+    const all = (html: string, pattern: RegExp) => [
+      ...new Set([...html.matchAll(pattern)].map((match) => match[1])),
+    ];
     for (const [page, html] of Object.entries(publicPages())) {
-      for (const previous of PREVIOUS_REQUISITES) {
-        // The blog author byline is authorship, not seller requisites.
-        // The MAX bot id contains digits of a previous INN, the link itself is current.
-        const checked = html
-          .replace(/Дмитрий Федоренко|Dmitry Fedorenko/g, '')
-          .replaceAll(MAX_BOT_URL, '');
-        expect(checked, `${page}: ${previous}`).not.toContain(previous);
+      expect(all(html, /(?:ИНН|INN) (\d+)/g), page).toEqual([SELLER_INN]);
+      expect(all(html, /(?:ОГРНИП|OGRNIP) (\d+)/g), page).toEqual([SELLER_OGRNIP]);
+      expect(all(html, /tel:([+\d]+)/g), page).toEqual(['+79265803341']);
+      expect(all(html, /(\+7[\s(][\d\s()-]+\d)/g), page).toEqual(['+7 (926) 580-33-41']);
+      expect(all(html, /t\.me\/(\w+)/g), page).toEqual(['FedrBodr']);
+      for (const name of all(html, /(?:ИП|ндивидуальный предприниматель|ole proprietor) ([А-ЯA-Z][а-яa-z.]+ ?[А-ЯA-Z][а-яa-z.]+ [А-ЯA-Z][а-яa-z]+)/g)) {
+        expect(['Федоренко Дмитрий Александрович', 'D. A. Fedorenko'], page).toContain(name);
       }
-      const withoutOfferAddress =
-        page === 'terms/index.html'
-          ? html
-              .replaceAll(CORRESPONDENCE_ADDRESS.ru, '')
-              .replaceAll(CORRESPONDENCE_ADDRESS.en, '')
-          : html;
-      expect(withoutOfferAddress, page).not.toMatch(/ул\.|д\. \d|St\. \d/);
+      expect(html, page).not.toMatch(/ул\.|д\. \d|St\. \d|[а-я]ская область|[a-z] Region\b/);
     }
+  });
+
+  it('keeps the replaced phone number out of every place with requisites', () => {
+    // Joined here so that a search for the number finds nothing in the repository.
+    const replacedPhone = ['996', '362', '05', '14'].join('');
+    const files = [
+      'deploy/landing/llms.txt',
+      'deploy/blog/build.mjs',
+      'docker-compose.override.yaml',
+      'docs/PROJECT.md',
+    ].map((file) => [file, readFileSync(join(process.cwd(), file), 'utf8')]);
+    for (const [name, text] of [...Object.entries(publicPages()), ...files]) {
+      expect(text.replace(/[\s()+-]/g, ''), name).not.toContain(replacedPhone);
+    }
+  });
+
+  it('names the seller and links the offer in llms.txt', () => {
+    const llms = readFileSync(join(process.cwd(), 'deploy/landing/llms.txt'), 'utf8');
+    expect(llms).toContain(
+      `ИП Федоренко Дмитрий Александрович, ИНН ${SELLER_INN}, ОГРНИП ${SELLER_OGRNIP}, ${LEGAL_ADDRESS.ru}`
+    );
+    expect(llms).toContain('+7 (926) 580-33-41');
+    expect(llms).toContain('(https://vezdepost.ru/terms/)');
   });
 });
 
@@ -766,14 +809,13 @@ describe('terms of service and public offer', () => {
     expect(document.querySelector('#disputes h2')?.textContent).toBe('Споры и применимое право');
     expect(document.querySelector('.lead')?.textContent).toContain('пункт 2 статьи 437');
     expect(section('offer')).toContain('пункт 3 статьи 438');
-    expect(section('payment')).toContain('АО «Альфа-Банк»');
+    expect(section('payment')).toContain('АО «ТБанк»');
     expect(section('payment')).toContain('СБП');
     expect(section('payment')).toContain('кассовый чек');
     expect(section('delivery')).toContain('электронная услуга');
     expect(section('refund')).toContain('10 календарных дней');
     expect(section('refund')).toContain('Наличными деньги за оплату картой не возвращаются');
     expect(section('security')).toContain('PCI DSS');
-    expect(section('responsibility')).toContain('за пределами России');
   });
 
   it('renders the acquiring offer sections in English', () => {
@@ -786,16 +828,22 @@ describe('terms of service and public offer', () => {
     expect(document.querySelector('#refund h2')?.textContent).toBe('Cancellation and refunds');
     expect(document.querySelector('#security h2')?.textContent).toBe('Payment security');
     expect(document.querySelector('#refund')?.textContent).toContain('within 10 calendar days');
-    expect(document.querySelector('#price a')?.getAttribute('href')).toBe('/#pricing');
+    expect(document.querySelector('#payment')?.textContent).toContain('TBank JSC');
   });
 
-  it('names the seller once in the English contacts', () => {
-    const { document } = createTerms({ locale: 'en-US' });
-    const contacts = document.querySelector('[data-i18n-html="contacts.body"]')?.textContent || '';
+  it.each(['ru', 'en'] as const)('names the seller in the %s operator and contacts', (language) => {
+    const { document } = createTerms({ locale: language === 'ru' ? 'ru-RU' : 'en-US' });
+    const name = language === 'ru' ? 'Федоренко Дмитрий Александрович' : 'D. A. Fedorenko';
 
-    expect(contacts.match(/T\. S\. Rokina/g)).toHaveLength(1);
-    expect(contacts).toContain('@FedrBodr, acting on behalf of sole proprietor T. S. Rokina');
-    expect(contacts).toContain('433903178209');
+    for (const key of ['intro.operator', 'contacts.body']) {
+      const text = document.querySelector(`[data-i18n-html="${key}"]`)?.textContent || '';
+      expect(text.split(name), key).toHaveLength(2);
+      expect(text, key).toContain(SELLER_INN);
+      expect(text, key).toContain(SELLER_OGRNIP);
+      expect(text, key).toContain(LEGAL_ADDRESS[language]);
+      expect(text, key).not.toMatch(/от имени|on behalf of/);
+    }
+    expect(document.querySelector('.updated')?.textContent).toContain(EFFECTIVE[language]);
   });
 
   it.each(['ru', 'en'] as const)('lists every claim contact in the %s refund, disputes and contacts', (language) => {
@@ -809,24 +857,29 @@ describe('terms of service and public offer', () => {
     }
   });
 
-  it.each(['ru', 'en'] as const)('shows the correspondence address in the %s operator and contacts', (language) => {
+  it.each(['ru', 'en'] as const)('names no other bank and makes no tax claims in %s', (language) => {
     const { document } = createTerms({ locale: language === 'ru' ? 'ru-RU' : 'en-US' });
+    document.querySelectorAll('script, style').forEach((node) => node.remove());
+    const text = document.body.textContent || '';
 
-    for (const key of ['intro.operator', 'contacts.body']) {
-      expect(document.querySelector(`[data-i18n-html="${key}"]`)?.textContent, key).toContain(
-        CORRESPONDENCE_ADDRESS[language]
-      );
-    }
+    expect(text).not.toMatch(/НДС|\bVAT\b|налогооблож|самозанят|\btax/i);
+    expect(text).not.toMatch(/\[[^\]]*\]|\b(TODO|TBD|XXX)\b|\?\?\?/);
+    expect(text).not.toMatch(/Альфа|Alfa/);
   });
 
-  // Fails on purpose until the owner sends the address: do not merge before that.
-  it('has no correspondence address placeholder left', () => {
-    const placeholders = termsHtml.split('\n').flatMap((line, index) =>
-      /\[(адрес для корреспонденции|correspondence address)\]/.test(line)
-        ? [`deploy/landing/terms/index.html:${index + 1}`]
-        : []
-    );
-    expect(placeholders).toEqual([]);
+  it('serves the Russian copy in the markup for readers without JavaScript', () => {
+    for (const [html, { ru }] of [
+      [privacyHtml, createPrivacy().window.__privacyI18n.translations],
+      [termsHtml, createTerms().window.__termsI18n.translations],
+    ] as const) {
+      const { document } = new JSDOM(html).window;
+      const plain = document.createElement('div');
+      for (const node of document.querySelectorAll('[data-i18n], [data-i18n-html]')) {
+        const key = node.getAttribute('data-i18n') || node.getAttribute('data-i18n-html')!;
+        plain.innerHTML = ru[key];
+        expect(node.innerHTML, key).toBe(plain.innerHTML);
+      }
+    }
   });
 
   it('is linked from the footer of every other public page and from the sitemap', () => {
@@ -840,7 +893,9 @@ describe('terms of service and public offer', () => {
     );
     expect(
       readFileSync(join(process.cwd(), 'deploy/landing/sitemap.xml'), 'utf8')
-    ).toContain('<loc>https://vezdepost.ru/terms/</loc>');
+    ).toContain(
+      `<loc>https://vezdepost.ru/terms/</loc>\n    <lastmod>${EFFECTIVE.iso}</lastmod>`
+    );
   });
 });
 
@@ -1082,8 +1137,8 @@ describe('tariffs on the landing and in the offer', () => {
     const changes = normalize(offer(language).document.querySelector('#changes')?.textContent);
     expect(changes).toMatch(
       language === 'ru'
-        ? new RegExp(`Об изменении цен.*за ${NOTICE_DAYS} дней.*не применяется к уже оплаченному периоду`)
-        : new RegExp(`price changes.*${NOTICE_DAYS} days.*does not apply to a period already paid for`, 'i')
+        ? /Об изменении цен мы заранее сообщаем.*не применяется к уже оплаченному периоду/
+        : /price changes in advance.*does not apply to a period already paid for/i
     );
   });
 
@@ -1116,6 +1171,345 @@ describe('tariffs on the landing and in the offer', () => {
         expect(normalize(node.textContent), key).toBe(normalize(plain.textContent));
       }
     }
+  });
+});
+
+describe('client server install page', () => {
+  const locale = (language: 'ru' | 'en') => (language === 'ru' ? 'ru-RU' : 'en-US');
+  const visibleText = (document: Document) => {
+    document.querySelectorAll('script, style').forEach((node) => node.remove());
+    return (document.body.textContent || '').replace(/\s+/g, ' ');
+  };
+
+  it('has matching, non-empty Russian and English dictionaries', () => {
+    const { ru, en } = createInstall().window.__installI18n.translations;
+
+    expect(Object.keys(ru).sort()).toEqual(Object.keys(en).sort());
+    expect(Object.values(ru).every(Boolean)).toBe(true);
+    expect(Object.values(en).every(Boolean)).toBe(true);
+  });
+
+  it('binds every translation key in both dictionaries', () => {
+    const { document, window } = createInstall();
+    const boundKeys = Array.from(
+      document.querySelectorAll(
+        '[data-i18n], [data-i18n-html], [data-i18n-content], [data-i18n-aria-label]'
+      )
+    ).flatMap((element) =>
+      [
+        element.getAttribute('data-i18n'),
+        element.getAttribute('data-i18n-html'),
+        element.getAttribute('data-i18n-content'),
+        element.getAttribute('data-i18n-aria-label'),
+      ].filter((key): key is string => Boolean(key))
+    );
+
+    expect(boundKeys.length).toBeGreaterThan(50);
+    for (const key of boundKeys) {
+      expect(window.__installI18n.translations.ru[key], `ru.${key}`).toBeTruthy();
+      expect(window.__installI18n.translations.en[key], `en.${key}`).toBeTruthy();
+    }
+  });
+
+  it('serves the Russian copy in the markup for readers without JavaScript', () => {
+    const { ru } = createInstall().window.__installI18n.translations;
+    const { document } = new JSDOM(installHtml).window;
+    const plain = document.createElement('div');
+    const nodes = document.querySelectorAll('[data-i18n], [data-i18n-html]');
+
+    expect(nodes.length).toBeGreaterThan(40);
+    for (const node of nodes) {
+      const key = node.getAttribute('data-i18n') || node.getAttribute('data-i18n-html')!;
+      plain.innerHTML = ru[key];
+      expect(node.innerHTML, key).toBe(plain.innerHTML);
+    }
+  });
+
+  it('has its own address, title and description', () => {
+    const { document } = createInstall({ locale: 'ru-RU' });
+
+    expect(document.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe(
+      `https://vezdepost.ru${INSTALL_PATH}`
+    );
+    expect(document.title).toBe('Vezdepost на вашем сервере: установка и поддержка, цены');
+    expect(document.querySelector('h1')?.textContent).toBe('Личный контент-конвейер на ваших серверах');
+    expect(document.querySelector('meta[name="description"]')?.getAttribute('content')).toContain(
+      INSTALL_PRICES.ru[0]
+    );
+  });
+
+  it.each(['ru', 'en'] as const)('shows the approved prices in %s and no other', (language) => {
+    const { document } = createInstall({ locale: locale(language) });
+    const prices = (document.querySelector('#prices')?.textContent || '').replace(/\s+/g, ' ');
+
+    for (const price of INSTALL_PRICES[language]) expect(prices).toContain(price);
+    expect(
+      [...new Set([...prices.matchAll(/(\d[\d ,]*\d) ₽/g)].map((match) => match[1].replace(/[ ,]/g, '')))].sort()
+    ).toEqual(['10000', '100000', '90000']);
+    expect(prices).toContain(language === 'ru' ? 'разово' : 'one-time');
+    // exactly this sum, not "from"
+    expect(document.querySelector('[data-i18n="prices.priority.price"]')?.textContent).toBe(
+      INSTALL_PRICES[language][2]
+    );
+    expect(prices).not.toMatch(/(от|from) 100[ ,]000/);
+  });
+
+  it.each(['ru', 'en'] as const)('shows no price or term in %s outside the approved ones', (language) => {
+    const text = visibleText(createInstall({ locale: locale(language) }).document);
+    const description =
+      createInstall({ locale: locale(language) }).document.querySelector('meta[name="description"]')?.getAttribute('content') || '';
+    const amounts = (pattern: RegExp) =>
+      [...new Set([...`${text} ${description}`.matchAll(pattern)].map((match) => match[1].replace(/[ ,]/g, '')))].sort();
+
+    // ours and, in the comparison, the monthly prices of the three services
+    expect(amounts(/(\d[\d ,]*\d) ₽/g)).toEqual(['10000', '100000', '500', '90000', '990']);
+    expect(amounts(/\$(\d+)/g)).toEqual(['29']);
+    expect(text).not.toMatch(/\d+\s*(дн|недел|час|day|week|hour)/i);
+  });
+
+  it.each([
+    ['ru', /будем обновлять|следим, чтобы/, 'поддержка от 10 000 ₽ в месяц'],
+    ['en', /keep it updated|keep everything running/, 'support from 10,000 ₽ per month'],
+  ] as const)('keeps updates and monitoring in %s apart from the installation', (language, bundled, support) => {
+    const { document } = createInstall({ locale: locale(language) });
+    const description = document.querySelector('meta[name="description"]')?.getAttribute('content') || '';
+    const lead = document.querySelector('.hero-lead')?.textContent || '';
+    const services = createLanding({ locale: locale(language) }).document.querySelector('#services .sub')?.textContent || '';
+
+    for (const text of [document.title, description, lead, services]) expect(text).not.toMatch(bundled);
+    for (const text of [description, lead, services]) expect(text).toContain(support);
+  });
+
+  it.each(['ru', 'en'] as const)('promises in %s nothing beyond the installation and the two kinds of support', (language) => {
+    const { document } = createInstall({ locale: locale(language) });
+    const item = (key: string) => document.querySelector(`[data-i18n="${key}"]`)?.textContent;
+
+    expect(visibleText(document)).not.toMatch(/резервн|бэкап|backup|разбираем первыми|handled first|first in line/i);
+    expect(item('prices.install.server')).toBe(
+      language === 'ru' ? 'Ставим Vezdepost на ваш сервер: адрес и HTTPS.' : 'We install Vezdepost on your server: address and HTTPS.'
+    );
+    expect(item('prices.priority.human')).toBe(
+      language === 'ru' ? 'На вопросы отвечает живой человек.' : 'A real person answers your questions.'
+    );
+    expect(document.querySelectorAll('#prices .price-card:last-child li')).toHaveLength(3);
+  });
+
+  it.each([
+    ['ru', ['до пяти каналов и страниц в Telegram, MAX и ВКонтакте', 'Зарубежные площадки подключаем по договорённости', 'Сервер ваш', 'Настройку ИИ-агентов на ваших материалах обсуждаем отдельно']],
+    ['en', ['up to five channels and pages on Telegram, MAX and VK', 'Platforms outside Russia are connected by agreement', 'The server is yours', 'Setting up AI agents on your materials is discussed separately']],
+  ] as const)('says in %s what the installation price covers', (language, phrases) => {
+    const { document } = createInstall({ locale: locale(language) });
+    const prices = (document.querySelector('#prices')?.textContent || '').replace(/\s+/g, ' ');
+
+    for (const phrase of phrases) expect(prices).toContain(phrase);
+  });
+
+  it.each([
+    ['ru', 'сейчас оно бесплатное', /(куп|оформ|приобрет)\S* подписк/i],
+    ['en', 'it is free for now', /(buy|get|purchase|take out) a subscription|subscribe to/i],
+  ] as const)('says in %s that the cloud is free and sells no subscription', (language, free, subscription) => {
+    const text = visibleText(createInstall({ locale: locale(language) }).document);
+
+    expect(text).toContain(free);
+    expect(text).not.toMatch(subscription);
+  });
+
+  it('names only Telegram, MAX and VK: no other platform in the text, title, meta tags or either dictionary', () => {
+    const named = /Instagram|Facebook|Threads|WhatsApp|\bMeta\b|экстремист|extremist/;
+    const { ru, en } = createInstall().window.__installI18n.translations;
+
+    // the whole file: head, markup and both dictionaries
+    expect(installHtml).not.toMatch(named);
+    for (const dictionary of [ru, en]) expect(Object.values(dictionary).join(' ')).not.toMatch(named);
+    for (const language of ['ru', 'en'] as const) {
+      const { document } = createInstall({ locale: locale(language) });
+      const head = [document.title, ...Array.from(document.querySelectorAll('meta[content]')).map((meta) => meta.getAttribute('content'))];
+      expect(head.join(' ')).not.toMatch(named);
+      expect(createLanding({ locale: locale(language) }).document.querySelector('#services')?.textContent).not.toMatch(named);
+    }
+    const llms = readFileSync(join(process.cwd(), 'deploy/landing/llms.txt'), 'utf8');
+    for (const line of llms.split('\n').filter((row) => row.includes(INSTALL_PATH))) expect(line).not.toMatch(named);
+  });
+
+  it.each(['ru', 'en'] as const)('leaves no placeholders in %s', (language) => {
+    const text = visibleText(createInstall({ locale: locale(language) }).document);
+
+    expect(text).not.toMatch(/\[[^\]]*\]|\b(TODO|TBD|XXX)\b|\?\?\?/);
+  });
+
+  it.each(['ru', 'en'] as const)('dates the competitor prices in %s', (language) => {
+    const { document } = createInstall({ locale: locale(language) });
+    const compare = (document.querySelector('#compare')?.textContent || '').replace(/\s+/g, ' ');
+
+    expect(compare).toContain(COMPETITORS_CHECKED[language]);
+    for (const name of ['SMMplanner', 'SmmBox', 'Postiz', 'Vezdepost']) expect(compare).toContain(name);
+    // one basis for every service: the price when paying month by month
+    expect(compare).toContain(language === 'ru' ? 'при оплате за один месяц' : 'when you pay for one month');
+    expect(compare).not.toMatch(/660|\$23/);
+    expect(compare).toContain(language === 'ru' ? 'от 990 ₽ в месяц' : 'from 990 ₽ per month');
+    expect(compare).toContain(language === 'ru' ? 'от 500 ₽ в месяц' : 'from 500 ₽ per month');
+    expect(compare).toContain(language === 'ru' ? 'от $29 в месяц' : 'from $29 per month');
+    expect(compare).toContain(INSTALL_PRICES[language][0]);
+  });
+
+  it.each(['ru', 'en'] as const)('names the seller in the %s questions', (language) => {
+    const { document } = createInstall({ locale: locale(language) });
+    const faq = document.querySelector('#faq')?.textContent || '';
+
+    expect(faq).toContain(language === 'ru' ? 'ИП Федоренко Дмитрий Александрович' : 'D. A. Fedorenko');
+    expect(faq).toContain(SELLER_INN);
+    expect(faq).toContain(SELLER_OGRNIP);
+    expect(faq).toContain(LEGAL_ADDRESS[language]);
+  });
+
+  it('asks to write to the same Telegram and MAX contacts as the landing', () => {
+    const contacts = Array.from(
+      createLanding().document.querySelectorAll('#services .services-cta a[href^="https://"]')
+    ).map((link) => link.getAttribute('href'));
+    expect(contacts).toHaveLength(2);
+    expect(contacts[0]).toBe('https://t.me/FedrBodr');
+    expect(contacts[1]).toMatch(/^https:\/\/max\.ru\//);
+
+    const blocks = createInstall().document.querySelectorAll('.cta');
+    expect(blocks).toHaveLength(2);
+    for (const block of blocks) {
+      expect(Array.from(block.querySelectorAll('a')).map((link) => link.getAttribute('href'))).toEqual(contacts);
+    }
+  });
+
+  it('sends the services_click goal for both contact buttons', () => {
+    const ym = vi.fn();
+    const { document } = createInstall({ ym });
+
+    for (const link of document.querySelectorAll<HTMLAnchorElement>('main .cta a')) {
+      link.addEventListener('click', (event) => event.preventDefault());
+      link.click();
+    }
+
+    expect(ym.mock.calls).toEqual(Array(4).fill([110559699, 'reachGoal', 'services_click']));
+  });
+
+  it('counts the app link as cta_app_click and the footer Telegram link as tg_footer_click', () => {
+    const ym = vi.fn();
+    const { document } = createInstall({ ym });
+
+    for (const selector of ['main a[href^="https://app.vezdepost.ru"]', 'footer a[href="https://t.me/FedrBodr"]']) {
+      const link = document.querySelector<HTMLAnchorElement>(selector);
+      expect(link, selector).not.toBeNull();
+      link!.addEventListener('click', (event) => event.preventDefault());
+      link!.click();
+    }
+
+    expect(ym.mock.calls.map((call) => call[2])).toEqual(['cta_app_click', 'tg_footer_click']);
+  });
+
+  it('switches to English, persists the choice and updates the buttons', () => {
+    const { document, window } = createInstall({ locale: 'ru-RU' });
+
+    document.querySelector<HTMLButtonElement>('[data-language="en"]')!.click();
+
+    expect(document.documentElement.lang).toBe('en');
+    expect(document.querySelector('h1')?.textContent).toBe('A private content pipeline on your own servers');
+    expect(window.localStorage.getItem('vezdepost-language')).toBe('en');
+    expect(document.querySelector('[data-language="en"]')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('initializes and reveals the page when storage is unavailable', () => {
+    const { document, window } = createInstall({ locale: 'ru-RU', storageThrows: true });
+
+    expect(window.__installI18n.getCurrentLanguage()).toBe('ru');
+    expect(document.documentElement.classList.contains('i18n-pending')).toBe(false);
+  });
+
+  it('links back to the landing, the policy and the offer', () => {
+    const { document } = createInstall();
+
+    for (const href of ['/', '/privacy', '/terms/']) {
+      expect(document.querySelector(`footer a[href="${href}"]`), href).not.toBeNull();
+    }
+  });
+
+  it.each([
+    ['ru', 'Личный контент-конвейер на ваших серверах', 'Условия и цены'],
+    ['en', 'A private content pipeline on your own servers', 'Terms and prices'],
+  ] as const)('is announced in %s in the services block of the landing', (language, title, button) => {
+    const { document } = createLanding({ locale: locale(language) });
+    const services = document.querySelector('#services')!;
+
+    expect(services.querySelector('h2')?.textContent).toBe(title);
+    expect(services.querySelector('.sub')?.textContent).toContain(INSTALL_PRICES[language][0]);
+    expect(services.querySelector(`a[href="${INSTALL_PATH}"]`)?.textContent).toBe(button);
+    expect(services.querySelectorAll('.services-cta a')).toHaveLength(3);
+    expect(services.textContent).not.toMatch(/под ключ|set up for you/);
+  });
+
+  it.each([
+    ['ru', 'до пяти каналов и страниц в Telegram, MAX и ВКонтакте', 'Настройку ИИ-агентов и зарубежные площадки обсуждаем отдельно', 'от 10 000 ₽ в месяц'],
+    ['en', 'up to five channels and pages on Telegram, MAX and VK', 'AI agents and platforms outside Russia are discussed separately', 'from 10,000 ₽ per month'],
+  ] as const)('lists in %s under the installation price only what the price covers', (language, channels, separate, support) => {
+    const services = createLanding({ locale: locale(language) }).document.querySelector('#services')!;
+    const steps = Array.from(services.querySelectorAll('.step')).map((step) => step.textContent || '');
+
+    expect(steps).toHaveLength(4);
+    expect(steps.join(' ')).toContain(channels);
+    expect(steps.join(' ')).toContain(support);
+    // agents, other networks and backups are not part of the installation
+    expect(steps.join(' ')).not.toMatch(/агент|agent|и другие|and others|бэкап|резервн|backup|контент-машин|content machine/i);
+    expect(steps.join(' ')).not.toMatch(/Ставлю|Подключаю|Настраиваю|\bI (install|connect|set up)\b/);
+    expect(services.querySelector('[data-i18n="services.separate"]')?.textContent).toContain(separate);
+    expect(services.textContent).not.toMatch(/захожу|\bI check\b/);
+  });
+
+  it('keeps the installation prices out of the cloud price section', () => {
+    const { document } = createLanding({ locale: 'ru-RU' });
+
+    expect(document.querySelector('#pricing .price-tag')?.textContent).toBe('0 ₽');
+    expect(document.querySelector('#pricing')?.textContent).not.toMatch(/90 000|100 000|10 000/);
+  });
+
+  // the repository README sends readers to the upstream Postiz setup, there is no guide of our own
+  it.each(['ru', 'en'] as const)('offers the open code in %s without promising instructions', (language) => {
+    const install = createInstall({ locale: locale(language) }).document;
+    for (const key of ['compare.outro', 'faq.self.answer']) {
+      const node = install.querySelector(`[data-i18n-html="${key}"]`);
+      expect(node?.textContent, key).toContain('AGPL-3.0');
+      expect(node?.querySelector('a[href="https://github.com/FedrBodr/vezdepost"]'), key).not.toBeNull();
+    }
+    const llms = readFileSync(join(process.cwd(), 'deploy/landing/llms.txt'), 'utf8');
+    for (const text of [visibleText(install), visibleText(createLanding({ locale: locale(language) }).document), llms]) {
+      expect(text).not.toMatch(/инструкци|instructions/i);
+    }
+  });
+
+  it('is listed in the sitemap and described in llms.txt', () => {
+    expect(readFileSync(join(process.cwd(), 'deploy/landing/sitemap.xml'), 'utf8')).toContain(
+      `<loc>https://vezdepost.ru${INSTALL_PATH}</loc>\n    <lastmod>${COMPETITORS_CHECKED.iso}</lastmod>`
+    );
+    const llms = readFileSync(join(process.cwd(), 'deploy/landing/llms.txt'), 'utf8');
+    expect(llms).toContain(`(https://vezdepost.ru${INSTALL_PATH})`);
+    for (const price of INSTALL_PRICES.ru) expect(llms).toContain(price);
+    expect(llms).not.toMatch(/от 100 000/);
+    expect(llms).not.toMatch(/резервн|бэкап/);
+  });
+
+  it('stores the first touch of a visitor who lands on the page', () => {
+    const dom = new JSDOM(installHtml, {
+      runScripts: 'outside-only',
+      url: `https://vezdepost.ru${INSTALL_PATH}?utm_source=telegram`,
+      referrer: 'https://t.me/',
+    });
+    const script = Array.from(dom.window.document.querySelectorAll('script')).find((node) =>
+      (node.textContent || '').includes('vp_first_touch')
+    );
+    expect(script).toBeDefined();
+    dom.window.eval(script!.textContent || '');
+
+    const cookie = decodeURIComponent(dom.window.document.cookie.split('vp_first_touch=')[1] || '');
+    expect(JSON.parse(cookie)).toMatchObject({
+      src: 'landing',
+      path: `${INSTALL_PATH}?utm_source=telegram`,
+      utm: { utm_source: 'telegram' },
+    });
   });
 });
 
@@ -1168,5 +1562,112 @@ describe('landing first-touch cookie', () => {
     );
 
     expect(touch).toEqual({ src: 'app', ref: 'first' });
+  });
+});
+
+describe('landing passes the chosen language to the app', () => {
+  const load = (options: LandingOptions = {}) => {
+    const landing = createLanding({ locale: 'en-US', ...options });
+    const script = landing.document.querySelector('script#landing-app-lang');
+    expect(script).not.toBeNull();
+    landing.window.eval(script!.textContent || '');
+    return landing;
+  };
+  const click = (
+    { window, document }: ReturnType<typeof load>,
+    selector: string
+  ) => {
+    // jsdom cannot navigate: stop the click after every other handler
+    window.addEventListener('click', (event) => event.preventDefault(), {
+      once: true,
+    });
+    const link = document.querySelector<HTMLAnchorElement>(selector)!;
+    link.dispatchEvent(
+      new window.MouseEvent('click', { bubbles: true, cancelable: true })
+    );
+    return link.href;
+  };
+  const choose = ({ document }: ReturnType<typeof load>, language: string) =>
+    document
+      .querySelector<HTMLButtonElement>(`[data-language="${language}"]`)!
+      .click();
+
+  it('adds the language after a manual choice and follows the last one', () => {
+    const landing = load();
+    choose(landing, 'en');
+    expect(click(landing, '[data-i18n="hero.openApp"]')).toBe(
+      'https://app.vezdepost.ru/?lang=en'
+    );
+    choose(landing, 'ru');
+    expect(click(landing, '[data-i18n="hero.openApp"]')).toBe(
+      'https://app.vezdepost.ru/?lang=ru'
+    );
+  });
+
+  it('works for the link inside the translated sign-up step', () => {
+    const landing = load();
+    choose(landing, 'en');
+    expect(click(landing, '[data-i18n-html="steps.signup.body"] a')).toBe(
+      'https://app.vezdepost.ru/?lang=en'
+    );
+  });
+
+  it('leaves the address alone when the language was only guessed', () => {
+    expect(click(load(), '[data-i18n="hero.openApp"]')).toBe(
+      'https://app.vezdepost.ru/'
+    );
+  });
+
+  it('leaves the address alone after an article in another language', () => {
+    // blog.js stores the article language under this key
+    const landing = load({ locale: 'ru-RU', storedLanguage: 'en' });
+    expect(landing.document.documentElement.lang).toBe('en');
+    expect(click(landing, '[data-i18n="hero.openApp"]')).toBe(
+      'https://app.vezdepost.ru/'
+    );
+  });
+
+  it.each([
+    ['privacy', createPrivacy],
+    ['terms', createTerms],
+  ])('remembers the button pressed on /%s/', (_page, create) => {
+    const { window, document } = create({ locale: 'ru-RU' });
+    expect(window.localStorage.getItem('vezdepost-language-choice')).toBeNull();
+    document
+      .querySelector<HTMLButtonElement>('[data-language="en"]')!
+      .click();
+    expect(window.localStorage.getItem('vezdepost-language-choice')).toBe('en');
+  });
+
+  it('keeps the parameters of the link', () => {
+    const landing = load();
+    choose(landing, 'en');
+    const link = landing.document.querySelector<HTMLAnchorElement>(
+      '[data-i18n="hero.openApp"]'
+    )!;
+    link.href = 'https://app.vezdepost.ru/?utm_source=vk#top';
+    expect(click(landing, '[data-i18n="hero.openApp"]')).toBe(
+      'https://app.vezdepost.ru/?utm_source=vk&lang=en#top'
+    );
+  });
+
+  it('does not touch links to other sites', () => {
+    const landing = load();
+    choose(landing, 'en');
+    const link = landing.document.querySelector<HTMLAnchorElement>(
+      '[data-i18n="hero.openApp"]'
+    )!;
+    link.href = 'https://app.vezdepost.ru.evil.com/';
+    expect(click(landing, '[data-i18n="hero.openApp"]')).toBe(
+      'https://app.vezdepost.ru.evil.com/'
+    );
+  });
+
+  it('leaves the link working when storage is unavailable', () => {
+    const landing = load({ storageThrows: true });
+    choose(landing, 'en');
+    expect(click(landing, '[data-i18n="hero.openApp"]')).toBe(
+      'https://app.vezdepost.ru/'
+    );
   });
 });
