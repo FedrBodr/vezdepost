@@ -5,6 +5,8 @@ Document: plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+**Status:** every step is done on 2026-12-31, except what the pull request lists as not verified.
+
 **Goal:** the owner's organization connects YouTube on the hosted app and publishes videos with a sharp cover; everybody else keeps seeing "Request".
 
 **Architecture:** a provider may answer `isAvailableForOrg(orgId)`; `IntegrationManager` asks it in one generic place, and every connection path goes through the manager. A cover failure becomes a `notice` on the `completed` response, which the generic `finalizePost` activity turns into a notification.
@@ -40,12 +42,12 @@ Document: plan
 
 **Interfaces:** `SocialProvider.isAvailableForOrg?(orgId: string): boolean`; `IntegrationManager.isSocialIntegrationAllowedForOrg(identifier, orgId)` keeps its signature; `IntegrationsController.getAvailability(org): { unavailable: string[] }` at `GET /integrations/availability`.
 
-- [x] Failing tests: `isAvailableForOrg` for unset, blank, `none`, one id, a list with spaces, a foreign id, `,`; Stories with a blank value is closed
-- [x] Failing tests: outside the global list the allowed organization is refused too; a provider without the method stays open
-- [x] Failing tests: web start, public API start, Enterprise start, OAuth callback and `saveProviderPage` give 403 to a foreign organization, no provider call; the allowed one gets through
-- [x] Failing tests: `getAvailability` returns only identifiers; its route is declared before `/:id` (a request through a Nest app)
-- [x] Failing test: the Google address asks for exactly the four scopes
-- [x] Implement; the Stories check moves into its provider; run the specs of both folders
+- [ ] Failing tests: `isAvailableForOrg` for unset, blank, `none`, one id, a list with spaces, a foreign id, `,`; Stories with a blank value is closed
+- [ ] Failing tests: outside the global list the allowed organization is refused too; a provider without the method stays open
+- [ ] Failing tests: web start, public API start, Enterprise start, OAuth callback and `saveProviderPage` give 403 to a foreign organization, no provider call; the allowed one gets through
+- [ ] Failing tests: `getAvailability` returns only identifiers; its route is declared before `/:id` (a request through a Nest app)
+- [ ] Failing test: the Google address asks for exactly the four scopes
+- [ ] Implement; the Stories check moves into its provider; run the specs of both folders
 
 ### Task 2: Picker and the default access
 
@@ -53,9 +55,9 @@ Document: plan
 
 **Interfaces:** `useIntegrationsAvailability()` (SWR key `integrations-availability`); `withOrgAvailability(item, unavailable: unknown)` returns the item, with `canConnect: false` when its identifier is listed.
 
-- [x] Failing tests on the rendered picker: YouTube listed as unavailable shows "Request"; with an error body or a rejected request the catalogue applies
-- [x] Failing tests on a real form: a new post gets `private`, a stored `public` stays
-- [x] Implement
+- [ ] Failing tests on the rendered picker: YouTube listed as unavailable shows "Request"; with an error body or a rejected request the catalogue applies
+- [ ] Failing tests on a real form: a new post gets `private`, a stored `public` stays
+- [ ] Implement
 
 ### Task 3: Configuration and scripts
 
@@ -63,17 +65,17 @@ Document: plan
 
 **Interfaces:** `52-configure-youtube-orgs.sh --email <address>` lists that person's organizations and asks which ids to write; `52-configure-youtube-orgs.sh <org-id>...` writes them at once; `52-configure-youtube-orgs.sh none` closes YouTube.
 
-- [x] Failing config test: the list, both keys, `none`
-- [x] Failing script specs: second run changes nothing, no secret in the output, other `.env` lines intact, an organization that was offered but not confirmed is not written, an unknown id and an empty answer change nothing
-- [x] Implement; `shellcheck` both scripts
+- [ ] Failing config test: the list, both keys, `none`
+- [ ] Failing script specs: second run changes nothing, no secret in the output, other `.env` lines intact, an organization that was offered but not confirmed is not written, an unknown id and an empty answer change nothing
+- [ ] Implement; `shellcheck` both scripts
 
 ### Task 4: Privacy policy and documents
 
 **Files:** `deploy/landing/privacy/index.html`, `deploy/landing/index.spec.ts`, `deploy/README.md`, `docs/PROJECT.md`, `docs/decisions.md`, `docs/adding-a-provider.md`
 
-- [x] Failing test: a `#youtube` section in both languages with links to `https://www.youtube.com/t/terms`, `https://policies.google.com/privacy` and `https://security.google.com/settings/security/permissions`
-- [x] Write the section from what the code does; update the documents
-- [x] Commit stage 1
+- [ ] Failing test: a `#youtube` section in both languages with links to `https://www.youtube.com/t/terms`, `https://policies.google.com/privacy` and `https://security.google.com/settings/security/permissions`
+- [ ] Write the section from what the code does; update the documents
+- [ ] Commit stage 1
 
 ## Stage 2a
 
@@ -83,10 +85,10 @@ Document: plan
 
 **Interfaces:** `PendingCheckResponse` `completed` gains `notice?: string`; `private setThumbnail(accessToken: string, videoId: string, thumbnail: string): Promise<string | undefined>` returns the reason of a failure.
 
-- [x] Failing tests: a rejected cover gives `completed`, the link and the notice after one attempt; a 503 is repeated and succeeds; three failures give the notice; 401 throws `RefreshToken`, the next run sets the cover and uploads no second video; an error before the video exists fails as before; an unreadable cover has its own reason
-- [x] Failing test: `checkValidity` refuses a WebP cover, accepts JPG, JPEG and PNG
-- [x] Failing tests: the activity notifies when there is a notice, stays silent without it, and returns the result when the notification fails
-- [x] Implement: 3 attempts, 2 s apart, only for no answer, 429, 5xx and `rateLimitExceeded`
+- [ ] Failing tests: a rejected cover gives `completed`, the link and the notice after one attempt; a 503 is repeated and succeeds; three failures give the notice; 401 throws `RefreshToken`, the next run sets the cover and uploads no second video; an error before the video exists fails as before; an unreadable cover has its own reason
+- [ ] Failing test: `checkValidity` refuses a WebP cover, accepts JPG, JPEG and PNG
+- [ ] Failing tests: the activity notifies when there is a notice, stays silent without it, and returns the result when the notification fails
+- [ ] Implement: 3 attempts, 2 s apart, only for no answer, 429, 5xx and `rateLimitExceeded`
 
 ### Task 6: The cover is not shrunk
 
@@ -94,13 +96,13 @@ Document: plan
 
 **Interfaces:** `disableCompression?: boolean` on `MediaComponent`, `MediaBox` and `useUppyUploader`.
 
-- [x] Failing tests: the uploader has the compressor by default and none with `disableCompression`; the YouTube form passes the flag down to the uploader
-- [x] Implement, with the hint "JPEG or PNG, 16:9, up to 10 MB"
-- [x] Commit stage 2a
+- [ ] Failing tests: the uploader has the compressor by default and none with `disableCompression`; the YouTube form passes the flag down to the uploader
+- [ ] Implement, with the hint "JPEG or PNG, 16:9, up to 10 MB"
+- [ ] Commit stage 2a
 
 ## Finish
 
-- [x] Full vitest, types, build; the same failures on a clean `origin/prod` if any
-- [x] Reverting stage 2a alone and stage 1 alone leaves a tree that passes its tests
-- [x] Browser check with a local database and test keys only
-- [x] PR #54: description, QA, order of switching on, rollback; checks green; stays a draft
+- [ ] Full vitest, types, build; the same failures on a clean `origin/prod` if any
+- [ ] Reverting stage 2a alone and stage 1 alone leaves a tree that passes its tests
+- [ ] Browser check with a local database and test keys only
+- [ ] PR #54: description, QA, order of switching on, rollback; checks green; stays a draft
