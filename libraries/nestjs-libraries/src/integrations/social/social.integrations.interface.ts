@@ -145,10 +145,14 @@ export type PostResponse = {
 // the mutations and duplicate the post. The only exception: when finalizePost's
 // mutation is idempotent (like setting a thumbnail), returning 'ready' again is
 // allowed, since re-running it cannot duplicate anything.
+//
+// `notice` is for a post that is published but needs the user's attention (a
+// secondary step failed). finalizePost's notice is sent to the organization as
+// is and rendered as HTML, so it must never carry raw platform answers.
 export type PendingCheckResponse =
   | { status: 'pending'; pendingData: any }
   | { status: 'ready'; pendingData: any }
-  | { status: 'completed'; postId: string; releaseURL: string };
+  | { status: 'completed'; postId: string; releaseURL: string; notice?: string };
 
 export type PostDetails<T = any> = {
   id: string;

@@ -37,6 +37,7 @@ import {
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
 import { PersonalStreakReminderStarter } from '@gitroom/nestjs-libraries/temporal/personal-streak-reminder.starter';
 import { ApplicationFailure } from '@temporalio/activity';
+import { capitalize } from 'lodash';
 import {
   isDeterministicPublicationMediaError,
   PUBLICATION_MEDIA_PREFLIGHT_FAILURE_TYPE,
@@ -521,11 +522,32 @@ export class PostActivity {
       integration.providerIdentifier
     );
 
-    return withHeartbeat(() =>
-      this.handleDisconnect(integration, () =>
+    return withHeartbeat(async () => {
+      const result = await this.handleDisconnect(integration, () =>
         getIntegration.finalizePost(integration.token, pendingData, integration)
-      )
-    );
+      );
+
+      // The post is already published, so a failed notification must not fail
+      // the activity.
+      if (result.status === 'completed' && result.notice) {
+        try {
+          await this._notificationService.inAppNotification(
+            integration.organizationId,
+            `Your post on ${capitalize(integration.providerIdentifier)} for ${
+              integration.name
+            } needs attention`,
+            result.notice,
+            true,
+            false,
+            'info'
+          );
+        } catch (err) {
+          console.log('Failed to send the notice of a published post', err);
+        }
+      }
+
+      return result;
+    });
   }
 
   @ActivityMethod()

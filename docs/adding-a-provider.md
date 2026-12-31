@@ -41,6 +41,9 @@ All provider logic lives in `libraries/nestjs-libraries/src/integrations/social/
 
 ### Facts that are easy to get wrong
 
+- A secondary step that fails after the post is on the platform (a cover, for example) must not
+  fail the post: a repeat would publish it twice. Return `completed` with a `notice` from
+  `finalizePost`, the activity sends it to the organization. An expired token is still thrown.
 - **OAuth redirect URI is always** `${FRONTEND_URL}/integrations/social/<identifier>` — the
   identifier IS the route. Every redirect URI must be registered in the platform's app settings.
   For non-HTTPS local dev the convention is wrapping with `https://redirectmeto.com/...`

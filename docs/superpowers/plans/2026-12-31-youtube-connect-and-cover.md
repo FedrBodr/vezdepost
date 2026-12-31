@@ -81,7 +81,7 @@ Document: plan
 
 **Files:** `youtube.provider.ts`, `social.integrations.interface.ts`, `apps/orchestrator/src/activities/post.activity.ts`. Tests: new `social/youtube.thumbnail.spec.ts`, new `post.activity.notice.spec.ts`.
 
-**Interfaces:** `PendingCheckResponse` `completed` gains `notice?: string`; `private setThumbnail(accessToken: string, videoId: string, path: string): Promise<string | undefined>` returns the reason of a failure.
+**Interfaces:** `PendingCheckResponse` `completed` gains `notice?: string`; `private setThumbnail(accessToken: string, videoId: string, thumbnail: string): Promise<string | undefined>` returns the reason of a failure.
 
 - [ ] Failing tests: a rejected cover gives `completed`, the link and the notice after one attempt; a 503 is repeated and succeeds; three failures give the notice; 401 throws `RefreshToken`, the next run sets the cover and uploads no second video; an error before the video exists fails as before; an unreadable cover has its own reason
 - [ ] Failing test: `checkValidity` refuses a WebP cover, accepts JPG, JPEG and PNG

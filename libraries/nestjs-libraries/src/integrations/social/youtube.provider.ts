@@ -24,6 +24,8 @@ import dayjs from 'dayjs';
 import { setHeartbeatDetails } from '@gitroom/nestjs-libraries/temporal/temporal.heartbeat';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
 import { Readable } from 'node:stream';
+import { timer } from '@gitroom/helpers/utils/timer';
+import { terminalExtension } from '@gitroom/helpers/utils/has.extension';
 
 const clientAndYoutube = () => {
   const client = new google.auth.OAuth2({
@@ -85,7 +87,8 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
   }
 
   override async checkValidity(
-    items: Array<ValidityMedia[]>
+    items: Array<ValidityMedia[]>,
+    settings?: Pick<YoutubeSettingsDto, 'thumbnail'>
   ): Promise<string | true> {
     const [firstItems] = items ?? [];
     if (items?.[0]?.length !== 1) {
@@ -93,6 +96,13 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
     }
     if ((firstItems?.[0]?.path?.indexOf?.('mp4') ?? -1) === -1) {
       return 'Item must be a video';
+    }
+    const thumbnail = settings?.thumbnail?.path;
+    if (
+      thumbnail &&
+      !['jpg', 'jpeg', 'png'].includes(terminalExtension(thumbnail) || '')
+    ) {
+      return 'The thumbnail must be a JPEG or PNG image';
     }
     return true;
   }
@@ -453,6 +463,7 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
   // Keep each upload batch well below the 10-minute activity timeout, the
   // workflow calls finalizePost again for the remaining bytes.
   private static readonly YOUTUBE_UPLOAD_BATCH_MS = 4 * 60 * 1000;
+  private static readonly THUMBNAIL_ATTEMPTS = 3;
 
   // Resolves the total byte size of the media without loading it into memory:
   // a HEAD request for remote URLs, statSync for local files.
@@ -772,30 +783,95 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
       }
     }
 
-    if (pendingData.thumbnail) {
-      const { client, youtube } = clientAndYoutube();
-      client.setCredentials({ access_token: accessToken });
-      const youtubeClient = youtube(client);
-
-      await this.runInConcurrent(async () =>
-        youtubeClient.thumbnails.set({
-          videoId,
-          media: {
-            body: Readable.from(
-              await this.readOrFetch(pendingData.thumbnail, {
-                maxBytes: SAFE_REMOTE_IMAGE_FETCH_MAX_BYTES,
-              })
-            ),
-          },
-        })
-      );
-    }
+    const thumbnailError = pendingData.thumbnail
+      ? await this.setThumbnail(accessToken, videoId, pendingData.thumbnail)
+      : undefined;
 
     return {
       status: 'completed',
       postId: videoId,
       releaseURL: `https://www.youtube.com/watch?v=${videoId}`,
+      ...(thumbnailError
+        ? {
+            notice: `Видео опубликовано, обложка не установлена: ${thumbnailError.replace(
+              /\.$/,
+              ''
+            )}. Добавьте её в YouTube Studio`,
+          }
+        : {}),
     };
+  }
+
+  // The video is already on the channel, so a failed thumbnail must not fail
+  // the post: publishing it again would create a second video. Returns the
+  // reason instead. Only an expired token is thrown, the workflow refreshes it
+  // and calls finalizePost again.
+  private async setThumbnail(
+    accessToken: string,
+    videoId: string,
+    thumbnail: string
+  ): Promise<string | undefined> {
+    const { client, youtube } = clientAndYoutube();
+    client.setCredentials({ access_token: accessToken });
+    const youtubeClient = youtube(client);
+
+    for (let attempt = 1; ; attempt++) {
+      try {
+        setHeartbeatDetails('youtube: set thumbnail');
+        await youtubeClient.thumbnails.set({
+          videoId,
+          media: {
+            body: Readable.from(
+              await this.readOrFetch(thumbnail, {
+                maxBytes: SAFE_REMOTE_IMAGE_FETCH_MAX_BYTES,
+              })
+            ),
+          },
+        });
+        return undefined;
+      } catch (err: any) {
+        if (err instanceof BadBody) {
+          return 'не удалось прочитать файл';
+        }
+
+        const status: number | undefined = err?.response?.status;
+        const body = JSON.stringify(err?.response?.data || {});
+        const handleError = this.handleErrors(body);
+
+        // same 401 fallback as probeUploadSession
+        if (
+          handleError?.type === 'refresh-token' ||
+          (status === 401 && !handleError)
+        ) {
+          throw new RefreshToken(
+            this.identifier,
+            body,
+            '{}',
+            handleError?.value
+          );
+        }
+
+        console.log(
+          `YouTube thumbnail failed (attempt ${attempt})`,
+          status || err?.code || err?.message,
+          body.slice(0, 500)
+        );
+
+        const transient =
+          !status ||
+          status === 429 ||
+          status >= 500 ||
+          body.includes('rateLimitExceeded');
+        if (!transient || attempt === YoutubeProvider.THUMBNAIL_ATTEMPTS) {
+          return (
+            handleError?.value ||
+            (transient ? 'YouTube не ответил' : 'YouTube не принял файл')
+          );
+        }
+
+        await timer(2000);
+      }
+    }
   }
 
   // Old blocking behavior, kept for workflow versions before v1.0.6 that still
