@@ -71,7 +71,7 @@ Document: plan
 
 **Files:** `deploy/landing/privacy/index.html`, `deploy/landing/index.spec.ts`, `deploy/README.md`, `docs/PROJECT.md`, `docs/decisions.md`, `docs/adding-a-provider.md`
 
-- [ ] Failing test: a `#youtube` section in both languages with links to `https://www.youtube.com/t/terms`, `https://policies.google.com/privacy` and `https://myaccount.google.com/permissions`
+- [ ] Failing test: a `#youtube` section in both languages with links to `https://www.youtube.com/t/terms`, `https://policies.google.com/privacy` and `https://security.google.com/settings/security/permissions`
 - [ ] Write the section from what the code does; update the documents
 - [ ] Commit stage 1
 

@@ -45,7 +45,7 @@ const YoutubeSettings: FC = () => {
       <Select
         label="Type"
         {...register('type', {
-          value: 'public',
+          value: 'private',
         })}
       >
         {type.map((t) => (

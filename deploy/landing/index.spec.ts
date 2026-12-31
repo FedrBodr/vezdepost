@@ -616,6 +616,32 @@ describe('privacy policy', () => {
     expect(text).toContain('включая Pinterest');
   });
 
+  it.each([
+    ['ru-RU', 'не отзывает доступ', 'в течение семи дней'],
+    ['en-US', 'does not revoke', 'within seven days'],
+  ] as const)(
+    'explains the use of YouTube API Services in %s',
+    (locale, revocation, deletion) => {
+      const { document } = createPrivacy({ locale });
+      const section = document.querySelector('#youtube');
+
+      expect(section?.textContent).toContain('YouTube API Services');
+      expect(section?.textContent).toContain(revocation);
+      expect(section?.textContent).toContain(deletion);
+      // the links the YouTube API policies ask for
+      expect(
+        Array.from(section?.querySelectorAll('a') || []).map((link) =>
+          link.getAttribute('href')
+        )
+      ).toEqual([
+        'https://www.youtube.com/t/terms',
+        'https://policies.google.com/privacy',
+        'https://security.google.com/settings/security/permissions',
+        '#contacts',
+      ]);
+    }
+  );
+
   it('switches immediately, persists the choice, and updates button state', () => {
     const { document, window } = createPrivacy({ locale: 'en-US' });
 

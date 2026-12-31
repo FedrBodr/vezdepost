@@ -49,7 +49,7 @@ describe('production configuration', () => {
     const example = readRootFile('.env.example');
     const readme = readRootFile('deploy/README.md');
     const productionAllowlist =
-      "ENABLED_SOCIAL_INTEGRATIONS: 'telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon,pinterest'";
+      "ENABLED_SOCIAL_INTEGRATIONS: 'telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon,pinterest,youtube'";
 
     expect(base).toContain(
       "ENABLED_SOCIAL_INTEGRATIONS: '${ENABLED_SOCIAL_INTEGRATIONS:-}'"
@@ -59,13 +59,13 @@ describe('production configuration', () => {
     )?.[1];
 
     expect(override).toContain(productionAllowlist);
-    expect(configuredValue).toBe('telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon,pinterest');
+    expect(configuredValue).toBe('telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon,pinterest,youtube');
     expect(configuredValue?.split(',')).not.toContain('x');
     expect(example).toContain('ENABLED_SOCIAL_INTEGRATIONS=""');
     expect(example).toContain(
       'Blank or unset keeps every registered provider connectable.'
     );
-    expect(readme).toContain('telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon,pinterest');
+    expect(readme).toContain('telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon,pinterest,youtube');
     expect(readme).toMatch(/X remains\s+request-only/);
     expect(readme).not.toContain('Pinterest remains request-only');
     expect(readme).toContain('rtk docker compose config --quiet');
@@ -103,6 +103,27 @@ describe('production configuration', () => {
     expect(override).toContain(
       "TUMBLR_CLIENT_SECRET: '${TUMBLR_CLIENT_SECRET:?set in .env}'"
     );
+  });
+
+  it('keeps YouTube closed until an organization is listed', () => {
+    const base = readRootFile('docker-compose.yaml');
+    const override = readRootFile('docker-compose.override.yaml');
+    const example = readRootFile('.env.example');
+    const readme = readRootFile('deploy/README.md');
+
+    expect(override).toContain("YOUTUBE_CLIENT_ID: '${YOUTUBE_CLIENT_ID:-}'");
+    expect(override).toContain(
+      "YOUTUBE_CLIENT_SECRET: '${YOUTUBE_CLIENT_SECRET:-}'"
+    );
+    expect(override).toContain("YOUTUBE_ORG_IDS: '${YOUTUBE_ORG_IDS:-none}'");
+    // other installations stay open
+    expect(base).toContain("YOUTUBE_ORG_IDS: ''");
+    expect(example).toContain('YOUTUBE_ORG_IDS=""');
+    expect(readme).toContain(
+      'https://app.vezdepost.ru/integrations/social/youtube'
+    );
+    expect(readme).toContain('39-configure-social-app.sh youtube');
+    expect(readme).toContain('52-configure-youtube-orgs.sh');
   });
 
   it('requires Pinterest credentials and documents the Trial OAuth setup', () => {

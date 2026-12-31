@@ -89,19 +89,25 @@ All provider logic lives in `libraries/nestjs-libraries/src/integrations/social/
   `<PLATFORM>_ID` / `<PLATFORM>_SECRET` convention (VK ID uses only `VK_ID` — PKCE, no secret).
 - On the vezdepost prod box: env lives in the untracked `.env` next to docker-compose
   (`docs/devops/deployment.md`); env-only change = edit `.env` + `docker compose up -d`.
+- A provider open to some organizations only implements `isAvailableForOrg(orgId)` and reads its
+  own env list (`YOUTUBE_ORG_IDS`, `TELEGRAM_STORIES_ORG_IDS`). `IntegrationManager` asks it on
+  every connection path, `GET /integrations/availability` tells the picker. No provider names in
+  shared files.
 - No DB migration is needed for a new provider — `providerIdentifier` is a plain string column.
 
 ## 5. Verification pattern
 
-There are **no unit tests for providers** in this repo (checked 2026-07: no `*.provider.spec.ts`).
-The established gate is:
+Provider tests live next to the provider: `vk.provider.spec.ts`, `max.provider.spec.ts`,
+`youtube.provider.spec.ts` and others (vitest, the platform's answers are stubbed). Write the
+failing test first. The gate:
 
+0. `pnpm exec vitest run libraries/nestjs-libraries/src/integrations`.
 1. `pnpm run build` (root) — backend + frontend + libraries compile.
 2. `pnpm run lint` (root only).
 3. Manual runtime test: connect a real test account/channel, publish a text post and a media post
    from the calendar, verify on-platform; test the comment/thread flow if implemented.
 
-Don't introduce a Jest/SDK-mocking harness — it's an unsupported pattern here.
+Don't introduce Jest or another harness next to vitest.
 
 ## 6. Fork discipline (vezdepost-specific)
 

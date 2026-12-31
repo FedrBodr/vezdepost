@@ -55,6 +55,8 @@ services:
       GOOGLE_CLIENT_SECRET: ''
       YOUTUBE_CLIENT_ID: ''
       YOUTUBE_CLIENT_SECRET: ''
+      # Organization ids that may connect YouTube, blank = everybody
+      YOUTUBE_ORG_IDS: ''
       TIKTOK_CLIENT_ID: ''
       TIKTOK_CLIENT_SECRET: ''
       TIKTOK_BUSINESS_CLIENT_ID: ''

@@ -210,6 +210,8 @@ export interface SocialProvider
   extends IAuthenticator,
     ISocialMediaIntegration {
   identifier: string;
+  // Limits new connections to some organizations. Without it every organization may connect.
+  isAvailableForOrg?(orgId: string): boolean;
   refreshWait?: boolean;
   convertToJPEG?: boolean;
   stripLinks?: () => boolean;

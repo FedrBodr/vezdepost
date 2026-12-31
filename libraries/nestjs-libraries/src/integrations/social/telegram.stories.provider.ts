@@ -23,6 +23,7 @@ import { readOrFetch } from '@gitroom/helpers/utils/read.or.fetch';
 import { normalizeVerifiedHtml } from '@gitroom/helpers/utils/verified.html.normalization';
 import { measureContent } from '@gitroom/helpers/utils/platform.content.measurement';
 import {
+  isTelegramStoriesEnabledForOrg,
   resolveStoryFrameCaptions,
   resolveStoryFrameLinks,
   TELEGRAM_STORIES_IDENTIFIER,
@@ -137,6 +138,13 @@ export class TelegramStoriesProvider
   dto = TelegramStoriesDto;
   toolTip =
     'Personal stories through Telegram Business (requires Telegram Premium)';
+
+  isAvailableForOrg(orgId: string) {
+    return isTelegramStoriesEnabledForOrg(
+      process.env.TELEGRAM_STORIES_ORG_IDS,
+      orgId
+    );
+  }
 
   maxLength() {
     return TELEGRAM_STORY_CAPTION_MAX;

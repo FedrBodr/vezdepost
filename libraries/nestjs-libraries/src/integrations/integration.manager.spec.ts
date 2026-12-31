@@ -367,3 +367,30 @@ describe('IntegrationManager deployment availability', () => {
     );
   });
 });
+
+describe('IntegrationManager availability for an organization', () => {
+  it('keeps the global list above the organization list', () => {
+    vi.stubEnv('ENABLED_SOCIAL_INTEGRATIONS', 'telegram');
+    vi.stubEnv('YOUTUBE_ORG_IDS', 'org-1');
+    const manager = new IntegrationManager();
+
+    expect(manager.isSocialIntegrationAllowedForOrg('youtube', 'org-1')).toBe(
+      false
+    );
+  });
+
+  it('asks the provider, and leaves providers without a rule open', () => {
+    vi.stubEnv('ENABLED_SOCIAL_INTEGRATIONS', 'telegram,youtube,telegram-stories');
+    vi.stubEnv('YOUTUBE_ORG_IDS', 'org-1');
+    vi.stubEnv('TELEGRAM_STORIES_ORG_IDS', 'org-2');
+    const manager = new IntegrationManager();
+    const allowed = (orgId: string) =>
+      ['telegram', 'youtube', 'telegram-stories'].filter((identifier) =>
+        manager.isSocialIntegrationAllowedForOrg(identifier, orgId)
+      );
+
+    expect(allowed('org-1')).toEqual(['telegram', 'youtube']);
+    expect(allowed('org-2')).toEqual(['telegram', 'telegram-stories']);
+    expect(allowed('org-3')).toEqual(['telegram']);
+  });
+});
