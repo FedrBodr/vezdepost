@@ -19,6 +19,7 @@ import { PostValidationExceptionFilter } from '@gitroom/backend/api/routes/posts
 import { HttpExceptionFilter } from '@gitroom/nestjs-libraries/services/exception.filter';
 import { ConfigurationChecker } from '@gitroom/helpers/configuration/configuration.checker';
 import { startMcp } from '@gitroom/nestjs-libraries/chat/start.mcp';
+import { oauthAppsConfigIssues } from '@gitroom/nestjs-libraries/database/prisma/oauth/oauth.service';
 
 async function start() {
   const app = await NestFactory.create(AppModule, {
@@ -94,6 +95,10 @@ async function start() {
 }
 
 function checkConfiguration() {
+  for (const issue of oauthAppsConfigIssues()) {
+    Logger.error(issue, 'Configuration issue');
+  }
+
   const checker = new ConfigurationChecker();
   checker.readEnvFromProcess();
   checker.check();

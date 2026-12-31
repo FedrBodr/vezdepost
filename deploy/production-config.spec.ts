@@ -223,11 +223,19 @@ describe('production configuration', () => {
     );
   });
 
-  it('keeps app registration temporarily closed', () => {
-    const caddyfile = readRootFile('deploy/Caddyfile');
+  it('restricts external apps to the known ones', () => {
+    const override = readRootFile('docker-compose.override.yaml');
+    const example = readRootFile('.env.example');
 
-    expect(caddyfile).toMatch(
-      /\napp\.vezdepost\.ru \{[^}]*@external_apps \{\s*not method GET HEAD OPTIONS DELETE\s*path \/api\/oauth\/register \/api\/oauth\/register\/ \/api\/user\/oauth-app \/api\/user\/oauth-app\/\s*\}\s*respond @external_apps "Temporarily unavailable" 503\s*reverse_proxy postiz:5000/
-    );
+    expect(override).toContain("OAUTH_RESTRICT_APPS: 'true'");
+    expect(override).toContain("DCR_VERIFIED_SCHEMES: 'cursor'");
+    expect(override).toContain("OAUTH_TRUSTED_CLIENT_IDS: ''");
+    for (const name of [
+      'OAUTH_RESTRICT_APPS',
+      'DCR_VERIFIED_SCHEMES',
+      'OAUTH_TRUSTED_CLIENT_IDS',
+    ]) {
+      expect(example, `${name} is not described`).toContain(`# ${name}=`);
+    }
   });
 });
