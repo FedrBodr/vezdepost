@@ -619,17 +619,19 @@ describe('privacy policy', () => {
   });
 
   it.each([
-    ['ru-RU', 'не отзывает доступ', 'в течение семи дней'],
-    ['en-US', 'does not revoke', 'within seven days'],
+    ['ru-RU', 'не отзывает доступ', 'в течение семи дней', 'Вебвизор'],
+    ['en-US', 'does not revoke', 'within seven days', 'Session Replay'],
   ] as const)(
     'explains the use of YouTube API Services in %s',
-    (locale, revocation, deletion) => {
+    (locale, revocation, deletion, replay) => {
       const { document } = createPrivacy({ locale });
       const section = document.querySelector('#youtube');
 
       expect(section?.textContent).toContain('YouTube API Services');
       expect(section?.textContent).toContain(revocation);
       expect(section?.textContent).toContain(deletion);
+      // it records the pages, so it sees the channel and its statistics
+      expect(section?.textContent).toContain(replay);
       // the links the YouTube API policies ask for
       expect(
         Array.from(section?.querySelectorAll('a') || []).map((link) =>
