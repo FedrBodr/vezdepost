@@ -99,8 +99,8 @@ JPEG 0.85, GIF не трогаем). Вкладка «Посты» (`/m/queue`) 
 (иконки `public/icons/vezdepost-*.png`) объявляет Share Target: Android
 отправляет файлы POST-ом в `/m/share`, который заливает их в медиатеку и
 редиректит на `/m?shared=<payload>`. Цели продукта: события
-`mobile_channel_added` и `mobile_quick_post_sent` уходят в PostHog и в
-`dataLayer` (для GTM/Метрики).
+`mobile_channel_added` и `mobile_quick_post_sent` кладутся в `dataLayer`, но
+целями Метрики не становятся: для этого нужен `ym(…, 'reachGoal', …)`.
 
 ### Язык интерфейса (WOK-1015)
 
@@ -287,34 +287,34 @@ watchdog `.github/workflows/vezdepost-uptime-watchdog.yml` (secret
 
 ### Аналитика
 
-- GTM: `GTM-5JNQTLP2` (head + noscript)
-- Яндекс Метрика счётчик `110559699`, цели шлются кликовым слушателем внизу
-  файла: `cta_app_click` (app.vezdepost.ru), `github_click`
-  (github.com/FedrBodr), `services_click` (t.me/FedrBodr внутри #services),
-  `tg_footer_click` (t.me/FedrBodr вне #services, т.е. футер).
+- Яндекс Метрика, счётчик `110559699`, — единственная система аналитики на сайте
+  и в приложении. Код вставлен напрямую: лендинг и `/na-vashih-serverah/` — в
+  head, блог — `METRIKA_HEAD` в `deploy/blog/build.mjs`, приложение —
+  `MetrikaComponent` (`apps/frontend/src/components/layout/metrika.component.tsx`),
+  ID — runtime-env `YANDEX_METRIKA_ID` (литерал в `docker-compose.override.yaml`;
+  без переменной счётчика нет, поэтому чужие установки в наш счётчик не пишут).
+  На `/privacy/` и `/terms/` счётчика нет. Параметры `init` везде одинаковые,
+  сверяет `deploy/analytics.spec.ts`. Меняешь состав аналитики или Вебвизор —
+  правь и раздел «Файлы cookie и аналитика» в `/privacy/`.
+- Цели шлются кликовым слушателем внизу файла: `cta_app_click`
+  (app.vezdepost.ru), `github_click` (github.com/FedrBodr), `services_click`
+  (t.me/FedrBodr внутри #services), `tg_footer_click` (t.me/FedrBodr вне
+  #services, т.е. футер); переключатель языка шлёт `language_switch`.
   Новая конверсия = новая ветка в этом слушателе + цель в интерфейсе Метрики.
-- Google Analytics 4: ресурс «Vezdepost (vezdepost.ru)» (property 558479479,
-  аккаунт AhMiranami 408932779), поток `G-NG6Q7F0Z9N`. Тег gtag.js — прямо в
-  head лендинга и в `GTM_HEAD` генератора блога (не через GTM — так он в репо и
-  под тестом). Тот же кликовый слушатель шлёт одноимённые события GA4
-  (`gtag('event', goal, {link_url})`), `language_switch` — с параметром
-  `language`. Хранение данных — 14 мес. Ключевое событие — `cta_app_click`
-  (отмечено 2026-10-21; новое событие можно отметить в Admin → Events только
-  после того, как оно появится в списке, до 24 ч).
-  Приложение app.vezdepost.ru шлёт в тот же поток: `GoogleAnalyticsComponent`
-  в `apps/frontend/src/components/layout/gtm.component.tsx`, ID — runtime-env
-  `GOOGLE_ANALYTICS_ID` (литерал в `docker-compose.override.yaml`). Контейнер
-  GTM-5JNQTLP2 (его тоже грузит приложение через `/g.js`) принадлежит другому
-  Google-аккаунту, поэтому GA4 подключён не через GTM.
+- Google Analytics, Google Tag Manager и PostHog отключены 2026-12-31 (WOK-1093)
+  решением владельца. Метрика раньше грузилась из контейнера GTM; ради неё одной
+  держать GTM незачем. Код Postiz зовёт `usePostHog` и `useFireEvents`, но
+  `posthog.init` нигде нет, поэтому вызовы ничего не отправляют. После
+  синхронизации с upstream `deploy/analytics.spec.ts` упадёт, если теги вернутся.
 - Search Console: основной ресурс `sc-domain:vezdepost.ru` (владелец — другой
-  Google-аккаунт; сервис-аккаунт — Full user). Для связки с GA4 добавлен
-  ресурс `https://vezdepost.ru/` (URL-prefix), подтверждён через тег GA4 —
-  **не удалять gtag с главной**, иначе подтверждение слетит. GA4 ↔ GSC связаны,
-  в отчётах GA4 опубликованы коллекции Life cycle и Search Console.
+  Google-аккаунт; сервис-аккаунт — Full user), от тегов на странице не зависит.
+  Ресурс `https://vezdepost.ru/` (URL-prefix) был подтверждён тегом GA4 и без
+  него теряет подтверждение; вернуть можно метатегом или файлом из Search
+  Console → Settings → Ownership verification.
 
 ### Атрибуция пользователей (WOK-523)
 
-Метрика и PostHog не видят посетителей с блокировщиками, а поисковые фразы в
+Метрика не видит посетителей с блокировщиками, а поисковые фразы в
 Метрике скрыты. Поэтому источник регистрации хранится у нас:
 
 - **First-touch cookie** `vp_first_touch` на `.vezdepost.ru`, 180 дней,
@@ -383,7 +383,7 @@ Telegram https://t.me/FedrBodr и MAX; оба клика внутри #services 
 
 `deploy/landing/na-vashih-serverah/index.html` — установка Vezdepost на сервер
 клиента и поддержка, с ценами. Каркас и скрипт языков — как у `/terms/`
-(`#install-i18n`, `window.__installI18n`); GTM, GA4, first-touch cookie и
+(`#install-i18n`, `window.__installI18n`); Метрика, first-touch cookie и
 обработчик целей (`#install-goals`) повторяют главную. Кнопки «Написать в
 Telegram» и «Написать в MAX» — те же ссылки, что в `#services`, клик шлёт
 `services_click`.
@@ -419,7 +419,7 @@ Telegram» и «Написать в MAX» — те же ссылки, что в 
 - **Настройка ИИ-агентов в цену не входит**, срок установки не называем, порядок
   оплаты — «согласуем до начала работ»: владелец их не назначал.
 - **Цель `services_click` переиспользована**: вопрос тот же — сколько людей
-  нажали «написать», новая цель в Метрике и GA4 не нужна.
+  нажали «написать», новая цель в Метрике не нужна.
 - **Конкуренты — SMMplanner, SmmBox, Postiz**: их цены уже сверяются для блога.
   Цены взяты с официальных сайтов 30.12.2026, дата стоит на странице и в
   `COMPETITORS_CHECKED` теста. У всех трёх — цена при оплате за один месяц
@@ -480,7 +480,7 @@ SEO-гайды под реальные запросы (исследование 
   и весь vitest. Исключённые тесты перечислены там же с причиной.
 - Исходники лежат вне `deploy/landing`, поэтому Caddy их не раздаёт.
 - Общие `deploy/landing/blog/blog.css` / `blog.js` (first-touch cookie с
-  `path=/blog/...` и те же цели Метрики, что на лендинге; GTM — инлайн в head).
+  `path=/blog/...` и те же цели Метрики, что на лендинге; счётчик — инлайн в head).
 - Меню блога — копия меню лендинга (`LOCALES` и `head` в `build.mjs`): тот же
   состав и порядок, якоря через `/#…`; новый пункт на лендинге = новый пункт в
   сборщике (сверяет `build.spec.ts`). Решение 2026-12-27: короткое меню из трёх
