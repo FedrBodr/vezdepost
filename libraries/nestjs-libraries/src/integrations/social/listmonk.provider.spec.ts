@@ -19,7 +19,16 @@ let output: string[];
 
 beforeEach(() => {
   output = [];
-  for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+  for (const method of [
+    'log',
+    'info',
+    'warn',
+    'error',
+    'debug',
+    'trace',
+    'dir',
+    'table',
+  ] as const) {
     vi.spyOn(console, method).mockImplementation((...args) => {
       output.push(
         args.map((arg) => inspect(arg, { depth: null })).join(' ')
@@ -115,6 +124,16 @@ describe('ListmonkProvider authenticate', () => {
     await expect(connect()).resolves.toBe('Invalid credentials');
     expectNeutralOutput();
     expect(output.join('\n')).toContain('ECONNREFUSED');
+  });
+
+  it('tells a blocked address apart from other failures', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(
+      new TypeError('fetch failed', { cause: new Error('Blocked IP') })
+    );
+
+    await expect(connect()).resolves.toBe('Invalid credentials');
+    expectNeutralOutput();
+    expect(output.join('\n')).toContain("cause: 'Error'");
   });
 
   // The real fetch rejects these addresses before any request is made.

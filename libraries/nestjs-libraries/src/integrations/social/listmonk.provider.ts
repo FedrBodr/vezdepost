@@ -128,6 +128,7 @@ export class ListmonkProvider extends SocialAbstract implements SocialProvider {
         name: e?.name,
         type: e?.type,
         status: e?.details?.[0]?.status,
+        cause: e?.cause?.name,
         code: e?.cause?.code,
       });
       return 'Invalid credentials';
