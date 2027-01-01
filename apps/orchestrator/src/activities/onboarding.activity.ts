@@ -32,6 +32,10 @@ export class OnboardingActivity {
     userId: string,
     step: OnboardingStep
   ): Promise<OnboardingDelivery> {
+    if (process.env.DISABLE_ONBOARDING_EMAILS === 'true') {
+      return [];
+    }
+
     const state = await this._onboardingService.getOnboardingState(userId);
     if (isOnboardingFinished(state)) {
       return [];

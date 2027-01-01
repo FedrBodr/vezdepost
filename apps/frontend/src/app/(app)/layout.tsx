@@ -79,6 +79,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           telegramBotName={process.env.TELEGRAM_BOT_NAME!}
           maxBotName={process.env.MAX_BOT_NAME!}
           legalRequisites={process.env.LEGAL_REQUISITES || ''}
+          privacyPolicyUrl={process.env.PRIVACY_POLICY_URL || ''}
           maxAssistantEnabled={
             !!process.env.MAX_ASSISTANT_TOKEN &&
             !!process.env.MAX_ASSISTANT_BOT_NAME
