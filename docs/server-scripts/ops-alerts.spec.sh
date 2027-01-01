@@ -63,6 +63,16 @@ STUB
 #!/usr/bin/env bash
 [[ "${DEPLOYING:-0}" == 1 ]]
 STUB
+  # the Meta egress unit (script 53): META_UNIT=1 installed, META_OK=0 does not answer
+  cat > "$CASE/bin/systemctl" <<'STUB'
+#!/usr/bin/env bash
+[[ "$1" == is-enabled && "${META_UNIT:-0}" == 1 ]]
+STUB
+  cat > "$CASE/bin/vezdepost-meta-egress" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$CASE/meta.calls"
+[[ "${META_OK:-1}" == 1 ]]
+STUB
   chmod +x "$CASE/bin/"*
 }
 
@@ -165,6 +175,43 @@ test_container_down_during_deploy_is_silent() {
   [[ ! -e "$CASE/message" ]] || fail 'deploy downtime must not alert'
 }
 
+test_meta_egress_reported_after_two_bad_runs_and_recovery() {
+  setup_case meta
+  echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
+
+  META_UNIT=1 META_OK=0 run_alerts || fail 'first bad run failed'
+  [[ ! -e "$CASE/message" ]] || fail 'one bad run is not an alert'
+
+  if META_UNIT=1 META_OK=0 CURL_REPLY='{"ok":false}' run_alerts; then
+    fail 'failed delivery must exit non-zero'
+  fi
+  rm -f "$CASE/message"
+  META_UNIT=1 META_OK=0 run_alerts || fail 'retry run failed'
+  assert_contains 'Meta не отвечает через туннель' "$(message)" 'an undelivered alert is repeated'
+  assert_contains 'systemctl stop vezdepost-meta-egress' "$(message)" 'says how to go direct'
+
+  rm -f "$CASE/message"
+  META_UNIT=1 META_OK=0 run_alerts || fail 'next bad run failed'
+  [[ ! -e "$CASE/message" ]] || fail 'the failure must be reported only once'
+
+  META_UNIT=1 run_alerts || fail 'recovery run failed'
+  assert_contains 'Meta снова отвечает' "$(message)" 'recovery reported'
+}
+
+test_meta_egress_is_silent_when_not_in_use() {
+  setup_case meta-off
+  echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
+  touch "$CASE/state/meta-bad"
+
+  META_OK=0 run_alerts || fail 'run without the unit failed'
+  [[ ! -e "$CASE/meta.calls" ]] || fail 'nothing to check without the unit'
+  [[ ! -e "$CASE/state/meta-bad" ]] || fail 'old marks are dropped'
+
+  META_UNIT=1 META_OK=0 DEPLOYING=1 run_alerts || fail 'deploy run failed'
+  META_UNIT=1 META_OK=0 POSTIZ_UP=0 DEPLOYING=1 run_alerts || fail 'deploy run failed'
+  [[ ! -e "$CASE/meta.calls" && ! -e "$CASE/message" ]] || fail 'a deploy must not count as a failure'
+}
+
 test_missing_chat_fails_without_sending() {
   setup_case no-chat
   : > "$CASE/fixtures/chat"
@@ -240,5 +287,7 @@ test_quiet_when_nothing_happened
 test_failed_delivery_keeps_window
 test_container_down_reported_once_and_recovery
 test_container_down_during_deploy_is_silent
+test_meta_egress_reported_after_two_bad_runs_and_recovery
+test_meta_egress_is_silent_when_not_in_use
 test_missing_chat_fails_without_sending
 echo 'ops-alerts.spec.sh: all tests passed'

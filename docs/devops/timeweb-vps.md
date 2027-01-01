@@ -80,6 +80,13 @@ the box stays reachable and the other providers are untouched.
 Verify after any change: host IPv4 → `302`, and the container check above
 prints a status code instead of `TIMEOUT`.
 
+Meta (Instagram, partly Facebook) has the same problem since 2027-01: TCP
+connects, TLS goes silent. `docs/server-scripts/53-meta-egress-tunnel.sh` sends
+only the postiz network's Meta traffic into the same tunnel. Look first:
+`vezdepost-meta-egress status`. Back to the direct path:
+`systemctl stop vezdepost-meta-egress`. A plain `curl` to Instagram from the
+host hangs by design, test with `curl -4 --interface tg`.
+
 ---
 
 ## 4. DPI / anti-DDoS + backbone IP filtering → server unreachable

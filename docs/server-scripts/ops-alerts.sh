@@ -4,7 +4,8 @@
 #
 # Each run reports what happened since the previous run: channels that need a
 # refresh, failed and stuck posts, refresh failures from the logs, watchdog
-# restarts, the postiz container being down outside a deploy and new signups.
+# restarts, the postiz container being down outside a deploy, Meta not answering
+# through the EU tunnel and new signups.
 # Nothing is sent when nothing happened. The window end is stored only after
 # a successful send, so a failed delivery is retried on the next run.
 set -uo pipefail
@@ -100,6 +101,26 @@ if docker exec postiz true 2>/dev/null; then
 elif [[ "$deploying" == false && ! -f "$STATE_DIR/postiz-down" ]]; then
   add_line '🚨 Контейнер postiz не запущен (деплой не идёт)'
   down_flag=set
+fi
+
+# Meta goes through the EU tunnel (53-meta-egress-tunnel.sh). Two bad runs in a
+# row make one alert; the flag changes only after delivery.
+meta_flag=keep
+if ! systemctl is-enabled --quiet vezdepost-meta-egress 2>/dev/null; then
+  rm -f "$STATE_DIR/meta-bad" "$STATE_DIR/meta-down"
+elif [[ "$deploying" == false ]] && docker exec postiz true 2>/dev/null; then
+  if vezdepost-meta-egress check > /dev/null 2>&1; then
+    rm -f "$STATE_DIR/meta-bad"
+    if [[ -f "$STATE_DIR/meta-down" ]]; then
+      add_line '✅ Meta снова отвечает через туннель ЕС'
+      meta_flag=clear
+    fi
+  elif [[ ! -f "$STATE_DIR/meta-bad" ]]; then
+    touch "$STATE_DIR/meta-bad"
+  elif [[ ! -f "$STATE_DIR/meta-down" ]]; then
+    add_line '🚨 Meta не отвечает через туннель ЕС: Facebook, Instagram и Threads не публикуются. Подробности: vezdepost-meta-egress status. Вернуть прямой путь: systemctl stop vezdepost-meta-egress'
+    meta_flag=set
+  fi
 fi
 
 if [[ "$db_up" == false ]]; then
@@ -244,6 +265,10 @@ if [[ $delivered -gt 0 ]]; then
   case $down_flag in
     set) touch "$STATE_DIR/postiz-down" ;;
     clear) rm -f "$STATE_DIR/postiz-down" ;;
+  esac
+  case $meta_flag in
+    set) touch "$STATE_DIR/meta-down" ;;
+    clear) rm -f "$STATE_DIR/meta-down" ;;
   esac
   log "sent alert for $since .. $until to $delivered/${#chat_ids[@]} chats"
 else
