@@ -90,8 +90,11 @@ export class AuthService {
       typeof invite === 'boolean' ||
       // an invite sent by email works only for that email
       (invite.email &&
-        invite.email.toLowerCase() !== body.email?.toLowerCase()) ||
-      !(await this.canRegister(body.provider, invite))
+        String(invite.email).toLowerCase() !== body.email?.toLowerCase()) ||
+      !(await this._organizationService.canInviteNewUser(
+        invite.id,
+        invite.orgId
+      ))
     ) {
       throw new Error('Registration is disabled');
     }
@@ -104,8 +107,11 @@ export class AuthService {
 
     try {
       return await create();
-    } catch (err) {
-      await ioRedis.del(claim);
+    } catch (err: any) {
+      // only a taken email proves that nothing was created
+      if (err?.code === 'P2002') {
+        await ioRedis.del(claim).catch(() => 0);
+      }
       throw err;
     }
   }

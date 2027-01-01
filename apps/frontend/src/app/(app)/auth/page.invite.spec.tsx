@@ -45,11 +45,11 @@ afterEach(() => {
 describe('sign-up page', () => {
   it('asks the backend with the invite when registration is closed', async () => {
     vi.stubEnv('DISABLE_REGISTRATION', 'true');
-    cookieJar.set('org', 'invite.token');
+    cookieJar.set('org', 'invite.token; auth=x');
     await open(true);
 
     expect(internalFetch).toHaveBeenCalledWith('/auth/can-register', {
-      headers: { cookie: 'org=invite.token' },
+      headers: { cookie: 'org=invite.token%3B%20auth%3Dx' },
     });
     expect(screen.getByTestId('register')).toBeTruthy();
   });

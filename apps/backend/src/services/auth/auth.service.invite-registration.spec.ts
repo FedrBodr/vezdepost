@@ -198,12 +198,51 @@ describe('closed registration', () => {
     expect(orgs.createOrgAndUser).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves the invite usable when the account could not be created', async () => {
+  it('leaves the invite usable when the account was not created', async () => {
     const { register, orgs } = setup();
-    orgs.createOrgAndUser.mockRejectedValueOnce(new Error('database is down'));
-    await expect(register(invite())).rejects.toThrow('database is down');
+    orgs.createOrgAndUser.mockRejectedValueOnce(
+      Object.assign(new Error('email is taken'), { code: 'P2002' })
+    );
+    await expect(register(invite())).rejects.toThrow('email is taken');
     await register(invite());
     expect(orgs.addUserToOrg).toHaveBeenCalledTimes(1);
+  });
+
+  it('spends the invite when it is unknown whether the account was created', async () => {
+    const { register, orgs } = setup();
+    orgs.createOrgAndUser.mockRejectedValueOnce(new Error('connection lost'));
+    await expect(register(invite())).rejects.toThrow('connection lost');
+    await expect(register(invite())).rejects.toThrow(
+      'Registration is disabled'
+    );
+    expect(orgs.createOrgAndUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the invite usable after another person was refused', async () => {
+    const { register, orgs } = setup();
+    await expect(
+      register(invite(), { email: 'stranger@example.test' })
+    ).rejects.toThrow('Registration is disabled');
+    await register(invite());
+    expect(orgs.createOrgAndUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('creates no account when the invite cannot be claimed', async () => {
+    const { register, orgs } = setup();
+    const set = vi
+      .spyOn(ioRedis, 'set')
+      .mockRejectedValueOnce(new Error('redis is down'));
+    await expect(register(invite())).rejects.toThrow('redis is down');
+    expect(orgs.createOrgAndUser).not.toHaveBeenCalled();
+    set.mockRestore();
+  });
+
+  it('refuses an invite whose email is not a text', async () => {
+    const { register, orgs } = setup();
+    await expect(register(invite({ email: { a: 1 } }))).rejects.toThrow(
+      'Registration is disabled'
+    );
+    expect(orgs.createOrgAndUser).not.toHaveBeenCalled();
   });
 
   it('compares the invited email without case', async () => {
@@ -248,6 +287,7 @@ describe('open registration', () => {
     async (value, provider) => {
       vi.stubEnv('DISABLE_REGISTRATION', value);
       const { service, register, orgs } = setup({ inviteUsable: false });
+      const set = vi.spyOn(ioRedis, 'set');
 
       expect(await service.canRegister(provider)).toBe(true);
       await register(undefined, { provider });
@@ -256,7 +296,15 @@ describe('open registration', () => {
       await register(invite({ email: 'another@example.test' }), { provider });
 
       expect(orgs.createOrgAndUser).toHaveBeenCalledTimes(4);
+      expect(orgs.createOrgAndUser).toHaveBeenLastCalledWith(
+        expect.objectContaining({ provider, email: 'new@example.test' }),
+        'ip',
+        'ua',
+        undefined
+      );
       expect(orgs.canInviteNewUser).not.toHaveBeenCalled();
+      expect(set).not.toHaveBeenCalled();
+      set.mockRestore();
     }
   );
 });
