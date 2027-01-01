@@ -149,9 +149,11 @@ const collect = () => {
         const [key, fallback] = node.arguments;
         const keys = literals(key);
         if (keys.length) {
+          // the {{name}} of the fallback itself does not pass anything
           const values = node.arguments
             .slice(1)
-            .map((value) => value.getText());
+            .filter((value) => !literals(value).length)
+            .map((value) => value.getText().replace(/{{[^}]*}}/g, ''));
           add(node, keys, fallback, values.join());
         } else {
           const name = relative(root, path)

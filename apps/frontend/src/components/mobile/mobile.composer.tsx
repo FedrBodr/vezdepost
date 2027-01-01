@@ -361,7 +361,7 @@ const Composer: FC<{ storageKey: string | null; children: ReactNode }> = ({
       (await deleteDialog(
         t(
           'mobile_start_over_confirm',
-          'The previous draft will be deleted, only what you have just shared will stay.'
+          'The previous draft will be deleted. Only what you just shared will stay.'
         ),
         t('mobile_start_over', 'Start over')
       ))
@@ -458,7 +458,7 @@ const Composer: FC<{ storageKey: string | null; children: ReactNode }> = ({
         ? [
             t(
               'mobile_draft_cut_off',
-              'The last send was interrupted. Check the "Posts" tab: the post may have been sent'
+              'Sending was interrupted last time. Check the "Posts" tab: the post may have been sent'
             ),
           ]
         : []),

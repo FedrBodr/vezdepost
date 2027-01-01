@@ -75,7 +75,7 @@ const usePreviewNote = () => {
       case 'markup-source':
         return t(
           'mobile_preview_markup_source',
-          'This is the text with markup: the platform will turn it into formatting itself.'
+          'Shown with markup: the platform will turn it into formatting.'
         );
       case 'text-after-media':
         return t(
