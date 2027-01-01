@@ -12,6 +12,10 @@ export class OnboardingStarter {
 
   /** Never throws: a sign-up must not fail because Temporal is unavailable. */
   async startForNewUser(organizationId: string, userId: string) {
+    if (process.env.ONBOARDING_EMAILS_DISABLED === 'true') {
+      return;
+    }
+
     try {
       await this._temporalService.client
         .getRawClient()
