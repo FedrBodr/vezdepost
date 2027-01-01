@@ -1,8 +1,12 @@
 import { IUploadProvider, UploadedStream } from './upload.interface';
-import { createWriteStream, mkdirSync, unlink, writeFileSync } from 'fs';
+import { createWriteStream, mkdirSync, writeFileSync } from 'fs';
+import { resolve } from 'path';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
-import { readMediaSourceBuffer } from '@gitroom/helpers/utils/media.source';
+import {
+  readMediaSourceBuffer,
+  removeLocalUploadFile,
+} from '@gitroom/helpers/utils/media.source';
 import { parseDataUrl } from '@gitroom/nestjs-libraries/upload/data.url';
 import { QUICKTIME_MIME } from '@gitroom/helpers/utils/quicktime.constants';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -120,7 +124,7 @@ export class LocalStorage implements IUploadProvider {
         await pipeline(stream, createWriteStream(filePath));
       } catch (err) {
         // Don't leave a truncated file behind (size cap hit, remote closed, ...)
-        await this.removeFile(filePath).catch(() => {});
+        await this.removeFile(resolve(filePath)).catch(() => {});
         throw err;
       }
 
@@ -138,19 +142,6 @@ export class LocalStorage implements IUploadProvider {
 
   // Accepts either the public URL or the filesystem path
   async removeFile(filePath: string): Promise<void> {
-    const publicPrefix = process.env.FRONTEND_URL + '/uploads';
-    const localPath = filePath.startsWith(publicPrefix)
-      ? this.uploadDirectory + filePath.slice(publicPrefix.length)
-      : filePath;
-    // Logic to remove the file from the filesystem goes here
-    return new Promise((resolve, reject) => {
-      unlink(localPath, (err) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve();
-        }
-      });
-    });
+    await removeLocalUploadFile(filePath);
   }
 }

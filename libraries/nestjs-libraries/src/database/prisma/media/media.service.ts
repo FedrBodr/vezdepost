@@ -82,6 +82,7 @@ const USABLE_AS_IS = new Set([
   '.webp',
   '.gif',
 ]);
+const CANCELLED = 'CANCELLED: The upload was cancelled';
 
 @Injectable()
 export class MediaService {
@@ -96,21 +97,23 @@ export class MediaService {
     private _temporalService: TemporalService
   ) {}
 
-  // The uploader changed their mind before the media got anywhere. Unlike a
-  // plain delete it takes the file as well, even if the processing has just ended
+  // The uploader changed their mind before the media got anywhere. A media that
+  // is ready or already in a post stays, with its file
   async cancelUpload(org: string, id: string) {
     const media = await this.getMediaStatus(org, id);
-    if (media.status === 'ready') {
-      await this.removeSource(media);
+    if (
+      !(await this._mediaRepository.cancelProcessing(org, media, CANCELLED))
+    ) {
+      throw new HttpException('The upload can no longer be cancelled', 409);
     }
-    await this.deleteMedia(org, id);
+    await this.stopProcessing(media);
     return { id };
   }
 
   async deleteMedia(org: string, id: string) {
     const media = await this._mediaRepository.getMediaStatus(org, id);
     if (media?.status === 'processing') {
-      await this.failMedia(org, media, 'CANCELLED: The upload was cancelled');
+      await this.failMedia(org, media, CANCELLED);
     }
     return this._mediaRepository.deleteMedia(org, id);
   }
@@ -282,6 +285,14 @@ export class MediaService {
     error: string
   ) {
     await this._mediaRepository.finishProcessing(org, media.id, { error });
+    await this.stopProcessing(media);
+  }
+
+  private async stopProcessing(media: {
+    id: string;
+    name: string;
+    path: string;
+  }) {
     // a job that is still running must not lose its source under its feet
     await this.processor?.cancel?.(media.id);
     if (!USABLE_AS_IS.has(extname(media.name).toLowerCase())) {

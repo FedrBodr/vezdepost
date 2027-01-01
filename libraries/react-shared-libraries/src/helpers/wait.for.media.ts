@@ -8,8 +8,8 @@ export type ProcessedMedia = {
   processingError?: string | null;
 };
 
-// Without this the server would go on converting a video nobody waits for, or
-// keep the result of one that was finished at the moment of the cancel
+// Without this the server would go on converting a video nobody waits for. One
+// that was finished at the moment of the cancel stays in the library
 export const cancelMedia = async (
   fetch: (url: string, init?: RequestInit) => Promise<Response>,
   id: string,

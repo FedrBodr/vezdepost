@@ -1,4 +1,4 @@
-import { copyFile, stat, unlink } from 'fs/promises';
+import { copyFile, stat } from 'fs/promises';
 import { join } from 'path';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import {
@@ -7,6 +7,7 @@ import {
   QUICKTIME_MAX_SECONDS,
 } from '@gitroom/helpers/utils/quicktime.constants';
 import { resolveAppOwnedLocalUploadFilePath } from '@gitroom/helpers/utils/local.upload.path';
+import { removeLocalUploadFile } from '@gitroom/helpers/utils/media.source';
 import {
   IMediaProcessor,
   MediaProcessorJob,
@@ -448,7 +449,7 @@ export class LocalMediaProcessor implements IMediaProcessor {
   }
 
   private async removeOutput(job: MediaProcessorJob) {
-    await unlink(this.paths(job).target).catch(() => undefined);
+    await removeLocalUploadFile(job.output.url).catch(() => undefined);
   }
 
   // Refuses what cannot be converted before it takes a place in the queue
@@ -500,7 +501,7 @@ export class LocalMediaProcessor implements IMediaProcessor {
     try {
       await copyFile(output, target);
     } catch (err) {
-      await unlink(target).catch(() => {});
+      await this.removeOutput(job);
       throw err;
     }
     return {

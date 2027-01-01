@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -14,6 +15,7 @@ import {
   authorizeMediaSource,
   getMediaSourceMetadata,
   readMediaSourceBuffer,
+  removeLocalUploadFile,
   withMediaSourceRange,
 } from './media.source';
 import { SAFE_REMOTE_IMAGE_FETCH_MAX_BYTES } from './ssrf.safe.fetch';
@@ -202,4 +204,122 @@ describe('attacker URL ingestion MediaSource contract', () => {
       forbidden as RegExp
     );
   });
+});
+
+describe('removeLocalUploadFile', () => {
+  let root: string;
+  let uploads: string;
+  let warn: ReturnType<typeof vi.spyOn>;
+  const put = (...path: string[]) => {
+    const file = join(root, ...path);
+    mkdirSync(resolve(file, '..'), { recursive: true });
+    writeFileSync(file, 'x');
+    return file;
+  };
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'postiz-remove-'));
+    uploads = join(root, 'uploads');
+    mkdirSync(uploads);
+    vi.stubEnv('UPLOAD_DIRECTORY', uploads);
+    vi.stubEnv('STORAGE_PROVIDER', 'local');
+    vi.stubEnv('FRONTEND_URL', 'https://app.example.test');
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    warn.mockRestore();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it.each([
+    ['a filesystem path', () => join(uploads, '2027/01/a b.mp4')],
+    ['a path relative to the uploads', () => '2027/01/a b.mp4'],
+    [
+      'the public URL with encoded characters',
+      () => 'https://app.example.test/uploads/2027/01/a%20b.mp4',
+    ],
+  ])('removes a file given as %s', async (_name, path) => {
+    const file = put('uploads', '2027/01/a b.mp4');
+    const neighbour = put('uploads', '2027/01/c.mp4');
+    await expect(removeLocalUploadFile(path())).resolves.toBe(true);
+    expect(existsSync(file)).toBe(false);
+    expect(existsSync(neighbour)).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('works when the uploads directory itself is a symbolic link', async () => {
+    const file = put('disk', 'a.mp4');
+    symlinkSync(join(root, 'disk'), join(root, 'linked'));
+    vi.stubEnv('UPLOAD_DIRECTORY', join(root, 'linked'));
+    await expect(
+      removeLocalUploadFile('https://app.example.test/uploads/a.mp4')
+    ).resolves.toBe(true);
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it.each([
+    ['dots in a filesystem path', () => `${uploads}/../secret.mp4`],
+    ['dots in a relative path', () => '../secret.mp4'],
+    ['an absolute path elsewhere', () => join(root, 'secret.mp4')],
+    [
+      'encoded dots in the public URL',
+      () => 'https://app.example.test/uploads/%2e%2e%2fsecret.mp4',
+    ],
+    ['encoded dots in a path', () => '%2e%2e/secret.mp4'],
+    ['a broken encoding', () => '%E0%A4%A/secret.mp4'],
+    ['a zero byte', () => `${uploads}/kept.mp4\0`],
+    ['a directory with a similar name', () => join(root, 'uploads-old/a.mp4')],
+    [
+      'a URL with a similar name',
+      () => 'https://app.example.test/uploads-old/a.mp4',
+    ],
+    ['an external URL', () => 'https://cdn.example.test/uploads/kept.mp4'],
+    ['another scheme', () => `file://${root}/secret.mp4`],
+    ['an empty path', () => ''],
+    ['no path', () => undefined as any],
+    ['the uploads directory', () => uploads],
+    ['the uploads directory with a slash', () => `${uploads}/`],
+    ['the public URL of the directory', () => 'https://app.example.test/uploads/'],
+    ['a directory inside', () => join(uploads, 'nested')],
+    ['a link to a file outside', () => join(uploads, 'link.mp4')],
+    ['a link to a file inside', () => join(uploads, 'inner.mp4')],
+    ['a file behind a linked directory', () => join(uploads, 'out/secret.mp4')],
+  ])('refuses %s', async (_name, path) => {
+    const files = [
+      put('secret.mp4'),
+      put('uploads-old', 'a.mp4'),
+      put('uploads', 'kept.mp4'),
+      put('uploads', 'nested', 'a.mp4'),
+    ];
+    symlinkSync(join(root, 'secret.mp4'), join(uploads, 'link.mp4'));
+    symlinkSync(join(uploads, 'kept.mp4'), join(uploads, 'inner.mp4'));
+    symlinkSync(root, join(uploads, 'out'));
+
+    await expect(removeLocalUploadFile(path())).resolves.toBe(false);
+    expect(files.filter((file) => !existsSync(file))).toEqual([]);
+    expect(existsSync(join(uploads, 'link.mp4'))).toBe(true);
+    expect(existsSync(join(uploads, 'inner.mp4'))).toBe(true);
+    // the warning names neither the path nor the file
+    expect(warn).toHaveBeenCalledOnce();
+    expect(String(warn.mock.calls[0])).not.toMatch(/mp4|secret|postiz-remove/);
+  });
+
+  it('refuses everything without an uploads directory', async () => {
+    const file = put('uploads', 'a.mp4');
+    vi.stubEnv('UPLOAD_DIRECTORY', '');
+    await expect(removeLocalUploadFile(file)).resolves.toBe(false);
+    expect(existsSync(file)).toBe(true);
+  });
+
+  it.each(['gone.mp4', 'no-such-directory/gone.mp4'])(
+    'takes a file that is already gone for removed (%s)',
+    async (name) => {
+      await expect(removeLocalUploadFile(join(uploads, name))).resolves.toBe(
+        true
+      );
+      expect(warn).not.toHaveBeenCalled();
+    }
+  );
 });
