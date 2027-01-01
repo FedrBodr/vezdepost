@@ -3,15 +3,24 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
-  useT: () => (_key: string, fallback: string) => fallback,
-}));
+vi.mock(
+  '@gitroom/react/translation/get.transation.service.client',
+  async () => {
+    const { default: ru } = await import(
+      '@gitroom/react/translation/locales/ru/translation.json'
+    );
+    const t = (key: string, fallback: string) =>
+      (ru as Record<string, string>)[key] || fallback;
+    return { useT: () => t };
+  }
+);
 
 import { DesktopVersionLink } from './desktop.version.link';
 
 beforeEach(() => {
   cleanup();
-  document.cookie = 'vz-desktop=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
+  document.cookie =
+    'vz-desktop=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
 });
 
 describe('DesktopVersionLink', () => {

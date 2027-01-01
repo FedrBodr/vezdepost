@@ -3,12 +3,24 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
-  useT:
-    () =>
-    (_key: string, fallback: string, values: Record<string, unknown> = {}) =>
-      fallback.replace(/{{(\w+)}}/g, (_match, name) => String(values[name])),
-}));
+vi.mock(
+  '@gitroom/react/translation/get.transation.service.client',
+  async () => {
+    const { default: ru } = await import(
+      '@gitroom/react/translation/locales/ru/translation.json'
+    );
+    const t = (
+      key: string,
+      fallback: string,
+      values: Record<string, unknown> = {}
+    ) =>
+      ((ru as Record<string, string>)[key] || fallback).replace(
+        /{{(\w+)}}/g,
+        (_match, name) => String(values[name])
+      );
+    return { useT: () => t };
+  }
+);
 
 import { MobilePreview } from './mobile.preview';
 import { quickPostPreview } from './quick.post.preview';

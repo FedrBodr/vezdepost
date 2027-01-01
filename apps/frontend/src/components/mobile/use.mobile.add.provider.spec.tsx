@@ -14,9 +14,17 @@ const rendered = vi.hoisted(() => ({ props: null as any }));
 vi.mock('@gitroom/helpers/utils/custom.fetch', () => ({
   useFetch: () => fetchMock,
 }));
-vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
-  useT: () => (_key: string, fallback: string) => fallback,
-}));
+vi.mock(
+  '@gitroom/react/translation/get.transation.service.client',
+  async () => {
+    const { default: ru } = await import(
+      '@gitroom/react/translation/locales/ru/translation.json'
+    );
+    const t = (key: string, fallback: string) =>
+      (ru as Record<string, string>)[key] || fallback;
+    return { useT: () => t };
+  }
+);
 vi.mock('@gitroom/frontend/components/layout/new-modal', () => ({
   useModals: () => ({ openModal }),
 }));

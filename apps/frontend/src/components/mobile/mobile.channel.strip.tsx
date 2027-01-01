@@ -45,7 +45,7 @@ export const MobileChannelStrip: FC<{
             title={
               active
                 ? undefined
-                : t('mobile_channel_reconnect', 'Нужно переподключить')
+                : t('mobile_channel_reconnect', 'Needs reconnecting')
             }
             className={clsx(
               'flex items-center gap-[6px] max-w-full h-[44px] ps-[6px] pe-[12px] rounded-full text-[14px] font-[600]',
@@ -70,7 +70,7 @@ export const MobileChannelStrip: FC<{
           onClick={() => setOpen(true)}
           className="h-[44px] px-[12px] rounded-full border border-newBorder text-[14px] font-[600] text-newTextColor"
         >
-          {`${t('mobile_channels_more', 'Ещё')} ${hidden}`}
+          {`${t('mobile_channels_more', 'More')} ${hidden}`}
         </button>
       )}
     </div>

@@ -43,7 +43,7 @@ export const MaxAssistantButton: FC<{ compact?: boolean }> = ({ compact }) => {
     return null;
   }
 
-  const label = t('max_assistant_button', 'Постить из MAX');
+  const label = t('max_assistant_button', 'Post from MAX');
 
   return (
     <button

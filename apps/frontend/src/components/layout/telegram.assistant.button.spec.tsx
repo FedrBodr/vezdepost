@@ -14,9 +14,17 @@ const mocks = vi.hoisted(() => ({ fetcher: vi.fn() }));
 vi.mock('@gitroom/helpers/utils/custom.fetch', () => ({
   useFetch: () => mocks.fetcher,
 }));
-vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
-  useT: () => (_key: string, fallback: string) => fallback,
-}));
+vi.mock(
+  '@gitroom/react/translation/get.transation.service.client',
+  async () => {
+    const { default: ru } = await import(
+      '@gitroom/react/translation/locales/ru/translation.json'
+    );
+    const t = (key: string, fallback: string) =>
+      (ru as Record<string, string>)[key] || fallback;
+    return { useT: () => t };
+  }
+);
 
 describe('TelegramAssistantButton', () => {
   afterEach(() => {

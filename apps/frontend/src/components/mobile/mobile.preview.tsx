@@ -25,67 +25,67 @@ const usePreviewNote = () => {
       case 'bold-plain':
         return t(
           'mobile_preview_bold_plain',
-          'Жирный здесь не поддерживается: выйдет обычный текст.'
+          'Bold is not supported here: it will be published as plain text.'
         );
       case 'bold-symbols':
         return t(
           'mobile_preview_bold_symbols',
-          'Жирными выйдут только латиница и цифры (кроме ссылок, упоминаний и хэштегов), остальной текст — обычным.'
+          'Only Latin letters and digits will be bold (except links, mentions and hashtags), the rest of the text will be plain.'
         );
       case 'italic-plain':
         return t(
           'mobile_preview_italic_plain',
-          'Курсив здесь не поддерживается: выйдет обычный текст.'
+          'Italic is not supported here: it will be published as plain text.'
         );
       case 'bold-italic-plain':
         return t(
           'mobile_preview_bold_italic_plain',
-          'Жирный и курсив здесь не поддерживаются: выйдет обычный текст.'
+          'Bold and italic are not supported here: they will be published as plain text.'
         );
       case 'link-with-address':
         return t(
           'mobile_preview_link_with_address',
-          'Ссылка выйдет так: текст — адрес.'
+          'The link will look like this: text — address.'
         );
       case 'link-address-only':
         return t(
           'mobile_preview_link_address_only',
-          'Вместо текста ссылки выйдет её адрес.'
+          'The link address will be published instead of its text.'
         );
       case 'link-text-only':
         return t(
           'mobile_preview_link_text_only',
-          'Адрес ссылки не выйдет, останется только её текст.'
+          'The link address will not be published, only its text will stay.'
         );
       case 'raw-urls-removed':
         return t(
           'mobile_preview_raw_urls_removed',
-          'Адреса сайтов из текста будут убраны.'
+          'Website addresses will be removed from the text.'
         );
       case 'list-dashes':
         return t(
           'mobile_preview_list_dashes',
-          'Список выйдет строками с дефисом.'
+          'The list will be published as lines with a dash.'
         );
       case 'numbers-lost':
         return t(
           'mobile_preview_numbers_lost',
-          'Номера в списке не сохранятся: будут дефисы.'
+          'The list numbers will be lost: there will be dashes instead.'
         );
       case 'markup-source':
         return t(
           'mobile_preview_markup_source',
-          'Показан текст с разметкой: площадка сама превратит её в оформление.'
+          'This is the text with markup: the platform will turn it into formatting itself.'
         );
       case 'text-after-media':
         return t(
           'mobile_preview_text_after_media',
-          'Текст длинный для подписи: сначала выйдет медиа, потом текст отдельным сообщением.'
+          'The text is too long for a caption: the media will be published first, then the text as a separate message.'
         );
       case 'media-rejected':
         return t(
           'mobile_preview_media_rejected',
-          'Канал не принимает такие вложения.'
+          'The channel does not accept these attachments.'
         );
     }
   };
@@ -132,7 +132,7 @@ export const MobilePreview: FC<{
         <div className="min-h-[120px] rounded-[12px] bg-newBgColorInner p-[12px] text-[15px] text-textItemBlur">
           {t(
             'mobile_preview_no_channel',
-            'Выберите канал ниже, чтобы увидеть пост.'
+            'Choose a channel below to see the post.'
           )}
         </div>
       </div>
@@ -159,7 +159,7 @@ export const MobilePreview: FC<{
     >
       <div
         role="tablist"
-        aria-label={t('mobile_preview_channels', 'Каналы')}
+        aria-label={t('mobile_preview_channels', 'Channels')}
         className="flex flex-wrap gap-[8px]"
       >
         {channels.map((item) => (
@@ -192,7 +192,7 @@ export const MobilePreview: FC<{
       >
         {!value.trim() ? (
           <div className="text-[15px] text-textItemBlur">
-            {t('mobile_preview_empty', 'Текста пока нет.')}
+            {t('mobile_preview_empty', 'No text yet.')}
           </div>
         ) : preview.html ? (
           <div className="flex flex-col gap-[12px]">
@@ -222,7 +222,7 @@ export const MobilePreview: FC<{
         <div role="status" className="text-[13px] text-amber-400">
           {t(
             'mobile_preview_text_split',
-            'Текст длиннее одного сообщения: уйдёт {{messages}} сообщениями подряд, медиа — в первом.',
+            'The text is longer than one message: it will be sent as {{messages}} messages in a row, with the media in the first one.',
             { messages: messages.length }
           )}
         </div>
@@ -245,7 +245,7 @@ export const MobilePreview: FC<{
           {counter.exceeded &&
             ` — ${t(
               'mobile_preview_too_long',
-              'слишком длинный текст, пост не выйдет'
+              'the text is too long, the post will not be published'
             )}`}
         </div>
       )}

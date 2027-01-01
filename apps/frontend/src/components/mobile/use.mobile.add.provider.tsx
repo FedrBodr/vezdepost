@@ -32,14 +32,14 @@ export const useMobileAddProvider = (update?: () => void) => {
           <div className="sticky top-0 z-[1] -mx-[16px] mb-[8px] bg-newBgColor px-[16px] pt-[env(safe-area-inset-top)]">
             <div className="flex items-center justify-between gap-[12px] h-[56px]">
               <h2 className="text-[18px] font-[600]">
-                {t('mobile_add_channel', 'Добавить канал')}
+                {t('mobile_add_channel', 'Add channel')}
               </h2>
               <button
                 type="button"
                 onClick={close}
                 className="h-[40px] px-[12px] rounded-[10px] bg-btnSimple text-btnText text-[14px] font-[600]"
               >
-                {t('mobile_close', 'Закрыть')}
+                {t('mobile_close', 'Close')}
               </button>
             </div>
           </div>

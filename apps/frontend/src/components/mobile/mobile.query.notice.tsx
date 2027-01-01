@@ -30,7 +30,7 @@ export const MobileQueryNotice: FC = () => {
     }
     handled.current = true;
     if (added) {
-      toaster.show(t('mobile_channel_added', 'Канал подключён'), 'success');
+      toaster.show(t('mobile_channel_added', 'Channel connected'), 'success');
       fireEvents('channel_added');
       goal('mobile_channel_added');
     } else if (msg) {

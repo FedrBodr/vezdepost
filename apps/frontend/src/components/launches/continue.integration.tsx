@@ -373,11 +373,11 @@ export const ContinueIntegration: FC<{
       youtube: 'YouTube',
       gmb: 'Google Business',
       tumblr: 'Tumblr',
-      'vk-group': 'ВКонтакте (сообщество)',
+      'vk-group': t('vk_group_display_name', 'VK Group'),
       'tiktok-business': 'TikTok Business',
     };
     return names[provider] || provider;
-  }, [provider]);
+  }, [provider, t]);
 
   // Success state for non-logged users without returnURL
   if (successState) {
@@ -410,7 +410,8 @@ export const ContinueIntegration: FC<{
             {successState.message ||
               t(
                 'channel_connected_description',
-                `Your ${providerDisplayName} channel has been successfully connected. You can close this window now.`
+                'Your {{provider}} channel has been successfully connected. You can close this window now.',
+                { provider: providerDisplayName }
               )}
           </div>
         </div>
@@ -438,7 +439,8 @@ export const ContinueIntegration: FC<{
               <p className="text-[14px] text-gray-400">
                 {t(
                   'select_the_page_or_account',
-                  `Select the ${providerDisplayName} page or account you want to connect.`
+                  'Select the {{provider}} page or account you want to connect.',
+                  { provider: providerDisplayName }
                 )}
               </p>
             </div>
@@ -514,14 +516,14 @@ export const ContinueIntegration: FC<{
             <ChannelSupportLink platform={provider} source="connection_error">
               {t(
                 'channel_connection_email_help',
-                'Напишите нам — поможем с настройкой.'
+                "Email us — we'll help you set it up."
               )}
             </ChannelSupportLink>
             <Link
               href="/launches"
               className="flex h-[44px] items-center justify-center rounded-[8px] bg-btnSimple px-[20px] text-btnText"
             >
-              {t('return_to_channels', 'Вернуться к каналам')}
+              {t('return_to_channels', 'Back to channels')}
             </Link>
           </div>
         </div>

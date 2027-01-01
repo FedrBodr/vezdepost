@@ -78,12 +78,12 @@ export const MobilePostScreen: FC = () => {
       setShareNotice(
         t(
           'mobile_share_error',
-          'Не удалось принять файлы — попробуйте добавить их кнопкой «+»'
+          'Could not receive the files — try adding them with the "+" button'
         )
       );
     } else if (shared?.failed) {
       setShareNotice(
-        `${t('mobile_share_failed_files', 'Не загрузились файлы: ')}${
+        `${t('mobile_share_failed_files', 'Files that failed to upload: ')}${
           shared.failed
         }`
       );
@@ -142,7 +142,7 @@ export const MobilePostScreen: FC = () => {
   );
 
   const problem = uploading
-    ? t('mobile_wait_for_files', 'Дождитесь загрузки файлов')
+    ? t('mobile_wait_for_files', 'Wait for the files to upload')
     : draftProblem(draft);
 
   if (isLoading) {
@@ -153,19 +153,19 @@ export const MobilePostScreen: FC = () => {
     return (
       <div className="flex flex-col gap-[16px] pt-[32px] items-start">
         <h1 className="text-[22px] font-[600]">
-          {t('mobile_first_run_title', 'Начнём с первого канала')}
+          {t('mobile_first_run_title', "Let's start with your first channel")}
         </h1>
         <p className="text-[15px] text-textItemBlur">
           {t(
             'mobile_first_run_hint',
-            'Подключите Telegram, VK или другой канал — после этого можно будет постить с телефона.'
+            'Connect Telegram, VK or another channel — then you can post from your phone.'
           )}
         </p>
         <Link
           href="/m/channels"
           className="h-[48px] px-[20px] inline-flex items-center rounded-[12px] bg-btnPrimary text-btnText text-[15px] font-[600]"
         >
-          {t('mobile_first_run_cta', 'Подключить первый канал')}
+          {t('mobile_first_run_cta', 'Connect your first channel')}
         </Link>
       </div>
     );
@@ -222,27 +222,27 @@ export const MobilePostScreen: FC = () => {
       {startOver && (
         <div className="flex items-center gap-[12px] text-[13px] text-textItemBlur">
           <div role="status" className="flex-1">
-            {t('mobile_added_to_draft', 'Добавлено к черновику')}
+            {t('mobile_added_to_draft', 'Added to the draft')}
           </div>
           <button
             type="button"
             onClick={() => void startOver()}
             className="shrink-0 min-h-[44px] px-[12px] rounded-[8px] border border-newBorder text-newTextColor"
           >
-            {t('mobile_start_over', 'Начать заново')}
+            {t('mobile_start_over', 'Start over')}
           </button>
         </div>
       )}
       <div className="flex gap-[8px]">
-        {viewButton(false, t('mobile_view_text', 'Текст'))}
-        {viewButton(true, t('mobile_view_preview', 'Как будет'))}
+        {viewButton(false, t('mobile_view_text', 'Text'))}
+        {viewButton(true, t('mobile_view_preview', 'Preview'))}
         {!isEmpty && (
           <button
             type="button"
             onClick={() => void clear()}
             className="shrink-0 h-[44px] px-[8px] text-[14px] text-textItemBlur"
           >
-            {t('mobile_clear', 'Очистить')}
+            {t('mobile_clear', 'Clear')}
           </button>
         )}
       </div>
@@ -276,7 +276,7 @@ export const MobilePostScreen: FC = () => {
           <div role="status" className="flex-1">
             {t(
               'mobile_video_processing',
-              'Видео обрабатывается, это может занять несколько минут. Не закрывайте страницу.'
+              'The video is being processed, this can take a few minutes. Do not close the page.'
             )}
           </div>
           <button
@@ -284,7 +284,7 @@ export const MobilePostScreen: FC = () => {
             onClick={attachments.cancelProcessing}
             className="shrink-0 min-h-[44px] px-[12px] rounded-[8px] border border-newBorder text-newTextColor"
           >
-            {t('mobile_cancel_upload', 'Отменить')}
+            {t('mobile_cancel_upload', 'Cancel')}
           </button>
         </div>
       )}
@@ -301,9 +301,9 @@ export const MobilePostScreen: FC = () => {
       />
 
       <div className="flex gap-[8px]">
-        {scheduleButton('now', t('mobile_schedule_now', 'Сейчас'))}
-        {scheduleButton('queue', t('mobile_schedule_queue', 'В очередь'))}
-        {scheduleButton('date', t('mobile_schedule_date', 'Дата'))}
+        {scheduleButton('now', t('mobile_schedule_now', 'Now'))}
+        {scheduleButton('queue', t('mobile_schedule_queue', 'Queue'))}
+        {scheduleButton('date', t('mobile_schedule_date', 'Date'))}
       </div>
       {draft.schedule.type === 'date' && (
         <div className="relative">
@@ -311,7 +311,7 @@ export const MobilePostScreen: FC = () => {
             type="datetime-local"
             value={dateValue}
             onChange={(event) => setDateValue(event.target.value)}
-            aria-label={t('mobile_schedule_date', 'Дата')}
+            aria-label={t('mobile_schedule_date', 'Date')}
             className={clsx(
               'block w-full min-w-0 h-[44px] rounded-[10px] bg-newBgColorInner px-[12px]',
               // The browser's own "dd.mm.yyyy" would show through the hint.
@@ -320,7 +320,7 @@ export const MobilePostScreen: FC = () => {
           />
           {!dateValue && (
             <div className="absolute inset-0 flex items-center px-[12px] text-[15px] text-textItemBlur pointer-events-none">
-              {t('mobile_date_hint', 'Выберите дату и время')}
+              {t('mobile_date_hint', 'Choose a date and time')}
             </div>
           )}
         </div>
@@ -340,7 +340,7 @@ export const MobilePostScreen: FC = () => {
           <div className="flex flex-col gap-[4px] text-[14px]">
             {result.published.length > 0 && (
               <div>
-                {`${t('mobile_result_published', '✅ Ушло: ')}${result.published
+                {`${t('mobile_result_published', '✅ Sent: ')}${result.published
                   .map((p) => p.name)
                   .join(', ')}`}
               </div>
@@ -359,8 +359,8 @@ export const MobilePostScreen: FC = () => {
           className="h-[52px] rounded-[12px] bg-btnPrimary text-btnText text-[16px] font-[600] disabled:opacity-50"
         >
           {sending
-            ? t('mobile_sending', 'Отправляем…')
-            : t('mobile_publish', 'Опубликовать')}
+            ? t('mobile_sending', 'Sending…')
+            : t('mobile_publish', 'Publish')}
         </button>
       </div>
     </div>

@@ -3,6 +3,17 @@ import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchMock = vi.hoisted(() => vi.fn());
+vi.mock('@gitroom/react/translation/i18next', async () => {
+  const { default: ru } = await import(
+    '@gitroom/react/translation/locales/ru/translation.json'
+  );
+  return {
+    default: {
+      t: (key: string, fallback: string) =>
+        (ru as Record<string, string>)[key] || fallback,
+    },
+  };
+});
 vi.mock('@gitroom/helpers/utils/custom.fetch', () => ({
   useFetch: () => fetchMock,
 }));
@@ -91,8 +102,14 @@ describe('useMobileUpload', () => {
   it('explains in Russian why the MOV was not converted', async () => {
     const { result } = renderHook(() => useMobileUpload());
     for (const [processingError, message] of [
-      ['TOO_LONG: The video is too long', 'Видео длиннее 5 минут — сократите его или пришлите в формате MP4'],
-      ['TOO_LARGE: Too large', 'Видео больше 500 МБ — сократите его или пришлите в формате MP4'],
+      [
+        'TOO_LONG: The video is too long',
+        'Видео длиннее 5 минут — сократите его или пришлите в формате MP4',
+      ],
+      [
+        'TOO_LARGE: Too large',
+        'Видео больше 500 МБ — сократите его или пришлите в формате MP4',
+      ],
       ['INVALID: The video file is damaged', 'файл повреждён'],
       ['TOO_HEAVY: The video is too heavy', 'Ролик слишком тяжёлый'],
       ['INTERRUPTED: The server was restarted', 'Сервер перезапустился'],

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useMemo } from 'react';
+import i18next from '@gitroom/react/translation/i18next';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import {
   compressImage,
@@ -15,14 +16,44 @@ import {
   waitForMedia,
 } from '@gitroom/react/helpers/wait.for.media';
 
-const PROCESSING_ERRORS: Record<string, string> = {
-  TOO_LARGE: 'Видео больше 500 МБ — сократите его или пришлите в формате MP4',
-  TOO_LONG: 'Видео длиннее 5 минут — сократите его или пришлите в формате MP4',
-  INVALID: 'Не удалось прочитать видео: файл повреждён',
-  TOO_HEAVY: 'Ролик слишком тяжёлый: уменьшите разрешение или длину',
-  INTERRUPTED:
-    'Сервер перезапустился и не успел обработать видео — загрузите его ещё раз',
-  BUSY: 'Сейчас обрабатывается много видео — попробуйте через несколько минут',
+const processingError = (code: string) => {
+  switch (code) {
+    case 'TOO_LARGE':
+      return i18next.t(
+        'mobile_upload_video_500mb',
+        'The video is over 500 MB — shorten it or send it as MP4'
+      );
+    case 'TOO_LONG':
+      return i18next.t(
+        'mobile_upload_video_5min',
+        'The video is longer than 5 minutes — shorten it or send it as MP4'
+      );
+    case 'INVALID':
+      return i18next.t(
+        'mobile_upload_video_damaged',
+        'Could not read the video: the file is damaged'
+      );
+    case 'TOO_HEAVY':
+      return i18next.t(
+        'mobile_upload_video_too_heavy',
+        'The video is too heavy: lower its resolution or length'
+      );
+    case 'INTERRUPTED':
+      return i18next.t(
+        'mobile_upload_video_interrupted',
+        'The server restarted before it finished processing the video — upload it again'
+      );
+    case 'BUSY':
+      return i18next.t(
+        'mobile_upload_video_busy',
+        'Many videos are being processed right now — try again in a few minutes'
+      );
+    default:
+      return i18next.t(
+        'mobile_upload_video_failed',
+        'Could not process the video — try again or send it as MP4'
+      );
+  }
 };
 
 export type UploadPhase = 'sending' | 'saving' | 'processing';
@@ -35,10 +66,7 @@ export type UploadOptions = {
 
 const readyMedia = (data: ProcessedMedia): QuickPostMedia => {
   if (data.status === 'failed' || data.status === 'processing') {
-    throw new Error(
-      PROCESSING_ERRORS[processingErrorCode(data.processingError)] ||
-        'Не удалось обработать видео — попробуйте ещё раз или пришлите MP4'
-    );
+    throw new Error(processingError(processingErrorCode(data.processingError)));
   }
   return { id: data.id, path: data.path };
 };
@@ -117,7 +145,12 @@ export const useMobileUpload = () => {
         },
       }).catch((error) => {
         throw error instanceof TypeError
-          ? new Error('Связь прервалась — добавьте файл ещё раз')
+          ? new Error(
+              i18next.t(
+                'mobile_upload_connection_lost',
+                'The connection was lost — add the file again'
+              )
+            )
           : error;
       });
       signal?.removeEventListener('abort', tear);
@@ -126,7 +159,7 @@ export const useMobileUpload = () => {
         throw new Error(
           typeof body?.message === 'string'
             ? body.message
-            : 'Не удалось загрузить файл'
+            : i18next.t('mobile_upload_failed', 'Could not upload the file')
         );
       }
 

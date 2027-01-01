@@ -173,14 +173,14 @@ const LinkSheet: FC<{
         value={url}
         onChange={(event) => setUrl(event.target.value)}
         placeholder="https://"
-        aria-label={t('mobile_editor_link_address', 'Адрес ссылки')}
+        aria-label={t('mobile_editor_link_address', 'Link address')}
         className="h-[44px] rounded-[10px] bg-newBgColor px-[12px] text-[16px] text-newTextColor outline-none [&::-webkit-search-cancel-button]:hidden"
       />
       {invalid && (
         <div role="alert" className="text-[13px] text-amber-400">
           {t(
             'mobile_editor_link_invalid',
-            'Нужен адрес сайта, например vezdepost.ru'
+            'Enter a website address, for example vezdepost.ru'
           )}
         </div>
       )}
@@ -189,7 +189,7 @@ const LinkSheet: FC<{
           type="submit"
           className="flex-1 h-[44px] rounded-[10px] bg-btnPrimary text-btnText text-[14px] font-[600]"
         >
-          {t('mobile_editor_link_done', 'Готово')}
+          {t('mobile_editor_link_done', 'Done')}
         </button>
         {canRemove && (
           <button
@@ -197,7 +197,7 @@ const LinkSheet: FC<{
             onClick={onRemove}
             className="flex-1 h-[44px] rounded-[10px] bg-btnSimple text-amber-400 text-[14px] font-[600]"
           >
-            {t('mobile_editor_link_remove', 'Убрать ссылку')}
+            {t('mobile_editor_link_remove', 'Remove link')}
           </button>
         )}
         <button
@@ -205,7 +205,7 @@ const LinkSheet: FC<{
           onClick={onCancel}
           className="flex-1 h-[44px] rounded-[10px] bg-btnSimple text-btnText text-[14px] font-[600]"
         >
-          {t('mobile_editor_link_cancel', 'Отмена')}
+          {t('mobile_editor_link_cancel', 'Cancel')}
         </button>
       </div>
     </form>
@@ -231,7 +231,7 @@ export const MobileEditor: FC<{
   } | null>(null);
   const [linkInvalid, setLinkInvalid] = useState(false);
 
-  const placeholder = t('mobile_text_placeholder', 'Текст поста');
+  const placeholder = t('mobile_text_placeholder', 'Post text');
   const extensions = useMemo(
     () => createMobileEditorExtensions(placeholder),
     [placeholder]
@@ -245,7 +245,7 @@ export const MobileEditor: FC<{
       attributes: {
         role: 'textbox',
         'aria-multiline': 'true',
-        'aria-label': t('mobile_text_placeholder', 'Текст поста'),
+        'aria-label': t('mobile_text_placeholder', 'Post text'),
         class:
           'min-h-[120px] w-full rounded-[12px] bg-newBgColorInner p-[12px] text-[16px] text-newTextColor outline-none',
       },
@@ -368,25 +368,29 @@ export const MobileEditor: FC<{
         ) : (
           <div
             role="toolbar"
-            aria-label={t('mobile_editor_toolbar', 'Оформление текста')}
+            aria-label={t('mobile_editor_toolbar', 'Text formatting')}
             className="flex gap-[8px]"
           >
             <PanelButton
-              label={t('mobile_editor_bold', 'Жирный')}
+              label={t('mobile_editor_bold', 'Bold')}
               active={editor?.isActive('bold')}
               onPress={() => editor?.chain().focus().toggleBold().run()}
             >
-              <span className="font-[700]">Ж</span>
+              <span className="font-[700]">
+                {t('mobile_editor_bold_letter', 'B')}
+              </span>
             </PanelButton>
             <PanelButton
-              label={t('mobile_editor_italic', 'Курсив')}
+              label={t('mobile_editor_italic', 'Italic')}
               active={editor?.isActive('italic')}
               onPress={() => editor?.chain().focus().toggleItalic().run()}
             >
-              <span className="italic font-serif">К</span>
+              <span className="italic font-serif">
+                {t('mobile_editor_italic_letter', 'I')}
+              </span>
             </PanelButton>
             <PanelButton
-              label={t('mobile_editor_link', 'Ссылка')}
+              label={t('mobile_editor_link', 'Link')}
               active={editor?.isActive('link')}
               onPress={openLink}
             >
@@ -407,14 +411,14 @@ export const MobileEditor: FC<{
               </svg>
             </PanelButton>
             <PanelButton
-              label={t('mobile_editor_bullets', 'Список')}
+              label={t('mobile_editor_bullets', 'List')}
               active={editor?.isActive('bulletList')}
               onPress={() => toggleList(false)}
             >
               •
             </PanelButton>
             <PanelButton
-              label={t('mobile_editor_numbers', 'Нумерованный список')}
+              label={t('mobile_editor_numbers', 'Numbered list')}
               active={editor?.isActive('orderedList')}
               onPress={() => toggleList(true)}
             >

@@ -16,9 +16,28 @@ const { upload } = uploader;
 const goal = vi.hoisted(() => vi.fn());
 const search = vi.hoisted(() => ({ params: new URLSearchParams() }));
 
-vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
-  useT: () => (_key: string, fallback: string) => fallback,
-}));
+vi.mock('@gitroom/react/translation/i18next', async () => {
+  const { default: ru } = await import(
+    '@gitroom/react/translation/locales/ru/translation.json'
+  );
+  return {
+    default: {
+      t: (key: string, fallback: string) =>
+        (ru as Record<string, string>)[key] || fallback,
+    },
+  };
+});
+vi.mock(
+  '@gitroom/react/translation/get.transation.service.client',
+  async () => {
+    const { default: ru } = await import(
+      '@gitroom/react/translation/locales/ru/translation.json'
+    );
+    const t = (key: string, fallback: string) =>
+      (ru as Record<string, string>)[key] || fallback;
+    return { useT: () => t };
+  }
+);
 vi.mock(
   '@gitroom/frontend/components/launches/helpers/use.integration.list',
   () => ({
@@ -92,7 +111,7 @@ const channel = (overrides: Record<string, unknown>) => ({
 });
 
 const okResponse = (body: unknown, status = 200) =>
-  ({ ok: status < 400, status, json: async () => body }) as Response;
+  ({ ok: status < 400, status, json: async () => body } as Response);
 
 beforeEach(() => {
   cleanup();
@@ -207,9 +226,7 @@ describe('MobilePostScreen', () => {
       }),
       alwaysAnswer: true,
     });
-    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(
-      ''
-    );
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('');
     expect(goal).toHaveBeenCalledWith('mobile_quick_post_sent');
   });
 
@@ -256,7 +273,9 @@ describe('MobilePostScreen', () => {
       expect(screen.getByText('⚠️ Канал: слишком длинный текст')).toBeTruthy()
     );
     expect(
-      screen.getByRole('button', { name: 'Мой VK' }).getAttribute('aria-pressed')
+      screen
+        .getByRole('button', { name: 'Мой VK' })
+        .getAttribute('aria-pressed')
     ).toBe('false');
     expect(
       screen.getByRole('button', { name: 'Канал' }).getAttribute('aria-pressed')
@@ -418,13 +437,18 @@ describe('MobilePostScreen', () => {
   });
 
   it('remembers selected channels between visits', () => {
-    localStorage.setItem('vz-mobile-channels', JSON.stringify(['tg-1', 'gone']));
+    localStorage.setItem(
+      'vz-mobile-channels',
+      JSON.stringify(['tg-1', 'gone'])
+    );
     renderScreen();
     expect(
       screen.getByRole('button', { name: 'Канал' }).getAttribute('aria-pressed')
     ).toBe('true');
     expect(
-      screen.getByRole('button', { name: 'Мой VK' }).getAttribute('aria-pressed')
+      screen
+        .getByRole('button', { name: 'Мой VK' })
+        .getAttribute('aria-pressed')
     ).toBe('false');
   });
 
@@ -435,22 +459,29 @@ describe('MobilePostScreen', () => {
     ];
     renderScreen();
     expect(
-      screen.getByRole('button', { name: 'Мой VK' }).getAttribute('aria-pressed')
+      screen
+        .getByRole('button', { name: 'Мой VK' })
+        .getAttribute('aria-pressed')
     ).toBe('true');
     fireEvent.change(screen.getByRole('textbox'), {
       target: { value: 'Привет' },
     });
     expect(screen.queryByText('Выберите хотя бы один канал')).toBeNull();
     expect(
-      (screen.getByRole('button', { name: 'Опубликовать' }) as HTMLButtonElement)
-        .disabled
+      (
+        screen.getByRole('button', {
+          name: 'Опубликовать',
+        }) as HTMLButtonElement
+      ).disabled
     ).toBe(false);
   });
 
   it('does not preselect anything when there are several channels', () => {
     renderScreen();
     expect(
-      screen.getByRole('button', { name: 'Мой VK' }).getAttribute('aria-pressed')
+      screen
+        .getByRole('button', { name: 'Мой VK' })
+        .getAttribute('aria-pressed')
     ).toBe('false');
   });
 });

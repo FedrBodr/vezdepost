@@ -1,3 +1,5 @@
+import i18next from '@gitroom/react/translation/i18next';
+
 export type QuickPostMedia = { id: string; path: string };
 export type QuickPostSchedule =
   | { type: 'now' }
@@ -20,16 +22,19 @@ export const emptyDraft = (): QuickPostDraft => ({
   schedule: { type: 'now' },
 });
 
-/** Russian reason the draft cannot be sent, or null when it can. */
+/** Reason, in the language of the interface, the draft cannot be sent, or null when it can. */
 export const draftProblem = (draft: QuickPostDraft): string | null => {
   if (!draft.text.trim() && draft.media.length === 0) {
-    return 'Добавьте текст или фото';
+    return i18next.t('mobile_problem_empty', 'Add text or a photo');
   }
   if (draft.selected.length === 0) {
-    return 'Выберите хотя бы один канал';
+    return i18next.t(
+      'mobile_problem_no_channel',
+      'Choose at least one channel'
+    );
   }
   if (draft.schedule.type === 'date' && !draft.schedule.date) {
-    return 'Выберите дату';
+    return i18next.t('mobile_problem_no_date', 'Choose a date');
   }
   return null;
 };
