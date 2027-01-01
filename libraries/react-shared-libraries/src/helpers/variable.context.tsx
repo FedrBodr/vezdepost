@@ -36,6 +36,7 @@ interface VariableContextInterface {
   mediaProcessing: boolean;
   sentryDsn: string;
   extensionId: string;
+  sourceCodeUrl?: string;
   googleAdsId?: string;
   googleAdsTrialTracking?: string;
   recaptchaSiteKey?: string;
@@ -76,6 +77,7 @@ const VariableContext = createContext({
   mediaProcessing: false,
   sentryDsn: '',
   extensionId: '',
+  sourceCodeUrl: '',
   recaptchaSiteKey: '',
 } as VariableContextInterface);
 export const VariableContextComponent: FC<

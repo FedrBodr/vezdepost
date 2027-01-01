@@ -16,6 +16,8 @@ dist
 **/.git
 **/*.md
 **/LICENSE
+# the license text of this project goes with the image
+!/LICENSE
 **/npm-debug.log
 **/*.vscode
 .git
