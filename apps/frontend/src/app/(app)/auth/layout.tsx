@@ -7,6 +7,7 @@ import { MantineWrapper } from '@gitroom/react/helpers/mantine.wrapper';
 import { Toaster } from '@gitroom/react/toaster/toaster';
 import { AuthSocialProof } from '@gitroom/frontend/components/auth/auth.social-proof';
 import { LegalRequisites } from '@gitroom/frontend/components/layout/legal.requisites';
+import { SourceCodeLink } from '@gitroom/frontend/components/layout/source.code.link';
 import { getRequestLanguage } from '@gitroom/react/translation/get.request.language';
 import { getT } from '@gitroom/react/translation/get.translation.service.backend';
 const ReturnUrlComponent = loadDynamic(() => import('./return.url.component'));
@@ -32,6 +33,7 @@ export default async function AuthLayout({
             </div>
             <div className="flex">{children}</div>
             <LegalRequisites className="text-white/50" />
+            <SourceCodeLink className="text-white/50" />
           </div>
         </div>
         <div className="text-[36px] flex-1 pt-[88px] hidden lg:flex flex-col items-center">
