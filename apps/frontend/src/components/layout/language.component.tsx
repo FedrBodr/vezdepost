@@ -69,8 +69,10 @@ export const ChangeLanguageComponent = () => {
   const handleLanguageChange = async (language: string) => {
     persistLanguageCookie(language);
     await i18next.changeLanguage(language);
-    document.documentElement.lang = language;
-    document.documentElement.dir = getLanguageDirection(language);
+    // another language may have been picked while this one was loading
+    const applied = i18next.resolvedLanguage || fallbackLng;
+    document.documentElement.lang = applied;
+    document.documentElement.dir = getLanguageDirection(applied);
     modals.closeCurrent();
   };
 
