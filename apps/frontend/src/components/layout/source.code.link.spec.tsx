@@ -36,6 +36,13 @@ describe('SourceCodeLink', () => {
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
   });
 
+  it('keeps the strip around the link out of the click area', () => {
+    variables.sourceCodeUrl = 'https://example.test/repo';
+    const { container } = render(<SourceCodeLink className="strip" />);
+    expect(container.querySelector('a')!.className).not.toContain('strip');
+    expect(container.querySelector('.strip a')).not.toBeNull();
+  });
+
   it('renders nothing while the address is not configured', () => {
     const { container } = render(<SourceCodeLink />);
     expect(container.innerHTML).toBe('');

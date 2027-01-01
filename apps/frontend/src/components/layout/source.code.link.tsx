@@ -14,13 +14,15 @@ export const SourceCodeLink: FC<{ className?: string }> = ({ className }) => {
   }
 
   return (
-    <a
-      href={sourceCodeUrl}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={clsx('text-[12px] leading-[18px] underline', className)}
-    >
-      {t('source_code', 'Source code')}
-    </a>
+    <div className={clsx('text-[12px] leading-[18px]', className)}>
+      <a
+        href={sourceCodeUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="underline mobile:inline-block mobile:py-[12px]"
+      >
+        {t('source_code', 'Source code')}
+      </a>
+    </div>
   );
 };
