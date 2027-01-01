@@ -141,6 +141,32 @@ docker exec temporal-admin-tools temporal task-queue describe \
 
 ---
 
+## Changing the database as a separate step
+
+By default every start of the image runs `prisma db push`, and the app does not
+start when that fails. With `SKIP_PRISMA_DB_PUSH=true` in the environment of the
+container the start leaves the database alone. An installation that pins image
+versions then changes the schema itself, and an older image can start on a newer
+schema. Vezdepost production keeps the default.
+
+Use the Prisma that is already in the image, not `pnpm dlx`, which may download
+it. In a container of the new version, before the app is started:
+
+```bash
+SCHEMA=libraries/nestjs-libraries/src/database/prisma/schema.prisma
+# what would change, as SQL; exit code 2 means "there are differences"
+node_modules/.bin/prisma migrate diff --from-url "$DATABASE_URL" \
+  --to-schema-datamodel "$SCHEMA" --script --exit-code
+# apply; refuses to lose data unless --accept-data-loss is given
+node_modules/.bin/prisma db push --skip-generate --schema "$SCHEMA"
+```
+
+Both commands work without internet access: the engine is in
+`/root/.cache/prisma` of the image since `prisma generate` at build time. Run
+them as root with the usual `HOME`, otherwise Prisma looks for the engine online.
+
+---
+
 ## Build-speed optimization
 
 A full image rebuild is slow (tens of minutes) because `COPY . .` invalidates
