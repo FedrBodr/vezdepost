@@ -12,7 +12,8 @@ fail() {
 }
 
 file_mode() {
-  stat -f '%Lp' "$1" 2>/dev/null || stat -c '%a' "$1"
+  # GNU first: there "stat -f" is about the file system and prints anyway
+  stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"
 }
 
 mkdir -p "$TMP_DIR/bin" "$TMP_DIR/repo"
