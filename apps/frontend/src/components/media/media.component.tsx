@@ -217,7 +217,8 @@ export const MediaBox: FC<{
   standalone?: boolean;
   type?: 'image' | 'video';
   closeModal: () => void;
-}> = ({ type, standalone, setMedia }) => {
+  disableCompression?: boolean;
+}> = ({ type, standalone, setMedia, disableCompression }) => {
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState('');
   const [debouncedSearch] = useDebounce(search, 300);
@@ -245,6 +246,7 @@ export const MediaBox: FC<{
   const [loading, setLoading] = useState(false);
 
   const uppy = useUppyUploader({
+    disableCompression,
     allowedFileTypes:
       type == 'image'
         ? 'image/*'
@@ -1046,11 +1048,21 @@ export const MediaComponent: FC<{
   type?: 'image' | 'video';
   width?: number;
   height?: number;
+  disableCompression?: boolean;
 }> = (props) => {
   const t = useT();
 
-  const { name, type, label, description, onChange, value, width, height } =
-    props;
+  const {
+    name,
+    type,
+    label,
+    description,
+    onChange,
+    value,
+    width,
+    height,
+    disableCompression,
+  } = props;
   const { getValues } = useSettings();
   const user = useUser();
   useEffect(() => {
@@ -1099,7 +1111,12 @@ export const MediaComponent: FC<{
       size: mediaLibrarySize(),
       height: mediaLibrarySize(),
       children: (close) => (
-        <MediaBox setMedia={changeMedia} closeModal={close} type={type} />
+        <MediaBox
+          setMedia={changeMedia}
+          closeModal={close}
+          type={type}
+          disableCompression={disableCompression}
+        />
       ),
     });
   }, [t]);

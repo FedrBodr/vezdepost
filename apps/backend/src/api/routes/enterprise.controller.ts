@@ -105,9 +105,10 @@ export class EnterpriseController {
     }
 
     if (
-      !this._integrationManager
-        .getAllowedSocialsIntegrations()
-        .includes(load.provider)
+      !this._integrationManager.isSocialIntegrationAllowedForOrg(
+        load.provider,
+        org.id
+      )
     ) {
       throw new ForbiddenException('Integration not available');
     }

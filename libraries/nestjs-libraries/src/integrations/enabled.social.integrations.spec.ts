@@ -15,6 +15,16 @@ describe('parseEnabledSocialIntegrations', () => {
     }
   );
 
+  it('allows an explicit-only provider only when the value names it', () => {
+    const allowed = (rawValue: string) =>
+      parseEnabledSocialIntegrations(rawValue, registered, ['vk-group'])
+        .allowed;
+
+    expect(allowed('')).toEqual(['x', 'linkedin', 'telegram']);
+    expect(allowed('telegram')).toEqual(['telegram']);
+    expect(allowed('telegram,vk-group')).toEqual(['telegram', 'vk-group']);
+  });
+
   it('normalizes, deduplicates, ignores unknown entries, and preserves registry order', () => {
     expect(
       parseEnabledSocialIntegrations(

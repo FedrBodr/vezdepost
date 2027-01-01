@@ -12,6 +12,11 @@ export const PUBLICATION_SECONDARY_MEDIA_SOURCE_FIELDS = [
     field: 'main_image',
   },
   {
+    providerIdentifier: 'wechat',
+    container: 'settings',
+    field: 'main_image',
+  },
+  {
     providerIdentifier: 'reddit',
     container: 'media',
     field: 'thumbnail',

@@ -327,15 +327,42 @@ describe('IntegrationManager trusted V2 capability resolution', () => {
 });
 
 describe('IntegrationManager deployment availability', () => {
-  it('keeps every provider allowed when the environment value is blank', async () => {
+  const withoutExplicitOnly = socialIntegrationList
+    .filter(({ explicitEnableOnly }) => !explicitEnableOnly)
+    .map(({ identifier }) => identifier);
+
+  it.each(['', 'telegram,x'])(
+    'hides WeChat until the environment value names it (%j)',
+    async (value) => {
+      vi.stubEnv('ENABLED_SOCIAL_INTEGRATIONS', value);
+      const hidden = new IntegrationManager();
+      expect(hidden.isSocialIntegrationAllowed('wechat')).toBe(false);
+      expect(
+        (await hidden.getAllIntegrations()).social.map(
+          ({ identifier }) => identifier
+        )
+      ).toEqual(withoutExplicitOnly);
+
+      vi.stubEnv('ENABLED_SOCIAL_INTEGRATIONS', `${value},wechat`);
+      const enabled = new IntegrationManager();
+      expect(enabled.isSocialIntegrationAllowed('wechat')).toBe(true);
+      expect(
+        (await enabled.getAllIntegrations()).social.find(
+          ({ identifier }) => identifier === 'wechat'
+        )
+      ).toMatchObject({ canConnect: true });
+    }
+  );
+
+  it('keeps every other provider allowed when the environment value is blank', async () => {
     vi.stubEnv('ENABLED_SOCIAL_INTEGRATIONS', '   ');
     const manager = new IntegrationManager();
     const catalogue = await manager.getAllIntegrations();
 
     expect(manager.getAllowedSocialsIntegrations()).toEqual(
-      socialIntegrationList.map(({ identifier }) => identifier)
+      withoutExplicitOnly
     );
-    expect(catalogue.social).toHaveLength(socialIntegrationList.length);
+    expect(catalogue.social).toHaveLength(withoutExplicitOnly.length);
     expect(catalogue.social.every(({ canConnect }) => canConnect)).toBe(true);
   });
 
@@ -354,7 +381,7 @@ describe('IntegrationManager deployment availability', () => {
     expect(manager.isSocialIntegrationAllowed('x')).toBe(true);
     expect(manager.isSocialIntegrationAllowed('reddit')).toBe(false);
     expect(catalogue.social.map(({ identifier }) => identifier)).toEqual(
-      socialIntegrationList.map(({ identifier }) => identifier)
+      withoutExplicitOnly
     );
     expect(
       catalogue.social.find(({ identifier }) => identifier === 'x')
@@ -365,5 +392,32 @@ describe('IntegrationManager deployment availability', () => {
     expect(warning).toHaveBeenCalledExactlyOnceWith(
       '[integrations] Ignoring unknown ENABLED_SOCIAL_INTEGRATIONS identifiers: unknown-provider'
     );
+  });
+});
+
+describe('IntegrationManager availability for an organization', () => {
+  it('keeps the global list above the organization list', () => {
+    vi.stubEnv('ENABLED_SOCIAL_INTEGRATIONS', 'telegram');
+    vi.stubEnv('YOUTUBE_ORG_IDS', 'org-1');
+    const manager = new IntegrationManager();
+
+    expect(manager.isSocialIntegrationAllowedForOrg('youtube', 'org-1')).toBe(
+      false
+    );
+  });
+
+  it('asks the provider, and leaves providers without a rule open', () => {
+    vi.stubEnv('ENABLED_SOCIAL_INTEGRATIONS', 'telegram,youtube,telegram-stories');
+    vi.stubEnv('YOUTUBE_ORG_IDS', 'org-1');
+    vi.stubEnv('TELEGRAM_STORIES_ORG_IDS', 'org-2');
+    const manager = new IntegrationManager();
+    const allowed = (orgId: string) =>
+      ['telegram', 'youtube', 'telegram-stories'].filter((identifier) =>
+        manager.isSocialIntegrationAllowedForOrg(identifier, orgId)
+      );
+
+    expect(allowed('org-1')).toEqual(['telegram', 'youtube']);
+    expect(allowed('org-2')).toEqual(['telegram', 'telegram-stories']);
+    expect(allowed('org-3')).toEqual(['telegram']);
   });
 });

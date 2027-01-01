@@ -18,6 +18,14 @@ Postiz has three established patterns. Choosing the right one determines 80% of 
 | **OAuth + page picker** | `isBetweenSteps = true` | Facebook, LinkedIn Page, Instagram, GMB, YouTube, Tumblr, VK Group | After OAuth the user picks one of N pages/groups/channels; one channel = one picked entity |
 | **Bot connect (web3)** | `isWeb3 = true` | Telegram, MAX | No OAuth; bot added as channel admin, handshake via `/connect <word>` + backend polling endpoint |
 
+**Rolling out dark:** `explicitEnableOnly = true` hides the provider from the catalogue and refuses
+connections until `ENABLED_SOCIAL_INTEGRATIONS` names it (WeChat). Without the flag a disabled
+provider is still listed, as unavailable.
+
+**Connection errors:** `authenticate` may return a string to refuse a connection. The custom-fields
+form shows a generic text instead of it, unless the provider sets `showConnectionErrors = true`. Set
+it only when every string is written for the user and holds no keys or tokens (WeChat).
+
 A fourth axis: `customFields()` (self-hosted instances like Mastodon/WordPress — user enters URL/keys) and `isChromeExtension` (cookie-based). Rarely needed.
 
 **Extending an existing provider to a second entity type** (personal → pages/groups): subclass it
@@ -41,6 +49,9 @@ All provider logic lives in `libraries/nestjs-libraries/src/integrations/social/
 
 ### Facts that are easy to get wrong
 
+- A secondary step that fails after the post is on the platform (a cover, for example) must not
+  fail the post: a repeat would publish it twice. Return `completed` with a `notice` from
+  `finalizePost`, the activity sends it to the organization. An expired token is still thrown.
 - **OAuth redirect URI is always** `${FRONTEND_URL}/integrations/social/<identifier>` — the
   identifier IS the route. Every redirect URI must be registered in the platform's app settings.
   For non-HTTPS local dev the convention is wrapping with `https://redirectmeto.com/...`
@@ -89,19 +100,25 @@ All provider logic lives in `libraries/nestjs-libraries/src/integrations/social/
   `<PLATFORM>_ID` / `<PLATFORM>_SECRET` convention (VK ID uses only `VK_ID` — PKCE, no secret).
 - On the vezdepost prod box: env lives in the untracked `.env` next to docker-compose
   (`docs/devops/deployment.md`); env-only change = edit `.env` + `docker compose up -d`.
+- A provider open to some organizations only implements `isAvailableForOrg(orgId)` and reads its
+  own env list (`YOUTUBE_ORG_IDS`, `TELEGRAM_STORIES_ORG_IDS`). `IntegrationManager` asks it on
+  every connection path, `GET /integrations/availability` tells the picker. No provider names in
+  shared files.
 - No DB migration is needed for a new provider — `providerIdentifier` is a plain string column.
 
 ## 5. Verification pattern
 
-There are **no unit tests for providers** in this repo (checked 2026-07: no `*.provider.spec.ts`).
-The established gate is:
+Provider tests live next to the provider: `vk.provider.spec.ts`, `max.provider.spec.ts`,
+`youtube.provider.spec.ts` and others (vitest, the platform's answers are stubbed). Write the
+failing test first. The gate:
 
+0. `pnpm exec vitest run libraries/nestjs-libraries/src/integrations`.
 1. `pnpm run build` (root) — backend + frontend + libraries compile.
 2. `pnpm run lint` (root only).
 3. Manual runtime test: connect a real test account/channel, publish a text post and a media post
    from the calendar, verify on-platform; test the comment/thread flow if implemented.
 
-Don't introduce a Jest/SDK-mocking harness — it's an unsupported pattern here.
+Don't introduce Jest or another harness next to vitest.
 
 ## 6. Fork discipline (vezdepost-specific)
 

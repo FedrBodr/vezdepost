@@ -44,16 +44,17 @@ const REGISTERED_IDENTIFIERS = [
   'skool',
   'mewe',
   'tumblr',
+  'wechat',
 ] as const;
 
 describe('registered platform capability matrix', () => {
-  it('resolves the exact 38-destination inventory through V2', async () => {
+  it('resolves the exact 39-destination inventory through V2', async () => {
     const identifiers = socialIntegrationList.map(
       (integration) => integration.identifier
     );
 
     expect(identifiers).toEqual(REGISTERED_IDENTIFIERS);
-    expect(new Set(identifiers).size).toBe(38);
+    expect(new Set(identifiers).size).toBe(39);
 
     const manager = new IntegrationManager();
     const resolved = await Promise.all(
@@ -70,8 +71,8 @@ describe('registered platform capability matrix', () => {
       ({ verification }) => verification === 'unverified-adapter'
     );
 
-    expect(PROFILE_IDENTIFIERS.length).toBe(34);
-    expect(profiled.size).toBe(34);
+    expect(PROFILE_IDENTIFIERS.length).toBe(35);
+    expect(profiled.size).toBe(35);
     expect(bridged.map(({ identifier }) => identifier)).toEqual([
       'moltbook',
       'whop',

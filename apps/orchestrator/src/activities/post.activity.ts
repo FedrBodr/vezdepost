@@ -37,6 +37,7 @@ import {
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
 import { PersonalStreakReminderStarter } from '@gitroom/nestjs-libraries/temporal/personal-streak-reminder.starter';
 import { ApplicationFailure } from '@temporalio/activity';
+import { capitalize } from 'lodash';
 import {
   isDeterministicPublicationMediaError,
   PUBLICATION_MEDIA_PREFLIGHT_FAILURE_TYPE,
@@ -81,6 +82,10 @@ function slimPost(post: any) {
 // missing-posts sweep, which runs every hour - so anything later than the
 // sweep period plus retry margin is a stale anchor, not a missed publish.
 const REANCHOR_GRACE_MS = 2 * 60 * 60 * 1000;
+
+// Starting the email workflow has no deadline of its own, and a hung activity
+// would be reported as an unconfirmed post.
+const NOTICE_TIMEOUT_MS = 30_000;
 
 // A repeat post keeps its original anchor publishDate forever (updatePost only
 // flips the state, the calendar expands occurrences virtually). If the workflow
@@ -521,11 +526,40 @@ export class PostActivity {
       integration.providerIdentifier
     );
 
-    return withHeartbeat(() =>
-      this.handleDisconnect(integration, () =>
+    return withHeartbeat(async () => {
+      const result = await this.handleDisconnect(integration, () =>
         getIntegration.finalizePost(integration.token, pendingData, integration)
-      )
-    );
+      );
+
+      // The post is already published, so a failed notification must not fail
+      // the activity.
+      if (result.status === 'completed' && result.notice) {
+        try {
+          const sent = await Promise.race([
+            this._notificationService
+              .inAppNotification(
+                integration.organizationId,
+                `Your post on ${capitalize(
+                  integration.providerIdentifier
+                )} for ${integration.name} needs attention`,
+                result.notice,
+                true,
+                false,
+                'info'
+              )
+              .then(() => true),
+            timer(NOTICE_TIMEOUT_MS),
+          ]);
+          if (!sent) {
+            console.log('The notice of a published post is taking too long');
+          }
+        } catch (err) {
+          console.log('Failed to send the notice of a published post', err);
+        }
+      }
+
+      return result;
+    });
   }
 
   @ActivityMethod()

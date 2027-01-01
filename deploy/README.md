@@ -12,7 +12,7 @@ Server: 201.51.7.50 (`~/postiz-app`, branch `prod`).
 The hosted Vezdepost connection allowlist is tracked in
 `docker-compose.override.yaml` as:
 
-`telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon,pinterest`
+`telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon,pinterest,youtube`
 
 The application still shows other registered adapters as request-only. X remains
 request-only until production OAuth credentials and API credits are configured.
@@ -21,6 +21,9 @@ public.
 Unknown identifiers are ignored while valid identifiers remain enabled; a configured list containing only unknown identifiers fails closed and allows no new connections.
 Adding a hosted provider requires both an end-to-end production connection check
 and an explicit update to this tracked list and `deploy/production-config.spec.ts`.
+YouTube is the exception: it is in the list before that check, and `YOUTUBE_ORG_IDS`
+keeps it closed for every organization except the ones named there. A closed
+organization sees the same request-only card and gets 403 from the API.
 
 After changing ENABLED_SOCIAL_INTEGRATIONS, restart or recreate the postiz service/container for the updated environment to take effect.
 
@@ -140,6 +143,54 @@ rtk ssh -tt -o BatchMode=yes -o ConnectTimeout=10 vezdepost \
 The script backs up the production `.env`, checkout, and application image,
 holds the autodeploy lock, validates Compose, and recreates only `postiz`. It
 rolls all changed state back if verification fails and never publishes a Pin.
+
+## YouTube
+
+Only the organizations in `YOUTUBE_ORG_IDS` may connect YouTube. Without the
+variable the override passes `none`, which closes it for everybody; an empty
+value would open it, that is the default of other installations. The list is checked when a
+connection starts and when it ends. A channel already connected keeps
+publishing after its organization leaves the list.
+
+The keys belong to a separate Google project in Personal mode. They are not the
+`GOOGLE_*` pair that signs people in, do not mix them. Steps in the Google
+console: section 4.4 of
+`docs/superpowers/specs/2026-12-30-youtube-connect-and-large-video-design.md`.
+The exact OAuth callback URL:
+
+`https://app.vezdepost.ru/integrations/social/youtube`
+
+Switch it on in this order, otherwise the card opens a Google error page:
+
+1. Deploy this configuration. YouTube stays closed.
+2. Store the keys, both prompts are hidden:
+
+   ```bash
+   scp -q -o BatchMode=yes -o ConnectTimeout=10 \
+     docs/server-scripts/39-configure-social-app.sh \
+     vezdepost:/tmp/vezdepost-configure-social-app.sh
+   ssh -tt -o BatchMode=yes -o ConnectTimeout=10 vezdepost \
+     'status=0; bash /tmp/vezdepost-configure-social-app.sh youtube || status=$?; rm -f /tmp/vezdepost-configure-social-app.sh; exit "$status"'
+   ```
+
+   The script itself is `39-configure-social-app.sh youtube`.
+3. Choose the organization. The script shows the organizations of the person
+   and writes only the ids typed in answer:
+
+   ```bash
+   scp -q -o BatchMode=yes -o ConnectTimeout=10 \
+     docs/server-scripts/52-configure-youtube-orgs.sh \
+     vezdepost:/tmp/vezdepost-configure-youtube-orgs.sh
+   ssh -tt -o BatchMode=yes -o ConnectTimeout=10 vezdepost \
+     'status=0; bash /tmp/vezdepost-configure-youtube-orgs.sh --email someone@example.com || status=$?; rm -f /tmp/vezdepost-configure-youtube-orgs.sh; exit "$status"'
+   ```
+
+To close YouTube again, run the second script with `none` instead of `--email …`.
+
+| Google says | What to do |
+|---|---|
+| `client_user_mismatch` | Sign in with the account that created the project. If it is the right one and the channel is a brand account, take the fallback of section 4.4 |
+| `redirect_uri_mismatch` right after the setup | Wait: a new callback URL starts working in 5 minutes to a few hours. Then compare it character by character |
 
 ## Short links
 

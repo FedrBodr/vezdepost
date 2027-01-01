@@ -26,14 +26,11 @@ import { InstagramStandaloneProvider } from '@gitroom/nestjs-libraries/integrati
 import { FarcasterProvider } from '@gitroom/nestjs-libraries/integrations/social/farcaster.provider';
 import { TelegramProvider } from '@gitroom/nestjs-libraries/integrations/social/telegram.provider';
 import { TelegramStoriesProvider } from '@gitroom/nestjs-libraries/integrations/social/telegram.stories.provider';
-import {
-  isTelegramStoriesEnabledForOrg,
-  TELEGRAM_STORIES_IDENTIFIER,
-} from '@gitroom/helpers/utils/telegram.stories.constants';
 import { MaxProvider } from '@gitroom/nestjs-libraries/integrations/social/max.provider';
 import { NostrProvider } from '@gitroom/nestjs-libraries/integrations/social/nostr.provider';
 import { VkProvider } from '@gitroom/nestjs-libraries/integrations/social/vk.provider';
 import { VkGroupProvider } from '@gitroom/nestjs-libraries/integrations/social/vk.group.provider';
+import { WechatProvider } from '@gitroom/nestjs-libraries/integrations/social/wechat.provider';
 import { WordpressProvider } from '@gitroom/nestjs-libraries/integrations/social/wordpress.provider';
 import { ListmonkProvider } from '@gitroom/nestjs-libraries/integrations/social/listmonk.provider';
 import { GmbProvider } from '@gitroom/nestjs-libraries/integrations/social/gmb.provider';
@@ -92,6 +89,7 @@ export const socialIntegrationList: Array<SocialAbstract & SocialProvider> = [
   new SkoolProvider(),
   new MeweProvider(),
   new TumblrProvider(),
+  new WechatProvider(),
   // new MastodonCustomProvider(),
 ];
 
@@ -99,7 +97,10 @@ export const socialIntegrationList: Array<SocialAbstract & SocialProvider> = [
 export class IntegrationManager {
   private readonly socialIntegrationAllowlist = parseEnabledSocialIntegrations(
     process.env.ENABLED_SOCIAL_INTEGRATIONS,
-    socialIntegrationList.map(({ identifier }) => identifier)
+    socialIntegrationList.map(({ identifier }) => identifier),
+    socialIntegrationList
+      .filter(({ explicitEnableOnly }) => explicitEnableOnly)
+      .map(({ identifier }) => identifier)
   );
 
   constructor() {
@@ -157,10 +158,19 @@ export class IntegrationManager {
       .map(([from]) => from);
   }
 
+  // Everything registered except `explicitEnableOnly` providers that
+  // ENABLED_SOCIAL_INTEGRATIONS does not name.
+  getAnnouncedSocialIntegrations() {
+    return socialIntegrationList.filter(
+      (p) =>
+        !p.explicitEnableOnly || this.isSocialIntegrationAllowed(p.identifier)
+    );
+  }
+
   async getAllIntegrations() {
     return {
       social: await Promise.all(
-        socialIntegrationList
+        this.getAnnouncedSocialIntegrations()
           .filter((p) => !this.isHiddenProvider(p.identifier))
           .map(async (p) => ({
             name: p.name,
@@ -266,18 +276,22 @@ export class IntegrationManager {
     return this.socialIntegrationAllowlist.allowed.includes(identifier);
   }
 
-  /** Global allowlist plus per-organization rollout flags for new connections. */
+  /** Global allowlist plus the provider's own per-organization rule for new connections. */
   isSocialIntegrationAllowedForOrg(identifier: string, orgId: string) {
     if (!this.isSocialIntegrationAllowed(identifier)) {
       return false;
     }
     return (
-      identifier !== TELEGRAM_STORIES_IDENTIFIER ||
-      isTelegramStoriesEnabledForOrg(
-        process.env.TELEGRAM_STORIES_ORG_IDS,
-        orgId
-      )
+      this.getSocialIntegration(identifier).isAvailableForOrg?.(orgId) ?? true
     );
+  }
+
+  getUnavailableSocialIntegrations(orgId: string) {
+    return socialIntegrationList
+      .map(({ identifier }) => identifier)
+      .filter(
+        (identifier) => !this.isSocialIntegrationAllowedForOrg(identifier, orgId)
+      );
   }
 
   async resolveCapabilitiesV2({
