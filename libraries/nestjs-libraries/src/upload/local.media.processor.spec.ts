@@ -456,6 +456,11 @@ describe('removing files from the local storage', () => {
 });
 
 describe('cancelling an upload', () => {
+  // loading the service takes seconds on a busy machine, more than a test may
+  beforeAll(async () => {
+    await import('@gitroom/nestjs-libraries/database/prisma/media/media.service');
+  }, 60_000);
+
   type Row = Record<string, any>;
   // Answers the queries of the repository from memory, by their real "where"
   const matches = (row: Row, where: Row): boolean =>
