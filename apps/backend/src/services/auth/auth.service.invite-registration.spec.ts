@@ -91,6 +91,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 
@@ -229,20 +230,31 @@ describe('closed registration', () => {
 
   it('creates no account when the invite cannot be claimed', async () => {
     const { register, orgs } = setup();
-    const set = vi
-      .spyOn(ioRedis, 'set')
-      .mockRejectedValueOnce(new Error('redis is down'));
+    vi.spyOn(ioRedis, 'set').mockRejectedValueOnce(
+      new Error('redis is down')
+    );
     await expect(register(invite())).rejects.toThrow('redis is down');
     expect(orgs.createOrgAndUser).not.toHaveBeenCalled();
-    set.mockRestore();
   });
 
-  it('refuses an invite whose email is not a text', async () => {
+  it.each([[{ a: 1 }], [['new@example.test']], [0], [false]])(
+    'refuses an invite whose email is not a text: %j',
+    async (email) => {
+      const { register, orgs } = setup();
+      await expect(register(invite({ email }))).rejects.toThrow(
+        'Registration is disabled'
+      );
+      expect(orgs.createOrgAndUser).not.toHaveBeenCalled();
+    }
+  );
+
+  it('reports why the account was not created even when the invite cannot be released', async () => {
     const { register, orgs } = setup();
-    await expect(register(invite({ email: { a: 1 } }))).rejects.toThrow(
-      'Registration is disabled'
+    orgs.createOrgAndUser.mockRejectedValueOnce(
+      Object.assign(new Error('email is taken'), { code: 'P2002' })
     );
-    expect(orgs.createOrgAndUser).not.toHaveBeenCalled();
+    vi.spyOn(ioRedis, 'del').mockRejectedValueOnce(new Error('redis is down'));
+    await expect(register(invite())).rejects.toThrow('email is taken');
   });
 
   it('compares the invited email without case', async () => {
@@ -304,7 +316,6 @@ describe('open registration', () => {
       );
       expect(orgs.canInviteNewUser).not.toHaveBeenCalled();
       expect(set).not.toHaveBeenCalled();
-      set.mockRestore();
-    }
+      }
   );
 });

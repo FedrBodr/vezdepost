@@ -89,8 +89,9 @@ export class AuthService {
       !invite ||
       typeof invite === 'boolean' ||
       // an invite sent by email works only for that email
+      typeof (invite.email ?? '') !== 'string' ||
       (invite.email &&
-        String(invite.email).toLowerCase() !== body.email?.toLowerCase()) ||
+        invite.email.toLowerCase() !== body.email?.toLowerCase()) ||
       !(await this._organizationService.canInviteNewUser(
         invite.id,
         invite.orgId
