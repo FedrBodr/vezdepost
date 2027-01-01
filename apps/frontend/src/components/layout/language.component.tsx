@@ -18,6 +18,9 @@ import clsx from 'clsx';
 
 countries.registerLocale(countriesEn);
 
+// public/icons/flags: a new language needs its flag there
+const flagsUrl = '/icons/flags/';
+
 const getCountryCodeForFlag = (languageCode: string) => {
   // For multi-region languages, here are some common defaults
   if (languageCode === 'en') return 'GB';
@@ -108,6 +111,7 @@ export const ChangeLanguageComponent = () => {
               <span aria-hidden="true">
                 <ReactCountryFlag
                   countryCode={getCountryCodeForFlag(language)}
+                  cdnUrl={flagsUrl}
                   svg
                   style={{ width: '1.5em', height: '1.5em' }}
                 />
@@ -146,6 +150,7 @@ export const LanguageComponent = () => {
       <span aria-hidden="true">
         <ReactCountryFlag
           countryCode={getCountryCodeForFlag(currentLanguage)}
+          cdnUrl={flagsUrl}
           svg
           style={{
             width: '22px',
