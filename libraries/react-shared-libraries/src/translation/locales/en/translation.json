@@ -1153,5 +1153,7 @@
   "api_auth_note_line3": "Other organizations can be connected only by apps from our trusted list.",
   "api_auth_note_line4": "Your app will receive a pos_ prefixed token that works with the API and MCP — just like an API Key.",
   "oauth_address_not_trusted": "This app can not be connected: its address is not on our trusted list.",
-  "youtube_thumbnail_hint": "JPEG or PNG, 16:9, up to 10 MB"
+  "youtube_thumbnail_hint": "JPEG or PNG, 16:9, up to 10 MB",
+  "last_sign_in_method": "Last sign-in in this browser: {{method}}",
+  "last_sign_in_new_account": "The last sign-in in this browser used another method: {{method}}. If you continue, a new, separate account will be created."
 }

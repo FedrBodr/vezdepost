@@ -8,6 +8,10 @@ import {
   FIRST_TOUCH_MAX_AGE_SECONDS,
   serializeFirstTouch,
 } from '@gitroom/helpers/utils/first.touch';
+import {
+  LOGIN_METHOD_COOKIE,
+  readLoginMethod,
+} from '@gitroom/helpers/utils/last.login.method';
 import acceptLanguage from 'accept-language';
 import {
   cookieName,
@@ -143,6 +147,27 @@ const rememberSignedIn = (request: NextRequest, response: NextResponse) => {
   return response;
 };
 
+// Lets the sign-in pages remind how the person signed in here last time. Only
+// a hint: the token is not verified, the backend still decides about access.
+const rememberLoginMethod = (request: NextRequest, response: NextResponse) => {
+  const method = readLoginMethod(request.cookies.get('auth')?.value);
+  if (!method) {
+    return response;
+  }
+
+  response.cookies.set({
+    name: LOGIN_METHOD_COOKIE,
+    value: method,
+    path: '/',
+    maxAge: 60 * 60 * 24 * 365,
+    sameSite: 'lax',
+    // behind Caddy the proxy sees plain http; the public scheme is in FRONTEND_URL
+    secure: !!process.env.FRONTEND_URL?.startsWith('https:'),
+    httpOnly: true,
+  });
+  return response;
+};
+
 const getAppHost = () => {
   try {
     return new URL(process.env.FRONTEND_URL || '').host;
@@ -152,9 +177,12 @@ const getAppHost = () => {
 };
 
 export async function proxy(request: NextRequest) {
-  return rememberSignedIn(
+  return rememberLoginMethod(
     request,
-    rememberFirstTouch(request, await routeRequest(request))
+    rememberSignedIn(
+      request,
+      rememberFirstTouch(request, await routeRequest(request))
+    )
   );
 }
 
