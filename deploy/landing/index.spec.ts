@@ -965,6 +965,20 @@ describe('tariffs on the landing and in the offer', () => {
         .find((line) => line.startsWith('- Цена:'))
     );
 
+  // The paid plans stand in one sentence, Plus before Team, split by a semicolon.
+  const expectPaidPlans = (language: Language, text: string) => {
+    const parts = text.split(';');
+    for (const plan of ['plus', 'team'] as const) {
+      const name = { plus: /«Плюс» —|Plus is/, team: /«Команда» —|Team is/ }[plan];
+      const own = parts.filter((part) => name.test(part));
+      expect(own, plan).toHaveLength(1);
+      const { month, year, channels: limit } = TARIFFS[plan];
+      expect(amounts(own[0]), plan).toEqual([month, year]);
+      const limits = [...own[0].matchAll(/(?:до|up to) (\d+) (?:каналов|channels)/gi)];
+      expect(limits.map((match) => Number(match[1])), plan).toEqual([limit]);
+    }
+  };
+
   it('charges ten months for a year', () => {
     for (const { month, year } of Object.values(TARIFFS)) {
       expect(year).toBe(month * 10);
@@ -988,9 +1002,11 @@ describe('tariffs on the landing and in the offer', () => {
     const text = offerPrice(language);
     const { free, plus, team } = TARIFFS;
     expect(amounts(text)).toEqual([plus.month, plus.year, team.month, team.year]);
-    for (const { channels: limit } of [free, plus, team]) {
-      expect(text).toMatch(channels(language, limit));
-    }
+    expect(text).toMatch(channels(language, free.channels));
+    expectPaidPlans(
+      language,
+      offer(language).window.__termsI18n.translations[language]['price.paid']
+    );
     expect(text).toMatch(postsPerMonth(language));
   });
 
@@ -998,9 +1014,7 @@ describe('tariffs on the landing and in the offer', () => {
     const text = llmsPrice();
     const { plus, team } = TARIFFS;
     expect(amounts(text)).toEqual([plus.month, plus.year, team.month, team.year]);
-    for (const plan of ['plus', 'team'] as const) {
-      expect(text).toMatch(channels('ru', TARIFFS[plan].channels));
-    }
+    expectPaidPlans('ru', text);
     expect(text).toMatch(channels('ru', TARIFFS.free.channels));
     expect(text).toMatch(postsPerMonth('ru'));
   });
@@ -1029,16 +1043,6 @@ describe('tariffs on the landing and in the offer', () => {
       expect(sold(card(language, plan)), `${plan} card`).toEqual(plans[plan]);
       expect(sold(offered[plan]), `${plan} offer`).toEqual(plans[plan]);
     }
-  });
-
-  // PermissionsService.check counts from the monthly anniversary of the sign-up.
-  it.each(languages)('says in %s when the month of the limit starts', (language) => {
-    const month =
-      language === 'ru'
-        ? /месяц отсчитывается от даты регистрации, а не с первого числа/i
-        : /month runs from your sign-up date, not from the first day of the calendar month/i;
-    expect(normalize(landing(language).document.querySelector('#pricing')?.textContent)).toMatch(month);
-    expect(offerPrice(language)).toMatch(month);
   });
 
   it('shows the self-hosted price the same way in both languages', () => {
@@ -1117,8 +1121,8 @@ describe('tariffs on the landing and in the offer', () => {
   // Approved on 2027-01-01. countPostsFromDay still counts thread parts: WOK-1143.
   it.each(languages)('defines a publication the same way everywhere in %s', (language) => {
     const definition = {
-      ru: 'Публикация — это выход поста в одном канале: один пост в три канала — это три публикации. Комментарии к посту и следующие части цепочки отдельно не считаются.',
-      en: 'A publication is a post going out in one channel: one post sent to three channels is three publications. Comments on a post and the next parts of a thread are not counted separately.',
+      ru: 'Публикация — это выход поста в одном канале: один пост в три канала — это три публикации. Комментарии к посту и следующие части цепочки отдельно не считаются. Месяц отсчитывается от даты регистрации, а не с первого числа.',
+      en: 'A publication is a post going out in one channel: one post sent to three channels is three publications. Comments on a post and the next parts of a thread are not counted separately. The month runs from your sign-up date, not from the first day of the calendar month.',
     }[language];
     const limit =
       language === 'ru'
@@ -1164,8 +1168,8 @@ describe('tariffs on the landing and in the offer', () => {
   it.each(languages)('keeps the early users promise the same in %s', (language) => {
     const promise =
       language === 'ru'
-        ? new RegExp(`${EARLY_USER_MONTHS} месяцев.{0,60}без лимитов, если в аккаунте не больше ${EARLY_USER_CHANNELS} каналов`)
-        : new RegExp(`without limits for (another )?${EARLY_USER_MONTHS} months.{0,30} if the account has no more than ${EARLY_USER_CHANNELS} channels`);
+        ? new RegExp(`${EARLY_USER_MONTHS} месяцев с даты запуска оплаты пользу[ею]тся сервисом без лимитов, с API, вебхуками и работой командой, если в аккаунте не больше ${EARLY_USER_CHANNELS} каналов\\.`)
+        : new RegExp(`without limits, with the API, webhooks, and teamwork, for ${EARLY_USER_MONTHS} months from the payment launch date if the account has no more than ${EARLY_USER_CHANNELS} channels\\.`);
     const texts: Record<string, string> = {
       card: card(language, 'free'),
       offer: offerPrice(language),
@@ -1174,7 +1178,22 @@ describe('tariffs on the landing and in the offer', () => {
     if (language === 'ru') texts.llms = llmsPrice();
     for (const [place, text] of Object.entries(texts)) {
       expect(text, place).toMatch(promise);
-      expect(text, place).not.toMatch(/12 (месяцев|months)/);
+      expect(text, place).not.toMatch(/12 (месяцев|months)|ещё \d+ месяцев|another \d+ months/);
+    }
+  });
+
+  // Who picks the channels that stay active is not decided: the texts must not say.
+  it.each(languages)('says in %s what happens to channels above the free limit', (language) => {
+    const { channels: limit } = TARIFFS.free;
+    const rule = {
+      ru: `Каналы сверх ${limit} не удаляются, но публиковать на бесплатном тарифе можно только в ${limit} канала, остальные ждут перехода на платный тариф.`,
+      en: `Channels beyond ${limit} are not deleted, but on the free plan you can publish to only ${limit} channels; the rest wait until you switch to a paid plan.`,
+    }[language];
+    const texts = [faq(language), offerPrice(language)];
+    if (language === 'ru') texts.push(llmsPrice());
+    for (const text of texts) {
+      expect(text).toContain(rule);
+      expect(text).not.toMatch(/выбер|выбира|на ваш выбор|choose|of your choice|you pick/i);
     }
   });
 
