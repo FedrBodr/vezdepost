@@ -145,25 +145,36 @@ docker exec temporal-admin-tools temporal task-queue describe \
 
 By default every start of the image runs `prisma db push`, and the app does not
 start when that fails. With `SKIP_PRISMA_DB_PUSH=true` in the environment of the
-container the start leaves the database alone. An installation that pins image
-versions then changes the schema itself, and an older image can start on a newer
-schema. Vezdepost production keeps the default.
+container the start leaves the database alone, and an installation that pins
+image versions changes the schema itself. Vezdepost production keeps the default.
+
+- Only images that contain this setting honour it. An older one runs `db push`
+  with its own schema and removes empty columns and tables it does not know.
+- With the setting on, the previous image works on the newer schema as long as
+  the newer version only added to it. Check that for every version.
+- Mastra adds its own missing `mastra_*` tables and columns at run time.
+  `schema.prisma` repeats them, so they are not a difference.
 
 Use the Prisma that is already in the image, not `pnpm dlx`, which may download
-it. In a container of the new version, before the app is started:
+it. Run it in a one-off container of the new version: `run` with a command of its
+own does not start the app. The single quotes matter, `$DATABASE_URL` belongs to
+the container.
 
 ```bash
-SCHEMA=libraries/nestjs-libraries/src/database/prisma/schema.prisma
 # what would change, as SQL; exit code 2 means "there are differences"
-node_modules/.bin/prisma migrate diff --from-url "$DATABASE_URL" \
-  --to-schema-datamodel "$SCHEMA" --script --exit-code
+docker compose run --rm --no-deps postiz sh -c 'node_modules/.bin/prisma migrate diff \
+  --from-url "$DATABASE_URL" --script --exit-code \
+  --to-schema-datamodel libraries/nestjs-libraries/src/database/prisma/schema.prisma'
 # apply; refuses to lose data unless --accept-data-loss is given
-node_modules/.bin/prisma db push --skip-generate --schema "$SCHEMA"
+docker compose run --rm --no-deps postiz sh -c 'node_modules/.bin/prisma db push --skip-generate \
+  --schema libraries/nestjs-libraries/src/database/prisma/schema.prisma'
 ```
 
-Both commands work without internet access: the engine is in
-`/root/.cache/prisma` of the image since `prisma generate` at build time. Run
-them as root with the usual `HOME`, otherwise Prisma looks for the engine online.
+The engine is in `/root/.cache/prisma` of the image since `prisma generate` at
+build time, so neither command needs internet access. Checked on arm64; the
+published amd64 image has the same file, try it there once before relying on it.
+Run the commands as root with the usual `HOME`, otherwise Prisma looks for the
+engine online.
 
 ---
 

@@ -58,12 +58,20 @@ afterEach(() => {
 });
 
 describe('start script of the image', () => {
+  it('is what the image runs, and the update is prisma db push', () => {
+    expect(
+      readFileSync(join(process.cwd(), 'Dockerfile.vezdepost'), 'utf8')
+    ).toContain('CMD ["sh", "-c", "nginx && pnpm run pm2"]');
+    expect(scripts.pm2).toBe('pnpm run pm2-run');
+    expect(scripts['prisma-db-push']).toContain(' db push --schema ');
+  });
+
   it('updates the database before the app when the setting is absent', () => {
     expect(start()).toEqual({ failed: false, calls: usual });
   });
 
-  it.each(['', 'false', '0'])(
-    'updates the database when SKIP_PRISMA_DB_PUSH is "%s"',
+  it.each(['', 'false', '0', '1', 'TRUE', '"true"'])(
+    'updates the database when SKIP_PRISMA_DB_PUSH is %s',
     (value) => {
       expect(start({ SKIP_PRISMA_DB_PUSH: value }).calls).toEqual(usual);
     }
