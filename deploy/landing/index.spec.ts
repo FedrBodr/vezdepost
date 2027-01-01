@@ -950,8 +950,8 @@ const TARIFFS = {
   team: { month: 1190, year: 11900, channels: 30 },
 };
 const NOTICE_DAYS = 30;
-// Early users: approved on 2026-12-29, for accounts within the channel cap.
-const EARLY_USER_MONTHS = 6;
+// Early users: one month of full access, decided on 2027-01-01. Still open: the
+// day the month starts and the channel cap.
 const EARLY_USER_CHANNELS = 30;
 
 describe('tariffs on the landing and in the offer', () => {
@@ -1208,10 +1208,17 @@ describe('tariffs on the landing and in the offer', () => {
   });
 
   it.each(languages)('keeps the early users promise the same in %s', (language) => {
-    const promise =
-      language === 'ru'
-        ? new RegExp(`${EARLY_USER_MONTHS} месяцев с даты запуска оплаты пользу[ею]тся сервисом без лимитов, с API, вебхуками и работой командой, если в аккаунте не больше ${EARLY_USER_CHANNELS} каналов\\.`)
-        : new RegExp(`without limits, with the API, webhooks, and teamwork, for ${EARLY_USER_MONTHS} months from the payment launch date if the account has no more than ${EARLY_USER_CHANNELS} channels\\.`);
+    const { channels: limit, posts } = TARIFFS.free;
+    const promise = {
+      ru: new RegExp(
+        `до запуска оплаты, один месяц с даты запуска оплаты пользу[ею]тся сервисом без лимитов, с API, вебхуками и работой командой, если в аккаунте не больше ${EARLY_USER_CHANNELS} каналов\\. ` +
+          `Дальше действует бесплатный тариф, как у всех: ${limit} канала и ${posts} публикаций в месяц\\.`
+      ),
+      en: new RegExp(
+        `before the payment launch uses? the service without limits, with the API, webhooks, and teamwork, for one month from the payment launch date if the account has no more than ${EARLY_USER_CHANNELS} channels\\. ` +
+          `After that, the free plan applies, as for everyone: ${limit} channels and ${posts} publications a month\\.`
+      ),
+    }[language];
     const texts: Record<string, string> = {
       card: card(language, 'free'),
       offer: offerPrice(language),
@@ -1220,7 +1227,7 @@ describe('tariffs on the landing and in the offer', () => {
     if (language === 'ru') texts.llms = llmsPrice();
     for (const [place, text] of Object.entries(texts)) {
       expect(text, place).toMatch(promise);
-      expect(text, place).not.toMatch(/12 (месяцев|months)|ещё \d+ месяцев|another \d+ months/);
+      expect(text, place).not.toMatch(/\d+ (месяц|months)|шесть месяцев|six months/i);
     }
   });
 
