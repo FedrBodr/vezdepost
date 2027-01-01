@@ -877,5 +877,7 @@
   "post_now_all_channels": "모든 채널에 지금 게시",
   "schedule_post_in_all_channels_question": "이 게시글은 여러 채널용으로 만들어졌습니다. 모든 채널에 예약하시겠습니까?",
   "schedule_all_channels": "모든 채널에 예약",
-  "only_channel": "다음 채널만:"
+  "only_channel": "다음 채널만:",
+  "last_sign_in_method": "이 브라우저의 마지막 로그인 방법: {{method}}",
+  "last_sign_in_new_account": "이 브라우저에서 지난번에는 다른 방법으로 로그인했습니다: {{method}}. 계속하면 별도의 새 계정이 만들어집니다."
 }

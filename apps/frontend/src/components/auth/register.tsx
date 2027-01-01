@@ -24,6 +24,8 @@ import dynamic from 'next/dynamic';
 import { WalletUiProvider } from '@gitroom/frontend/components/auth/providers/placeholder/wallet.ui.provider';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import useCookie from 'react-use-cookie';
+import { LastLoginMethod } from '@gitroom/frontend/components/auth/last.login.method';
+import { LoginMethod } from '@gitroom/helpers/utils/last.login.method';
 const WalletProvider = dynamic(
   () => import('@gitroom/frontend/components/auth/providers/wallet.provider'),
   {
@@ -38,7 +40,7 @@ type Inputs = {
   providerToken: string;
   provider: string;
 };
-export function Register() {
+export function Register({ lastMethod }: { lastMethod?: LoginMethod }) {
   const getQuery = useSearchParams();
   const fetch = useFetch();
   const [provider] = useState(getQuery?.get('provider')?.toUpperCase());
@@ -67,13 +69,19 @@ export function Register() {
   }, [provider, code]);
   // a code means nothing without the service that issued it
   if (!provider) {
-    return <RegisterAfter token="" provider="LOCAL" />;
+    return (
+      <RegisterAfter token="" provider="LOCAL" lastMethod={lastMethod} />
+    );
   }
   if (!show) {
     return <LoadingComponent />;
   }
   return (
-    <RegisterAfter token={code} provider={provider?.toUpperCase() || 'LOCAL'} />
+    <RegisterAfter
+      token={code}
+      provider={provider?.toUpperCase() || 'LOCAL'}
+      lastMethod={lastMethod}
+    />
   );
 }
 function getHelpfulReasonForRegistrationFailure(httpCode: number) {
@@ -88,9 +96,11 @@ function getHelpfulReasonForRegistrationFailure(httpCode: number) {
 export function RegisterAfter({
   token,
   provider,
+  lastMethod,
 }: {
   token: string;
   provider: string;
+  lastMethod?: LoginMethod;
 }) {
   const t = useT();
   const {
@@ -163,6 +173,11 @@ export function RegisterAfter({
               {t('sign_up', 'Sign Up')}
             </h1>
           </div>
+          <LastLoginMethod
+            method={lastMethod}
+            page="register"
+            newAccountWith={isAfterProvider ? provider : undefined}
+          />
           <div className="text-[14px] mt-[32px] mb-[12px]">
             {t('continue_with', 'Continue With')}
           </div>

@@ -877,5 +877,7 @@
   "post_now_all_channels": "Tüm kanallarda şimdi paylaş",
   "schedule_post_in_all_channels_question": "Bu gönderi birden fazla kanal için oluşturuldu. Hepsini zamanlamak istiyor musunuz?",
   "schedule_all_channels": "Tüm kanalları zamanla",
-  "only_channel": "Yalnızca şu kanal:"
+  "only_channel": "Yalnızca şu kanal:",
+  "last_sign_in_method": "Bu tarayıcıdaki son giriş: {{method}}",
+  "last_sign_in_new_account": "Bu tarayıcıdaki son girişte başka bir yöntem kullanıldı: {{method}}. Devam ederseniz yeni ve ayrı bir hesap oluşturulur."
 }

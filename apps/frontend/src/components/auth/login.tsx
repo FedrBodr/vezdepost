@@ -18,13 +18,15 @@ import WalletProvider from '@gitroom/frontend/components/auth/providers/wallet.p
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { isPhoneUserAgent } from '@gitroom/frontend/components/mobile/mobile.detect';
 import { useMobileGoal } from '@gitroom/frontend/components/mobile/use.mobile.goal';
+import { LastLoginMethod } from '@gitroom/frontend/components/auth/last.login.method';
+import { LoginMethod } from '@gitroom/helpers/utils/last.login.method';
 type Inputs = {
   email: string;
   password: string;
   providerToken: '';
   provider: 'LOCAL';
 };
-export function Login() {
+export function Login({ lastMethod }: { lastMethod?: LoginMethod }) {
   const t = useT();
   const goal = useMobileGoal();
   const [loading, setLoading] = useState(false);
@@ -78,6 +80,7 @@ export function Login() {
               {t('sign_in', 'Sign In')}
             </h1>
           </div>
+          <LastLoginMethod method={lastMethod} page="login" />
           <div className="text-[14px] mt-[32px] mb-[12px]">
             {t('continue_with', 'Continue With')}
           </div>
