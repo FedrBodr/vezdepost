@@ -47,6 +47,9 @@ vi.mock('@gitroom/frontend/components/new-layout/logo', () => ({
 vi.mock('@gitroom/frontend/components/layout/legal.requisites', () => ({
   LegalRequisites: named('legal'),
 }));
+vi.mock('@gitroom/frontend/components/layout/source.code.link', () => ({
+  SourceCodeLink: named('source'),
+}));
 vi.mock('@gitroom/frontend/components/layout/top.tip', () => ({
   ToolTip: named('tooltip'),
 }));

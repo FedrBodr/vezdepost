@@ -119,6 +119,19 @@ describe('production configuration', () => {
     );
   });
 
+  it('puts the license text into the image', () => {
+    const dockerignore = readRootFile('.dockerignore').split('\n');
+
+    expect(readRootFile('LICENSE')).toContain(
+      'GNU AFFERO GENERAL PUBLIC LICENSE'
+    );
+    // the last matching line wins
+    expect(dockerignore.indexOf('!/LICENSE')).toBeGreaterThan(
+      dockerignore.indexOf('**/LICENSE')
+    );
+    expect(readRootFile('Dockerfile.vezdepost')).toContain('COPY . /app');
+  });
+
   it('keeps YouTube closed until an organization is listed', () => {
     const base = readRootFile('docker-compose.yaml');
     const override = readRootFile('docker-compose.override.yaml');
