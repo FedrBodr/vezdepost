@@ -101,10 +101,17 @@ export class MediaService {
   // is ready or already in a post stays, with its file
   async cancelUpload(org: string, id: string) {
     const media = await this.getMediaStatus(org, id);
-    if (
-      !(await this._mediaRepository.cancelProcessing(org, media, CANCELLED))
-    ) {
-      throw new HttpException('The upload can no longer be cancelled', 409);
+    const reason = await this._mediaRepository.cancelProcessing(
+      org,
+      media,
+      CANCELLED
+    );
+    if (reason !== 'cancelled') {
+      // the client deletes a finished media from the library, a used one stays
+      throw new HttpException(
+        { message: 'The upload can no longer be cancelled', reason },
+        409
+      );
     }
     await this.stopProcessing(media);
     return { id };
@@ -301,11 +308,13 @@ export class MediaService {
   }
 
   // A stray file is harmless, so a failed delete never fails the media
-  private async removeSource(media: { name: string; path: string }) {
+  private async removeSource(media: { id: string; path: string }) {
     try {
-      await this.storage.removeFile(media.path);
+      if (!(await this.storage.removeFile(media.path))) {
+        console.error(`The file of media ${media.id} was not removed`);
+      }
     } catch (err) {
-      console.error(`Could not remove original media ${media.name}:`, err);
+      console.error(`Could not remove the file of media ${media.id}:`, err);
     }
   }
 

@@ -141,7 +141,7 @@ export class LocalStorage implements IUploadProvider {
   }
 
   // Accepts either the public URL or the filesystem path
-  async removeFile(filePath: string): Promise<void> {
-    await removeLocalUploadFile(filePath);
+  async removeFile(filePath: string): Promise<boolean> {
+    return removeLocalUploadFile(filePath);
   }
 }

@@ -199,7 +199,10 @@ describe('useMobileUpload', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('drops the stored file when cancelled after the last byte', async () => {
+  it.each([
+    ['ready', '/media/m1', 'DELETE'],
+    ['processing', '/media/m1/cancel', 'POST'],
+  ])('drops a %s file when cancelled after the last byte', async (status, url, method) => {
     const request = pendingUpload();
     const controller = new AbortController();
     const { result } = renderHook(() => useMobileUpload());
@@ -212,11 +215,9 @@ describe('useMobileUpload', () => {
     expect(request.init.signal.aborted).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     fetchMock.mockResolvedValue(answer({}));
-    request.respond(answer({ id: 'm1', path: '/u/a.mp4' }));
+    request.respond(answer({ id: 'm1', path: '/u/a.mp4', status }));
     await vi.waitFor(() =>
-      expect(fetchMock).toHaveBeenLastCalledWith('/media/m1/cancel', {
-        method: 'POST',
-      })
+      expect(fetchMock).toHaveBeenLastCalledWith(url, { method })
     );
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });

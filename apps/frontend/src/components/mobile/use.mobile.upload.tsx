@@ -10,6 +10,7 @@ import {
 import { QuickPostMedia } from '@gitroom/frontend/components/mobile/quick.post.request';
 import {
   cancelMedia,
+  deleteMedia,
   processingErrorCode,
   ProcessedMedia,
   waitForMedia,
@@ -132,7 +133,10 @@ export const useMobileUpload = () => {
 
       const data: ProcessedMedia = await response.json();
       if (signal?.aborted) {
-        void cancelMedia(fetch, data.id);
+        void (data.status === 'processing' ? cancelMedia : deleteMedia)(
+          fetch,
+          data.id
+        );
         return null;
       }
       if (data.status !== 'processing') {

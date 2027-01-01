@@ -3,6 +3,7 @@ import {
   PrismaTransaction,
 } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { Injectable } from '@nestjs/common';
+import { parse } from 'path';
 import { SaveMediaInformationDto } from '@gitroom/nestjs-libraries/dtos/media/save.media.information.dto';
 
 // A MOV that could not be converted is no media: only the uploader polling its
@@ -66,9 +67,10 @@ export class MediaRepository {
     });
   }
 
-  // Deletes a media that is still processed and that no post uses; false when it
-  // is not such. The first update takes the row, so the end of the processing
-  // waits for the answer, and a post saved until the look at the posts is seen
+  // Deletes a media that is still processed and that no post uses; otherwise
+  // tells what is in the way. The first query has to be a write: it locks the
+  // row, so the end of the processing waits for the answer. After a mere read
+  // the processing could end in between, and a ready media would be deleted
   cancelProcessing(
     org: string,
     media: { id: string; name: string },
@@ -84,17 +86,15 @@ export class MediaRepository {
         },
         data: { updatedAt: new Date() },
       });
-      if (!held.count) {
-        return false;
-      }
 
       // Comments of a thread are posts as well. The media is in the JSON of the
-      // attachments or of the settings (a cover), or its URL is in the text
+      // attachments or of the settings (a cover), or its URL is in the text. The
+      // conversion changes the extension of the file, so it is left out
       const used = await tx.post.findFirst({
         where: {
           organizationId: org,
           deletedAt: null,
-          OR: [media.id, media.name].flatMap((contains) => [
+          OR: [media.id, parse(media.name).name].flatMap((contains) => [
             { image: { contains } },
             { settings: { contains } },
             { content: { contains } },
@@ -103,7 +103,10 @@ export class MediaRepository {
         select: { id: true },
       });
       if (used) {
-        return false;
+        return 'used' as const;
+      }
+      if (!held.count) {
+        return 'finished' as const;
       }
 
       await tx.media.update({
@@ -115,7 +118,7 @@ export class MediaRepository {
         },
         select: { id: true },
       });
-      return true;
+      return 'cancelled' as const;
     });
   }
 

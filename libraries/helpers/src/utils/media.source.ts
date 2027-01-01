@@ -104,7 +104,13 @@ export async function removeLocalUploadFile(path: string): Promise<boolean> {
     : resolveLocalUploadFilePath(path);
   try {
     if (!file) throw new InvalidMediaSourceError();
-    const root = await realpath(resolve(process.env.UPLOAD_DIRECTORY!));
+    // without the directory (a disk that is not mounted) nothing is known
+    const root = await realpath(resolve(process.env.UPLOAD_DIRECTORY!)).catch(
+      (error) => {
+        if (isMissingLocalPathError(error)) throw new InvalidMediaSourceError();
+        throw error;
+      }
+    );
     // the links are followed up to the file, but not the file itself
     const directory = await realpath(dirname(file));
     const target = join(directory, basename(file));

@@ -306,6 +306,14 @@ describe('removeLocalUploadFile', () => {
     expect(String(warn.mock.calls[0])).not.toMatch(/mp4|secret|postiz-remove/);
   });
 
+  it('refuses when the uploads directory is not there', async () => {
+    vi.stubEnv('UPLOAD_DIRECTORY', join(root, 'unmounted'));
+    await expect(
+      removeLocalUploadFile('https://app.example.test/uploads/a.mp4')
+    ).resolves.toBe(false);
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
   it('refuses everything without an uploads directory', async () => {
     const file = put('uploads', 'a.mp4');
     vi.stubEnv('UPLOAD_DIRECTORY', '');
