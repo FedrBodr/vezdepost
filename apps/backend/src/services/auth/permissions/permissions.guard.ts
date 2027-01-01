@@ -1,4 +1,9 @@
-import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  HttpException,
+  Injectable,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import {
   AppAbility,
@@ -54,6 +59,14 @@ export class PoliciesGuard implements CanActivate {
     );
 
     if (item) {
+      // without billing there is nothing to pay for: it is about the role
+      if (!process.env.STRIPE_PUBLISHABLE_KEY) {
+        throw new HttpException(
+          'Only an admin of the organization can do this',
+          403
+        );
+      }
+
       throw new SubscriptionException({
         section: item[1],
         action: item[0],
