@@ -91,7 +91,8 @@ mss_del() {
 }
 
 table() { ip -4 route show table "$TABLE" 2>/dev/null || true; }
-rules() { ip -4 rule show | sed -n "s/^$PREF:[[:space:]]*//p" | sed 's/ *$//'; }
+# a rule whose bridge is gone is shown with "[detached]", which `ip rule del` rejects
+rules() { ip -4 rule show | sed -n "s/^$PREF:[[:space:]]*//p" | sed 's/ \[detached\]//; s/ *$//'; }
 
 # --- who goes through the tunnel -------------------------------------------
 container_ip() { # the address postiz reaches Meta from; no packet is sent
@@ -116,9 +117,10 @@ rule_for() { # network
 }
 container_project() { docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$1"; }
 strangers() { # network: containers of other projects in it
-  local name own
-  own=$(container_project "$CONTAINER")
-  for name in $(docker network inspect -f '{{range .Containers}}{{.Name}}{{"\n"}}{{end}}' "$1"); do
+  local name names own
+  own=$(container_project "$CONTAINER") || return 1
+  names=$(docker network inspect -f '{{range .Containers}}{{.Name}}{{"\n"}}{{end}}' "$1") || return 1
+  for name in $names; do
     [ "$(container_project "$name")" = "$own" ] || echo "$name"
   done
 }
@@ -166,11 +168,17 @@ complete() { # Docker network: says what is missing
   live=$(table)
   for p in $PREFIXES; do
     grep -q "^$p dev $IFACE" <<<"$live" || { echo "  no route for $p"; return 1; }
-    ! grep -qF "$p" "$CONF" || { echo "  $p got into tg.conf: after a reboot it would be routed for the whole host"; return 1; }
   done
+  conf_clean || return 1
   peer_has_all || { echo '  the peer does not accept every Meta net'; return 1; }
   mss -C || { echo '  MSS rules are missing'; return 1; }
   inbound_ok || { echo '  replies to inbound connections would not use the uplink'; return 1; }
+}
+conf_clean() { # script 51 saves the whole live list, ours included, into tg.conf
+  ! grep -qF -f <(nets) "$CONF" || {
+    echo "  Meta nets are in tg.conf: a tunnel restart would route them for the whole host; delete them from AllowedIPs there"
+    return 1
+  }
 }
 unit_network() { sed -n 's/^ExecStart=.* up //p' "$UNIT_FILE" 2>/dev/null || true; }
 
@@ -242,7 +250,8 @@ rollback() { # backup folder
   trap '' INT TERM HUP PIPE
   {
     date -u
-    systemctl disable --now "$UNIT"
+    systemctl stop "$UNIT"
+    [ -f "$b/was-enabled" ] || systemctl disable "$UNIT"
     clean
     if [ -f "$b/previous.sh" ]; then
       install_file "$b/previous.sh" "$SELF" 755
@@ -286,16 +295,19 @@ preflight() { # changes nothing; sets NETWORK
   [ "$(awg show "$IFACE" peers | wc -l)" -eq 1 ] || fail 'expected exactly one peer'
   [ "$(sysctl -n net.ipv4.conf.all.rp_filter)" != 1 ] && [ "$(sysctl -n "net.ipv4.conf.$IFACE.rp_filter")" != 1 ] ||
     fail 'strict rp_filter would drop the replies coming through the tunnel'
+  # the unit hangs on this one; SaveConfig would write the Meta nets into tg.conf
+  systemctl is-active --quiet "awg-quick@$IFACE" || fail "awg-quick@$IFACE is not active"
+  ! grep -qi '^SaveConfig *= *true' "$CONF" || fail 'tg.conf has SaveConfig = true'
   systemctl is-active --quiet "$INBOUND_UNIT" || fail "$INBOUND_UNIT (script 33) is not active"
   inbound_ok || fail 'replies to inbound connections would not use the uplink'
-  for found in $PREFIXES; do ! grep -qF "$found" "$CONF" || fail "$found is already in tg.conf"; done
+  conf_clean || fail 'clean tg.conf first'
   [ -z "$(rules | sed "/ lookup $TABLE\$/d")" ] || fail "rule pref $PREF is taken"
   [ -z "$(table | sed "/ dev $IFACE /d")" ] || fail "table $TABLE is taken"
   address=$(container_ip) || fail "$CONTAINER is not running"
   NETWORK=$(network_of "$address")
   [ -n "$NETWORK" ] || fail "no Docker network of $CONTAINER has the address $address"
   rule_for "$NETWORK" >/dev/null
-  found=$(strangers "$NETWORK" | paste -sd' ' -)
+  found=$(strangers "$NETWORK") || fail "cannot list the containers of $NETWORK"
   [ -z "$found" ] || fail "other projects are in the network $NETWORK: $found"
   others_answer 2 || fail 'the tunnel is unhealthy before the change'
 }
@@ -321,6 +333,7 @@ UNIT_EOF
 }
 apply() {
   local b host conf_hash
+  [ -f "$0" ] || fail 'run it from a file, not from stdin'
   lock
   preflight
   if cmp -s "$0" "$SELF" && [ "$(unit_network)" = "$NETWORK" ] && complete "$NETWORK" >/dev/null; then
@@ -350,13 +363,14 @@ apply() {
     --timer-property=AccuracySec=1s /bin/bash "$b/script.sh" deadman "$b"
   BACKUP=$b
   trap 'rollback "$BACKUP"' EXIT
-  trap 'exit 1' INT TERM HUP
+  trap 'trap "" INT TERM HUP; exit 1' INT TERM HUP
   # the session is gone: drop the dead output first, or bash 5.3 skips the EXIT trap
   trap 'trap "" PIPE; exec >/dev/null; exit 1' PIPE
   echo "backup $b"
 
   if [ -f "$b/previous.sh" ]; then # every version removes its own nets
-    systemctl disable --now "$UNIT"
+    # stop, not disable: a reboot forgets the timer, so the unit must still come up
+    systemctl stop "$UNIT"
     bash "$b/previous.sh" clean
   fi
   # the peer accepts Meta, nothing is routed yet
@@ -387,6 +401,7 @@ undo() {
   systemctl daemon-reload
   [ -z "$(leftovers)" ] || fail "undo is incomplete: $(leftovers | paste -sd';' -)"
   probe host https://api.telegram.org/ 2 || fail 'removed, but Telegram does not answer: check the tunnel'
+  conf_clean || fail 'removed, but tg.conf needs cleaning'
   echo 'META_EGRESS_REMOVED Meta goes direct'
 }
 check() { # for ops-alerts.sh: in place, and Meta answers postiz at least once in three tries
@@ -408,6 +423,8 @@ status() {
   echo "tg.conf sha256: $(sha256sum <"$CONF")"
   echo 'replies to inbound connections (must be the uplink):'; inbound_paths
   if [ -f "$UNIT_FILE" ] && complete "$(unit_network)"; then echo 'setup: in place'; else echo 'setup: NOT in place, Meta goes direct'; fi
+  host=$(strangers "$(unit_network)" 2>/dev/null) || host='unknown'
+  echo "containers of other projects in the routed network: ${host:-none}"
   ! systemctl is-active --quiet "$UNIT-deadman.timer" || echo 'a rollback timer is pending'
   for host in $META_HOSTS; do
     probe tg "https://$host/" 2 || true

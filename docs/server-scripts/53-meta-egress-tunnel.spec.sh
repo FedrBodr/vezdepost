@@ -29,7 +29,7 @@ setup_case() {
   printf '1000:\tfrom all fwmark 0x177/0x177 lookup 177\n' >"$CASE/rules"
   printf -- '-P FORWARD ACCEPT\n-A FORWARD -d 104.18.41.41/32 -o tg -m comment --comment vezdepost-linkedin -j TCPMSS --set-mss 1240\n' >"$CASE/mangle"
   : >"$CASE/table"; : >"$CASE/calls"; : >"$CASE/out"
-  touch "$CASE/active/vezdepost-inbound-return-route"
+  touch "$CASE/active/vezdepost-inbound-return-route" "$CASE/active/awg-quick@tg"
   cp "$SCRIPT" "$CASE/new.sh" 2>/dev/null || fail 'script is missing'
 
   cat >"$CASE/bin/ip" <<'STUB'
@@ -45,7 +45,8 @@ case "$*" in
   'route replace '*' dev tg table 178')
     [[ "$3" != "${BAD_ROUTE:-}" ]] || exit 2
     grep -qxF "$3 dev tg scope link" "$CASE/table" || echo "$3 dev tg scope link" >>"$CASE/table" ;;
-  'rule show') sort -n "$CASE/rules" ;;
+  'rule show') sort -n "$CASE/rules" | sed 's/iif br-gone/iif br-gone [detached]/' ;;
+  *'[detached]'*) echo 'argument "[detached]" is wrong' >&2; exit 255 ;;
   'rule add '*' pref 1010') shift 2; r="$*"; printf '1010:\t%s\n' "${r% pref 1010}" >>"$CASE/rules" ;;
   'rule del pref 1010')
     n=$(grep -n '^1010:' "$CASE/rules" | head -1 | cut -d: -f1); [[ -n "$n" ]] || exit 2
@@ -56,6 +57,7 @@ case "$*" in
     dev=eth0
     if [[ "$*" == *'mark 0x177'* ]]; then
       [[ -z "${INBOUND_BROKEN:-}" ]] || dev=tg
+      [[ -z "${BRIDGE_REPLIES_BROKEN:-}" || "$*" != *'iif br-postiz'* ]] || dev=tg
       grep -q 0x177 "$CASE/rules" || dev=tg
     elif [[ "$*" == *'from 172.20.0.5 iif br-postiz'* ]] && grep -q 'from 172.20.0.0/16 iif br-postiz lookup 178' "$CASE/rules"; then
       case $3 in 57.14[4-7].* | 157.240.* | 163.70.*) [[ ! -s $CASE/table ]] || dev=tg ;; esac
@@ -83,7 +85,9 @@ STUB
 case "$1 $3" in
   'show peers') echo PEERKEY; [[ -z "${TWO_PEERS:-}" ]] || echo PEER2 ;;
   'show allowed-ips') printf 'PEERKEY\t%s\n' "$(paste -sd' ' "$CASE/allowed")" ;;
-  'set peer') echo "awg set $6" >>"$CASE/calls"; tr ',' '\n' <<<"$6" >"$CASE/allowed" ;;
+  'set peer') echo "awg set $6" >>"$CASE/calls"; tr ',' '\n' <<<"$6" >"$CASE/allowed"
+    [[ -z "${PEER_LOSES:-}" ]] || sed "\\|^$PEER_LOSES\$|d" "$CASE/allowed" >"$CASE/a.new"
+    [[ -z "${PEER_LOSES:-}" ]] || mv "$CASE/a.new" "$CASE/allowed" ;;
   *) echo "UNEXPECTED awg $*" >>"$CASE/calls"; exit 99 ;;
 esac
 STUB
@@ -120,6 +124,8 @@ if grep -q '^1010:' "$CASE/rules" && [[ -s $CASE/bad-after && "$*" =~ $(cat "$CA
   [[ ! -e $CASE/kill-after ]] || kill -"$(cat "$CASE/kill-after")" "$(cat "$META_EGRESS_ROOT"/root/backups/*/pid)"
   echo 000; exit
 fi
+[[ ! -e $CASE/touch-conf ]] || ! grep -q '^1010:' "$CASE/rules" || echo '# edited' >>"$META_EGRESS_ROOT/etc/amnezia/amneziawg/tg.conf"
+[[ ! -e $CASE/kill-on-tg || $1 != tg ]] || kill -KILL "$(cat "$(ls -t "$META_EGRESS_ROOT"/root/backups/*/pid | head -1)")"
 echo 302
 STUB
   cat >"$CASE/bin/curl" <<'STUB'
@@ -136,7 +142,7 @@ case "$*" in
   'inspect '*Networks*' postiz') printf 'app_postiz-network 172.20.0.5\ntemporal-network 172.21.0.9\n' ;;
   'inspect '*compose.project*) [[ "${@: -1}" == stranger ]] && echo another || echo app ;;
   'network inspect '*Subnet*' app_postiz-network') echo 172.20.0.0/16 ;;
-  'network inspect '*Containers*' app_postiz-network') printf 'postiz\ncaddy\n%s\n' "${STRANGER:-}" ;;
+  'network inspect '*Containers*' app_postiz-network') [[ -z "${DOCKER_BROKEN:-}" ]] || exit 1; printf 'postiz\ncaddy\n%s\n' "${STRANGER:-}" ;;
   *) echo "UNEXPECTED docker $*" >>"$CASE/calls"; exit 99 ;;
 esac
 STUB
@@ -199,19 +205,30 @@ test_refusals() {
   setup_case inbound; INBOUND_BROKEN=1 refused
   setup_case no-unit-33; rm "$CASE/active/vezdepost-inbound-return-route"; refused
   setup_case no-rule-33; : >"$CASE/rules"; refused
+}
+
+test_more_refusals() {
   setup_case telegram-down; echo 'host .*telegram' >"$CASE/bad"; refused
   setup_case linkedin-down; echo 'container .*linkedin' >"$CASE/bad"; refused
   setup_case pref-taken; printf '1010:\tfrom 10.1.0.0/16 lookup 200\n' >>"$CASE/rules"; refused
   setup_case table-taken; echo '10.9.0.0/16 dev eth1' >"$CASE/table"; refused
   setup_case conf-has-meta; sed 's|104.18.41.41/32|57.144.0.0/14|' "$ROOT/etc/amnezia/amneziawg/tg.conf" >"$CASE/c"; cp "$CASE/c" "$ROOT/etc/amnezia/amneziawg/tg.conf"; refused
+  setup_case no-tunnel-unit; rm "$CASE/active/awg-quick@tg"; refused
+  setup_case save-config; echo 'SaveConfig = true' >>"$ROOT/etc/amnezia/amneziawg/tg.conf"; refused
+  setup_case docker-broken; DOCKER_BROKEN=1 refused
   setup_case pending; touch "$CASE/active/$UNIT-deadman.timer"; refused
 }
 
 test_rollback_after_every_late_failure() {
   setup_case meta-container; echo 'container .*threads' >"$CASE/bad-after"; rolled_back
+}
+
+test_rollback_after_more_late_failures() {
   setup_case telegram-after; echo 'host .*telegram' >"$CASE/bad-after"; rolled_back
   setup_case linkedin-after; echo 'container .*linkedin' >"$CASE/bad-after"; rolled_back
   setup_case outside; RESOLVED=31.13.72.12 rolled_back; has 31.13.72.12 out 'names the address outside the nets'
+  setup_case bridge-replies; BRIDGE_REPLIES_BROKEN=1 rolled_back
+  setup_case peer-loses; PEER_LOSES=157.240.0.0/17 rolled_back; has 'not what was written' out 'the written list is read back'
   setup_case up-fails; BAD_ROUTE=157.240.192.0/18 rolled_back
   setup_case signal; echo 'container .*threads' >"$CASE/bad-after"; echo TERM >"$CASE/kill-after"; rolled_back
 }
@@ -278,6 +295,29 @@ test_upgrade() {
   no_surprises
 }
 
+test_conf_edited_during_the_run() {
+  setup_case conf-edited; touch "$CASE/touch-conf"
+  if run apply; then fail 'a changed tg.conf must stop the run'; fi
+  has 'tg.conf changed during the run' out 'says why'; hasnt '1010:' rules 'rolled back'
+}
+
+test_stdin_is_refused() {
+  setup_case stdin
+  state >"$CASE/before"
+  if (cd "$CASE" && PATH="$CASE/bin:$PATH" CASE=$CASE META_EGRESS_ROOT=$ROOT bash -s apply <"$CASE/new.sh" >"$CASE/out" 2>&1); then fail 'stdin must be refused'; fi
+  has 'from a file' out 'says how to run it'; unchanged 'nothing changed'
+}
+
+test_reboot_in_the_middle_of_an_upgrade() {
+  setup_case reboot
+  new_version
+  run apply || fail 'apply failed'
+  touch "$CASE/kill-on-tg"
+  if FROM=$CASE/v2.sh run apply; then fail 'killed upgrade cannot succeed'; fi
+  # a reboot forgets the timer; the unit must come up by itself
+  [[ -e $CASE/enabled/$UNIT ]] || fail 'the unit must stay enabled during an upgrade'
+}
+
 test_undo_and_stop() {
   setup_case undo
   state >"$CASE/before"
@@ -290,6 +330,37 @@ test_undo_and_stop() {
   has META_EGRESS_REMOVED out 'undo verdict'; unchanged 'undo must restore the first state'
   run undo || fail 'a second undo is harmless'
   unchanged 'second undo changes nothing'; no_surprises
+}
+
+test_undo_reports_problems() {
+  setup_case undo-conf
+  run apply || fail 'apply failed'
+  sed 's|104.18.41.41/32|104.18.41.41/32, 57.144.0.0/14|' "$ROOT/etc/amnezia/amneziawg/tg.conf" >"$CASE/c"; cp "$CASE/c" "$ROOT/etc/amnezia/amneziawg/tg.conf"
+  if run undo; then fail 'undo must not hide Meta nets in tg.conf'; fi
+  has 'AllowedIPs' out 'says what to clean'; hasnt '1010:' rules 'removed anyway'
+  setup_case undo-telegram
+  run apply || fail 'apply failed'
+  echo 'host .*telegram' >"$CASE/bad"
+  if run undo; then fail 'undo must notice dead Telegram'; fi
+  setup_case undo-locked
+  run apply || fail 'apply failed'
+  state >"$CASE/before"
+  if LOCKED=1 run undo; then fail 'undo must wait for apply'; fi
+  unchanged 'a locked undo changes nothing'
+}
+
+test_up_by_hand() {
+  setup_case up
+  run apply || fail 'apply failed'
+  sed 's/br-postiz/br-gone/' "$CASE/rules" >"$CASE/r"; cp "$CASE/r" "$CASE/rules"
+  run up app_postiz-network || fail 'up must replace a rule of a removed bridge'
+  [[ "$(grep '^1010:' "$CASE/rules")" == "$(printf '1010:\t%s' "$RULE")" ]] || fail 'only the current rule is left'
+  grep '^1000:' "$CASE/rules" >"$CASE/rule33"; : >"$CASE/rules"
+  if run up app_postiz-network; then fail 'up needs the rule of script 33'; fi
+  hasnt '1010:' rules 'no rule without the one of script 33'
+  cp "$CASE/rule33" "$CASE/rules"
+  if BAD_ROUTE=157.240.0.0/17 run up app_postiz-network; then fail 'up must fail'; fi
+  [[ ! -s $CASE/table ]] || fail 'a failed up must leave the direct path'
 }
 
 test_peer_guard() {
@@ -309,8 +380,20 @@ test_check_and_status() {
   run status || fail 'status failed'
   for p in 57.144.0.1 157.240.0.1 157.240.192.1 163.70.128.1; do has "$p" out 'status shows the reply path per net'; done
   echo 'container .*instagram' >"$CASE/bad"; if run check; then fail 'check sees a dead tunnel'; fi; rm "$CASE/bad"
-  sed 's/br-postiz/br-old/' "$CASE/rules" >"$CASE/r"; cp "$CASE/r" "$CASE/rules"
-  if run check; then fail 'check sees a stale rule'; fi
+  STRANGER=stranger run status || fail 'status failed'; has stranger out 'status names a foreign container'
+  if INBOUND_BROKEN=1 run check; then fail 'check sees broken replies'; fi
+  broken() { # file, sed expression, what, expected reason
+    cp "$1" "$CASE/saved"; sed "$2" "$CASE/saved" >"$1"
+    if run check; then fail "check sees $3"; fi
+    has "$4" out "check names the reason: $3"; cp "$CASE/saved" "$1"
+  }
+  broken "$CASE/rules" 's/br-postiz/br-old/' 'a stale rule' 'rule is missing or stale'
+  broken "$CASE/table" '/163.70/d' 'a missing route' 'no route'
+  broken "$CASE/allowed" '/163.70/d' 'a peer without a net' 'the peer does not accept'
+  broken "$CASE/mangle" '/163.70/d' 'missing MSS rules' 'MSS rules are missing'
+  broken "$ROOT/etc/amnezia/amneziawg/tg.conf" 's|104.18.41.41/32|163.70.128.0/17|' 'Meta nets in tg.conf' 'tg.conf'
+  rm "$CASE/active/$UNIT"; if run check; then fail 'check sees a stopped unit'; fi; touch "$CASE/active/$UNIT"
+  run check || fail 'check passes again'
   no_surprises
 }
 

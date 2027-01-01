@@ -71,6 +71,7 @@ STUB
   cat > "$CASE/bin/vezdepost-meta-egress" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "$CASE/meta.calls"
+[[ "${META_OK:-1}" == 1 ]] || echo '  the reason of the failure'
 [[ "${META_OK:-1}" == 1 ]]
 STUB
   chmod +x "$CASE/bin/"*
@@ -187,7 +188,8 @@ test_meta_egress_reported_after_two_bad_runs_and_recovery() {
   fi
   rm -f "$CASE/message"
   META_UNIT=1 META_OK=0 run_alerts || fail 'retry run failed'
-  assert_contains 'Meta не отвечает через туннель' "$(message)" 'an undelivered alert is repeated'
+  assert_contains 'Meta через туннель' "$(message)" 'an undelivered alert is repeated'
+  assert_contains 'the reason of the failure' "$(message)" 'names the reason'
   assert_contains 'systemctl stop vezdepost-meta-egress' "$(message)" 'says how to go direct'
 
   rm -f "$CASE/message"
@@ -195,7 +197,14 @@ test_meta_egress_reported_after_two_bad_runs_and_recovery() {
   [[ ! -e "$CASE/message" ]] || fail 'the failure must be reported only once'
 
   META_UNIT=1 run_alerts || fail 'recovery run failed'
-  assert_contains 'Meta снова отвечает' "$(message)" 'recovery reported'
+  assert_contains 'снова отвечает' "$(message)" 'recovery reported'
+}
+
+test_meta_egress_needs_two_bad_runs_in_a_row() {
+  setup_case meta-flap
+  echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
+  for ok in 0 1 0; do META_UNIT=1 META_OK=$ok run_alerts || fail 'flapping run failed'; done
+  [[ ! -e "$CASE/message" ]] || fail 'bad, good, bad is not an alert'
 }
 
 test_meta_egress_is_silent_when_not_in_use() {
@@ -209,7 +218,8 @@ test_meta_egress_is_silent_when_not_in_use() {
 
   META_UNIT=1 META_OK=0 DEPLOYING=1 run_alerts || fail 'deploy run failed'
   META_UNIT=1 META_OK=0 POSTIZ_UP=0 DEPLOYING=1 run_alerts || fail 'deploy run failed'
-  [[ ! -e "$CASE/meta.calls" && ! -e "$CASE/message" ]] || fail 'a deploy must not count as a failure'
+  META_UNIT=1 META_OK=0 POSTIZ_UP=0 run_alerts || fail 'down run failed'
+  [[ ! -e "$CASE/meta.calls" ]] || fail 'a deploy or a stopped container must not count as a failure'
 }
 
 test_missing_chat_fails_without_sending() {
@@ -288,6 +298,7 @@ test_failed_delivery_keeps_window
 test_container_down_reported_once_and_recovery
 test_container_down_during_deploy_is_silent
 test_meta_egress_reported_after_two_bad_runs_and_recovery
+test_meta_egress_needs_two_bad_runs_in_a_row
 test_meta_egress_is_silent_when_not_in_use
 test_missing_chat_fails_without_sending
 echo 'ops-alerts.spec.sh: all tests passed'

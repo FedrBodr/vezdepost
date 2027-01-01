@@ -109,16 +109,16 @@ meta_flag=keep
 if ! systemctl is-enabled --quiet vezdepost-meta-egress 2>/dev/null; then
   rm -f "$STATE_DIR/meta-bad" "$STATE_DIR/meta-down"
 elif [[ "$deploying" == false ]] && docker exec postiz true 2>/dev/null; then
-  if vezdepost-meta-egress check > /dev/null 2>&1; then
+  if meta_reason=$(vezdepost-meta-egress check 2>&1); then
     rm -f "$STATE_DIR/meta-bad"
     if [[ -f "$STATE_DIR/meta-down" ]]; then
-      add_line '✅ Meta снова отвечает через туннель ЕС'
+      add_line '✅ Meta через туннель ЕС: снова отвечает'
       meta_flag=clear
     fi
   elif [[ ! -f "$STATE_DIR/meta-bad" ]]; then
     touch "$STATE_DIR/meta-bad"
   elif [[ ! -f "$STATE_DIR/meta-down" ]]; then
-    add_line '🚨 Meta не отвечает через туннель ЕС: Facebook, Instagram и Threads не публикуются. Подробности: vezdepost-meta-egress status. Вернуть прямой путь: systemctl stop vezdepost-meta-egress'
+    add_line "🚨 Сбой настройки «Meta через туннель ЕС»: Facebook, Instagram и Threads могут не публиковаться. Причина: $(tail -n 1 <<< "$meta_reason" | sed 's/^ *//'). Подробности: vezdepost-meta-egress status. Вернуть прямой путь: systemctl stop vezdepost-meta-egress"
     meta_flag=set
   fi
 fi
