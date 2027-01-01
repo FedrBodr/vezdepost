@@ -9,7 +9,7 @@ import {
 } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18next from '@gitroom/react/translation/i18next';
 import { languages } from '@gitroom/react/translation/i18n.config';
 import { ModalManager } from './new-modal';
@@ -76,6 +76,39 @@ describe('language selector', () => {
     expect(english?.getAttribute('aria-pressed')).toBe('true');
     expect(grid?.className).toContain('grid-cols-2');
     expect(grid?.className).toContain('sm:grid-cols-4');
+  });
+
+  it('keeps the page in the last picked language when an earlier one arrives later', async () => {
+    const change = i18next.changeLanguage.bind(i18next);
+    let arabicIsDone: () => void = () => undefined;
+    const spy = vi
+      .spyOn(i18next, 'changeLanguage')
+      .mockImplementation(async (language) => {
+        const t = await change(language);
+        if (language === 'ar') {
+          await new Promise<void>((resolve) => (arabicIsDone = resolve));
+        }
+        return t;
+      });
+    const { container } = render(
+      <ModalManager>
+        <ChangeLanguageComponent />
+      </ModalManager>
+    );
+    const pick = (language: string) =>
+      fireEvent.click(
+        container.querySelector(`button[data-language="${language}"]`)!
+      );
+
+    pick('ar');
+    await waitFor(() => expect(i18next.resolvedLanguage).toBe('ar'));
+    pick('fr');
+    await waitFor(() => expect(document.documentElement.lang).toBe('fr'));
+    await act(async () => arabicIsDone());
+    spy.mockRestore();
+
+    expect(document.documentElement.lang).toBe('fr');
+    expect(document.documentElement.dir).toBe('ltr');
   });
 
   it('uses theme focus rings that remain visible despite the global outline reset', () => {
