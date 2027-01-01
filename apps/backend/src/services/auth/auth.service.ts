@@ -19,6 +19,13 @@ import { OnboardingStarter } from '@gitroom/nestjs-libraries/temporal/onboarding
 const ACTIVATION_PURPOSE = 'activate';
 const PASSWORD_RESET_PURPOSE = 'password_reset';
 
+type TeamInvite = {
+  email: string;
+  role: 'USER' | 'ADMIN';
+  orgId: string;
+  id: string;
+};
+
 const activationEmailHtml = (jwt: string) =>
   `Чтобы активировать аккаунт, перейдите по <a href="${process.env.FRONTEND_URL}/auth/activate/${jwt}">ссылке</a>.`;
 
@@ -31,7 +38,7 @@ export class AuthService {
     private _providerManager: AuthProviderManager,
     private _onboardingStarter: OnboardingStarter
   ) {}
-  async canRegister(provider: string) {
+  private async isRegistrationOpen(provider: string) {
     if (
       process.env.DISABLE_REGISTRATION !== 'true' ||
       provider === Provider.GENERIC
@@ -42,12 +49,45 @@ export class AuthService {
     return (await this._organizationService.getCount()) === 0;
   }
 
+  // a valid team invite opens registration where it is closed
+  async canRegister(provider: string, invite?: boolean | TeamInvite) {
+    return (
+      (await this.isRegistrationOpen(provider)) ||
+      (!!invite &&
+        typeof invite !== 'boolean' &&
+        (await this._organizationService.canUseInvite(
+          invite.id,
+          invite.orgId
+        )))
+    );
+  }
+
+  private async assertCanRegister(
+    provider: string,
+    email: string | undefined,
+    invite?: boolean | TeamInvite
+  ) {
+    if (await this.isRegistrationOpen(provider)) {
+      return;
+    }
+
+    // an invite sent by email works only for that email
+    const invitedEmail =
+      invite && typeof invite !== 'boolean' ? invite.email : '';
+    if (
+      (invitedEmail && invitedEmail.toLowerCase() !== email?.toLowerCase()) ||
+      !(await this.canRegister(provider, invite))
+    ) {
+      throw new Error('Registration is disabled');
+    }
+  }
+
   async routeAuth(
     provider: Provider,
     body: CreateOrgUserDto | LoginUserDto,
     ip: string,
     userAgent: string,
-    addToOrg?: boolean | { orgId: string; role: 'USER' | 'ADMIN'; id: string },
+    addToOrg?: boolean | TeamInvite,
     signupSource?: FirstTouch
   ) {
     if (provider === Provider.LOCAL) {
@@ -63,9 +103,7 @@ export class AuthService {
           throw new Error('Email already exists');
         }
 
-        if (!(await this.canRegister(provider))) {
-          throw new Error('Registration is disabled');
-        }
+        await this.assertCanRegister(provider, body.email, addToOrg);
 
         const create = await this._organizationService.createOrgAndUser(
           body,
@@ -116,6 +154,7 @@ export class AuthService {
       body as CreateOrgUserDto,
       ip,
       userAgent,
+      addToOrg,
       signupSource
     );
 
@@ -162,12 +201,7 @@ export class AuthService {
         return false;
       }
 
-      return { email, role, orgId, id } as {
-        email: string;
-        role: 'USER' | 'ADMIN';
-        orgId: string;
-        id: string;
-      };
+      return { email, role, orgId, id } as TeamInvite;
     } catch (err) {
       return false;
     }
@@ -178,6 +212,7 @@ export class AuthService {
     body: CreateOrgUserDto,
     ip: string,
     userAgent: string,
+    addToOrg?: boolean | TeamInvite,
     signupSource?: FirstTouch
   ) {
     const providerInstance = this._providerManager.getProvider(provider);
@@ -195,9 +230,7 @@ export class AuthService {
       return user;
     }
 
-    if (!(await this.canRegister(provider))) {
-      throw new Error('Registration is disabled');
-    }
+    await this.assertCanRegister(provider, providerUser.email, addToOrg);
 
     const create = await this._organizationService.createOrgAndUser(
       {

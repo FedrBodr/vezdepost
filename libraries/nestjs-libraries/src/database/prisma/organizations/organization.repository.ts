@@ -405,12 +405,20 @@ export class OrganizationRepository {
     });
   }
 
-  async addUserToOrg(
-    userId: string,
-    id: string,
-    orgId: string,
-    role: 'USER' | 'ADMIN'
-  ) {
+  async canUseInvite(id: string, orgId: string) {
+    const organization = await this._organization.model.organization.findFirst({
+      where: {
+        id: orgId,
+      },
+      select: {
+        id: true,
+      },
+    });
+
+    return !!organization && !(await this.isInviteRejected(id, orgId));
+  }
+
+  private async isInviteRejected(id: string, orgId: string) {
     const checkIfInviteExists = await this._user.model.user.findFirst({
       where: {
         inviteId: id,
@@ -418,7 +426,7 @@ export class OrganizationRepository {
     });
 
     if (checkIfInviteExists) {
-      return false;
+      return true;
     }
 
     const checkForSubscription =
@@ -431,11 +439,20 @@ export class OrganizationRepository {
         },
       });
 
-    if (
-      process.env.STRIPE_PUBLISHABLE_KEY &&
+    return (
+      !!process.env.STRIPE_PUBLISHABLE_KEY &&
       checkForSubscription?.subscription?.subscriptionTier ===
         SubscriptionTier.STANDARD
-    ) {
+    );
+  }
+
+  async addUserToOrg(
+    userId: string,
+    id: string,
+    orgId: string,
+    role: 'USER' | 'ADMIN'
+  ) {
+    if (await this.isInviteRejected(id, orgId)) {
       return false;
     }
 
