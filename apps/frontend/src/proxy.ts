@@ -403,7 +403,9 @@ async function routeRequest(request: NextRequest) {
 
 // See "Matching Paths" below to learn more
 export const config = {
+  // icons/ are public files: a late answer with the language cookies would undo
+  // the language just picked in the menu that shows them.
   // m/share receives multipart uploads; the proxy's body clone is capped at
   // 10 MB, so that route handler checks auth itself.
-  matcher: '/((?!api/|_next/|_static/|_vercel|m/share|[\\w-]+\\.\\w+).*)',
+  matcher: '/((?!api/|_next/|_static/|_vercel|icons/|m/share|[\\w-]+\\.\\w+).*)',
 };

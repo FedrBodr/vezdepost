@@ -6,6 +6,7 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import i18next from '@gitroom/react/translation/i18next';
 import { languages } from '@gitroom/react/translation/i18n.config';
+import { config as proxyConfig } from '@gitroom/frontend/proxy';
 import { ModalManager } from './new-modal';
 import { ChangeLanguageComponent, LanguageComponent } from './language.component';
 
@@ -62,7 +63,20 @@ describe('language flags', () => {
   });
 });
 
-describe('Stripe', () => {
+describe('proxy', () => {
+  it('leaves the flags alone: its answer would bring the old language cookie back', () => {
+    const passes = (path: string) =>
+      new RegExp(`^${proxyConfig.matcher}$`).test(path);
+
+    expect(passes('/icons/flags/gb.svg')).toBe(false);
+    for (const page of ['/', '/auth/login', '/launches', '/m', '/iconsets']) {
+      expect(passes(page), page).toBe(true);
+    }
+  });
+});
+
+// the first import of the billing screen compiles a large part of the app
+describe('Stripe', { timeout: 30_000 }, () => {
   it('is not loaded by opening a page that contains the billing screen', async () => {
     await import('@gitroom/frontend/components/billing/first.billing.component');
     // the package adds its script in a microtask after the import
@@ -90,6 +104,10 @@ describe('styles', () => {
       if (/css$/.test(file)) {
         expect(source, file).not.toMatch(/(@import\s|url\()\s*(url\()?['"]?(https?:)?\/\//);
       }
+      // importing a value from the main entry adds the script to the page
+      expect(source, file).not.toMatch(
+        /import (?!type )[^;]*from '@stripe\/stripe-js'/
+      );
       // its first line imports a font from Google
       expect(source, file).not.toContain(
         'wallet-adapter-react-ui/styles.css'
@@ -104,6 +122,9 @@ describe('styles', () => {
       (match) => match[1]
     );
     expect(new Set(fonts).size).toBe(2);
+    for (const license of ['fonts/OFL.txt', 'wallet.styles.LICENSE.txt']) {
+      expect(existsSync(join(dir, license)), license).toBe(true);
+    }
     // 600 falls back to 700, as with the original font list
     expect(styles.match(/font-weight: \d+;/g)!.slice(0, 6)).toEqual(
       ['400', '400', '500', '500', '700', '700'].map(
