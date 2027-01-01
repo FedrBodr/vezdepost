@@ -96,7 +96,7 @@ describe('social adapter MediaSource contract', () => {
       'utf8'
     );
     expect(source).toMatch(
-      /this\.readOrFetch\(pendingData\.thumbnail, \{\s*maxBytes: SAFE_REMOTE_IMAGE_FETCH_MAX_BYTES/
+      /this\.readOrFetch\(thumbnail, \{\s*maxBytes: SAFE_REMOTE_IMAGE_FETCH_MAX_BYTES/
     );
   });
 

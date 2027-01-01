@@ -4,7 +4,7 @@
 #
 # Usage: 39-configure-social-app.sh <provider>
 #   facebook (also serves Instagram via Facebook), instagram-standalone,
-#   threads, reddit, twitch, discord, slack, mastodon
+#   threads, reddit, twitch, discord, slack, mastodon, youtube
 #
 # Idempotent. Values are read without echo, never printed and never passed on
 # a command line. The provider stays request-only until it is added to
@@ -29,8 +29,9 @@ case "${1:-}" in
   discord) vars=(DISCORD_CLIENT_ID DISCORD_CLIENT_SECRET DISCORD_BOT_TOKEN_ID) ;;
   slack) vars=(SLACK_ID SLACK_SECRET) ;;
   mastodon) vars=(MASTODON_CLIENT_ID MASTODON_CLIENT_SECRET) ;;
+  youtube) vars=(YOUTUBE_CLIENT_ID YOUTUBE_CLIENT_SECRET) ;;
   *)
-    echo 'Usage: 39-configure-social-app.sh facebook|instagram-standalone|threads|reddit|twitch|discord|slack|mastodon' >&2
+    echo 'Usage: 39-configure-social-app.sh facebook|instagram-standalone|threads|reddit|twitch|discord|slack|mastodon|youtube' >&2
     exit 2
     ;;
 esac
@@ -71,7 +72,11 @@ temp_file=$(mktemp "$REPO_DIR/.env.social-app.XXXXXX")
 trap 'rm -f "$temp_file"' EXIT
 
 pattern="^($(IFS='|'; echo "${vars[*]}"))="
-grep -Ev "$pattern" "$ENV_FILE" > "$temp_file" || true
+# 1 only means that no other lines are left
+grep -Ev "$pattern" "$ENV_FILE" > "$temp_file" || [[ $? -eq 1 ]] || {
+  echo 'Could not write the new .env; nothing was changed' >&2
+  exit 1
+}
 for var in "${vars[@]}"; do
   printf '%s=%s\n' "$var" "${values[$var]}" >> "$temp_file"
 done

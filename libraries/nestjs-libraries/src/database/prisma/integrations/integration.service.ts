@@ -513,8 +513,9 @@ export class IntegrationService {
     }
 
     if (
-      !this._integrationManager.isSocialIntegrationAllowed(
-        getIntegration.providerIdentifier
+      !this._integrationManager.isSocialIntegrationAllowedForOrg(
+        getIntegration.providerIdentifier,
+        org
       )
     ) {
       throw new HttpException(

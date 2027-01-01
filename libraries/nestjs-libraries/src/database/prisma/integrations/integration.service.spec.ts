@@ -49,7 +49,7 @@ describe('IntegrationService VK Group persistence', () => {
   };
   let integrationManager: {
     getSocialIntegration: ReturnType<typeof vi.fn>;
-    isSocialIntegrationAllowed: ReturnType<typeof vi.fn>;
+    isSocialIntegrationAllowedForOrg: ReturnType<typeof vi.fn>;
   };
   let refreshIntegrationService: {
     startRefreshWorkflow: ReturnType<typeof vi.fn>;
@@ -76,7 +76,7 @@ describe('IntegrationService VK Group persistence', () => {
     };
     integrationManager = {
       getSocialIntegration: vi.fn().mockReturnValue(provider),
-      isSocialIntegrationAllowed: vi.fn().mockReturnValue(true),
+      isSocialIntegrationAllowedForOrg: vi.fn().mockReturnValue(true),
     };
     refreshIntegrationService = {
       startRefreshWorkflow: vi.fn().mockResolvedValue(undefined),
@@ -93,7 +93,7 @@ describe('IntegrationService VK Group persistence', () => {
   });
 
   it('blocks unavailable two-step completion before provider calls or persistence', async () => {
-    integrationManager.isSocialIntegrationAllowed.mockReturnValue(false);
+    integrationManager.isSocialIntegrationAllowedForOrg.mockReturnValue(false);
 
     let thrown: unknown;
     try {
@@ -273,7 +273,7 @@ describe('IntegrationService VK Group persistence', () => {
   });
 
   it('keeps automatic token refresh active outside the connection allowlist', async () => {
-    integrationManager.isSocialIntegrationAllowed.mockReturnValue(false);
+    integrationManager.isSocialIntegrationAllowedForOrg.mockReturnValue(false);
     repository.needsToBeRefreshed.mockResolvedValue([
       {
         ...temporaryVkGroupIntegration(),
@@ -300,7 +300,7 @@ describe('IntegrationService VK Group persistence', () => {
     expect(provider.refreshToken).toHaveBeenCalledOnce();
     expect(repository.createOrUpdateIntegration).toHaveBeenCalledOnce();
     expect(
-      integrationManager.isSocialIntegrationAllowed
+      integrationManager.isSocialIntegrationAllowedForOrg
     ).not.toHaveBeenCalled();
   });
 
