@@ -899,24 +899,12 @@ describe('terms of service and public offer', () => {
     }
   });
 
-  it.each([
-    ['ru', ['сейчас облачная версия бесплатна', 'Оплата в сервисе ещё не включена', 'Цены мы опубликуем', 'заранее']],
-    ['en', ['for now the cloud version is free', 'Payments are not enabled yet', 'We will publish the prices', 'in advance']],
-  ] as const)('says in %s that the service is free and prices come before payments', (language, phrases) => {
-    const { document } = createTerms({ locale: language === 'ru' ? 'ru-RU' : 'en-US' });
-    const price = document.querySelector('#price')?.textContent || '';
-
-    for (const phrase of phrases) expect(price).toContain(phrase);
-  });
-
-  it.each(['ru', 'en'] as const)('has no prices, plans, tax claims, early user promises or placeholders in %s', (language) => {
+  it.each(['ru', 'en'] as const)('names no other bank and makes no tax claims in %s', (language) => {
     const { document } = createTerms({ locale: language === 'ru' ? 'ru-RU' : 'en-US' });
     document.querySelectorAll('script, style').forEach((node) => node.remove());
     const text = document.body.textContent || '';
 
-    expect(text).not.toMatch(/₽|\d\s*руб|\bRUB\b|«Плюс»|«Команда»/);
     expect(text).not.toMatch(/НДС|\bVAT\b|налогооблож|самозанят|\btax/i);
-    expect(text).not.toMatch(/12 месяцев|12 months/);
     expect(text).not.toMatch(/\[[^\]]*\]|\b(TODO|TBD|XXX)\b|\?\?\?/);
     expect(text).not.toMatch(/Альфа|Alfa/);
   });
@@ -950,6 +938,371 @@ describe('terms of service and public offer', () => {
     ).toContain(
       `<loc>https://vezdepost.ru/terms/</loc>\n    <lastmod>${EFFECTIVE.iso}</lastmod>`
     );
+  });
+});
+
+// The tariffs approved by the owner on 2026-12-31. This table is the
+// reference: change a value here and the tests list every place on the landing,
+// in the offer and in llms.txt that still shows the old one.
+const TARIFFS = {
+  free: { month: 0, year: 0, channels: 3, posts: 50 },
+  plus: { month: 300, year: 3000, channels: 10 },
+  team: { month: 1190, year: 11900, channels: 30 },
+};
+const NOTICE_DAYS = 30;
+// Early users: one month of full access, decided on 2027-01-01. Still open: the
+// day the month starts and the channel cap.
+const EARLY_USER_CHANNELS = 30;
+
+describe('tariffs on the landing and in the offer', () => {
+  const languages = ['ru', 'en'] as const;
+  type Language = (typeof languages)[number];
+
+  const normalize = (text?: string | null) =>
+    (text || '').replace(/\s+/g, ' ').trim();
+  const money = (language: Language, value: number) =>
+    language === 'ru'
+      ? `${String(value).replace(/\B(?=(\d{3})+$)/g, ' ')} ₽`
+      : `₽${value.toLocaleString('en-US')}`;
+  const amounts = (text: string) =>
+    (text.match(/₽\d[\d,]*|\d[\d ]*₽/g) || []).map((match) =>
+      Number(match.replace(/\D/g, ''))
+    );
+  const channels = (language: Language, value: number) =>
+    language === 'ru'
+      ? new RegExp(`до ${value} (подключённых )?каналов`, 'i')
+      : new RegExp(`up to ${value} (connected )?channels`, 'i');
+  const postsPerMonth = (language: Language) =>
+    language === 'ru'
+      ? new RegExp(`до ${TARIFFS.free.posts} публикаций в месяц`, 'i')
+      : new RegExp(`up to ${TARIFFS.free.posts} publications (a|per) month`, 'i');
+
+  const landing = (language: Language) => {
+    const page = createLanding();
+    page.window.__landingI18n.applyLanguage(language);
+    return page;
+  };
+  const card = (language: Language, plan: keyof typeof TARIFFS) =>
+    normalize(
+      landing(language).document.querySelector(
+        `#pricing .price-card[data-plan="${plan}"]`
+      )?.textContent
+    );
+  const offer = (language: Language) => {
+    const page = createTerms();
+    page.window.__termsI18n.applyLanguage(language);
+    return page;
+  };
+  const offerPrice = (language: Language) =>
+    normalize(offer(language).document.querySelector('#price')?.textContent);
+
+  const faq = (language: Language) =>
+    landing(language).window.__landingI18n.translations[language]['faq.free.answer'];
+  const pricing = (language: Language) =>
+    normalize(landing(language).document.querySelector('#pricing')?.textContent);
+  const llmsPrice = () =>
+    normalize(
+      readFileSync(join(process.cwd(), 'deploy/landing/llms.txt'), 'utf8')
+        .split('\n')
+        .find((line) => line.startsWith('- Цена:'))
+    );
+
+  // The paid plans stand in one sentence, Plus before Team, split by a semicolon.
+  const expectPaidPlans = (language: Language, text: string) => {
+    const parts = text.split(';');
+    for (const plan of ['plus', 'team'] as const) {
+      const name = { plus: /«Плюс» —|Plus is/, team: /«Команда» —|Team is/ }[plan];
+      const own = parts.filter((part) => name.test(part));
+      expect(own, plan).toHaveLength(1);
+      const { month, year, channels: limit } = TARIFFS[plan];
+      expect(amounts(own[0]), plan).toEqual([month, year]);
+      const limits = [...own[0].matchAll(/(?:до|up to) (\d+) (?:каналов|channels)/gi)];
+      expect(limits.map((match) => Number(match[1])), plan).toEqual([limit]);
+    }
+  };
+
+  it('charges ten months for a year', () => {
+    for (const { month, year } of Object.values(TARIFFS)) {
+      expect(year).toBe(month * 10);
+    }
+  });
+
+  it.each(languages)('shows every price and limit on the %s cards', (language) => {
+    expect(amounts(card(language, 'free'))).toEqual([0]);
+    expect(card(language, 'free')).toMatch(channels(language, TARIFFS.free.channels));
+    expect(card(language, 'free')).toMatch(postsPerMonth(language));
+    for (const plan of ['plus', 'team'] as const) {
+      const { month, year } = TARIFFS[plan];
+      expect(amounts(card(language, plan)), plan).toEqual([month, year]);
+      expect(card(language, plan), plan).toMatch(
+        channels(language, TARIFFS[plan].channels)
+      );
+    }
+  });
+
+  it.each(languages)('repeats the same prices and limits in the %s offer', (language) => {
+    const text = offerPrice(language);
+    const { free, plus, team } = TARIFFS;
+    expect(amounts(text)).toEqual([plus.month, plus.year, team.month, team.year]);
+    expect(text).toMatch(channels(language, free.channels));
+    expectPaidPlans(
+      language,
+      offer(language).window.__termsI18n.translations[language]['price.paid']
+    );
+    expect(text).toMatch(postsPerMonth(language));
+  });
+
+  it('repeats the same prices and limits in llms.txt', () => {
+    const text = llmsPrice();
+    const { plus, team } = TARIFFS;
+    expect(amounts(text)).toEqual([plus.month, plus.year, team.month, team.year]);
+    expectPaidPlans('ru', text);
+    expect(text).toMatch(channels('ru', TARIFFS.free.channels));
+    expect(text).toMatch(postsPerMonth('ru'));
+  });
+
+  it.each(languages)('sells the same plan contents on the %s cards and in the offer', (language) => {
+    const contents = {
+      unlimited: { ru: /публикации без (лимита|ограничения)/i, en: /unlimited publications/i },
+      api: { ru: /публичный API и вебхуки/i, en: /public API and webhooks/i },
+      everythingInPlus: { ru: /всё, что в тарифе «Плюс»/i, en: /everything in Plus/i },
+      members: { ru: /участники команды/i, en: /team members/i },
+      support: { ru: /приоритетная поддержка/i, en: /priority support/i },
+    };
+    const plans = {
+      free: [],
+      plus: ['unlimited', 'api'],
+      team: ['everythingInPlus', 'members', 'support'],
+    } as const;
+    const { translations } = offer(language).window.__termsI18n;
+    const [plus, team] = translations[language]['price.paid'].split(';');
+    const offered = { free: translations[language]['price.free'], plus, team };
+    for (const plan of ['free', 'plus', 'team'] as const) {
+      const sold = (text: string) =>
+        Object.entries(contents)
+          .filter(([, pattern]) => pattern[language].test(text))
+          .map(([name]) => name);
+      expect(sold(card(language, plan)), `${plan} card`).toEqual(plans[plan]);
+      expect(sold(offered[plan]), `${plan} offer`).toEqual(plans[plan]);
+    }
+  });
+
+  it('shows the self-hosted price the same way in both languages', () => {
+    for (const language of languages) {
+      const price = landing(language).document.querySelector(
+        '#pricing [data-i18n="pricing.selfHost.price"]'
+      );
+      expect(normalize(price?.textContent)).toBe(money(language, 0));
+    }
+  });
+
+  it('describes the cloud in llms.txt as free for now and repeats the notice period', () => {
+    const llms = readFileSync(join(process.cwd(), 'deploy/landing/llms.txt'), 'utf8');
+    expect(llms.split('\n').find((line) => line.startsWith('>'))).toMatch(/сейчас бесплатн/);
+    expect(llms).not.toMatch(/a free cloud/i);
+    expect(llms).toContain(`за ${NOTICE_DAYS} дней`);
+  });
+
+  it('keeps the blog comparison in line with the announced plans', () => {
+    const blog = (file: string) =>
+      new JSDOM(
+        readFileSync(join(process.cwd(), 'deploy/landing/blog', file, 'index.html'), 'utf8')
+      ).window.document;
+    for (const [file, off, plan] of [
+      ['servisy-avtopostinga', /оплата ещё не включена/i, /после запуска оплаты.*тариф.*«Команда»/],
+      ['en/auto-posting-services', /payments are not enabled yet/i, /after payments launch.*Team plan/],
+    ] as const) {
+      const document = blog(file);
+      const text = normalize(document.querySelector('article, main')?.textContent);
+      expect(text, file).not.toMatch(/Если когда-нибудь появится подписка|If a subscription ever/i);
+      expect(text, file).toMatch(off);
+      expect(document.querySelector('a[href="/#pricing"]'), file).not.toBeNull();
+      const row = [...document.querySelectorAll('tr')].find((tr) =>
+        /^(Команда|Team)$/.test(normalize(tr.cells[0]?.textContent))
+      );
+      expect(normalize(row?.cells[1]?.textContent), file).toMatch(plan);
+    }
+  });
+
+  it.each(languages)('repeats the free limits in the %s FAQ', (language) => {
+    const answer =
+      landing(language).window.__landingI18n.translations[language][
+        'faq.free.answer'
+      ];
+    expect(answer).toMatch(channels(language, TARIFFS.free.channels));
+    expect(answer).toMatch(postsPerMonth(language));
+  });
+
+  it.each(languages)('says in %s that payments are off and the launch is announced in advance', (language) => {
+    const off =
+      language === 'ru' ? /оплата( в сервисе)? (ещё )?не включена/i : /payments are not (enabled|open) yet/i;
+    const notice =
+      language === 'ru'
+        ? new RegExp(`за ${NOTICE_DAYS} дней`)
+        : new RegExp(`${NOTICE_DAYS} days`);
+    const free = language === 'ru' ? /сейчас.*бесплатн/i : /free/i;
+    const { document, window } = landing(language);
+    const texts = {
+      subtitle: normalize(document.querySelector('#pricing .sub')?.textContent),
+      faq: window.__landingI18n.translations[language]['faq.free.answer'],
+      offer: offerPrice(language),
+    };
+    for (const [place, text] of Object.entries(texts)) {
+      expect(text, place).toMatch(off);
+      expect(text, place).toMatch(notice);
+      expect(text, place).toMatch(free);
+    }
+    for (const plan of ['plus', 'team'] as const) {
+      expect(card(language, plan), plan).toMatch(off);
+    }
+    expect(normalize(document.querySelector('.badge')?.textContent)).toMatch(
+      language === 'ru' ? /сейчас бесплатно/ : /free for now/
+    );
+  });
+
+  // Approved on 2027-01-01. countPostsFromDay still counts thread parts: WOK-1143.
+  it.each(languages)('defines a publication the same way everywhere in %s', (language) => {
+    const definition = {
+      ru: 'Публикация — это выход поста в одном канале: один пост в три канала — это три публикации. Комментарии к посту и следующие части цепочки отдельно не считаются. Месяц отсчитывается от даты регистрации, а не с первого числа.',
+      en: 'A publication is a post going out in one channel: one post sent to three channels is three publications. Comments on a post and the next parts of a thread are not counted separately. The month runs from your sign-up date, not from the first day of the calendar month.',
+    }[language];
+    const limit =
+      language === 'ru'
+        ? /до 50 публикаций в месяц\. $/
+        : /up to 50 publications (a|per) month\. $/;
+    const texts: Record<string, string> = {
+      pricing: pricing(language),
+      faq: faq(language),
+      offer: offerPrice(language),
+    };
+    if (language === 'ru') texts.llms = llmsPrice();
+    for (const [place, text] of Object.entries(texts)) {
+      expect(text, place).toContain(definition);
+      expect(text, place).not.toMatch(/считается отдельн|is a separate publication/i);
+    }
+    for (const place of ['faq', 'offer']) {
+      expect(texts[place].split(definition)[0], place).toMatch(limit);
+    }
+  });
+
+  it.each([
+    ['ru', 'Честно: сейчас серверы оплачены из кармана автора. Платные тарифы покроют расходы на серверы и оплатят время человека, который делает и поддерживает сервис. Инвесторов у проекта нет, код открыт.'],
+    ['en', 'Honestly: right now the author pays for the servers out of pocket. Paid plans will cover the server costs and pay for the time of the person who builds and maintains the service. The project has no investors, and the code is open.'],
+  ] as const)('says in %s what the paid plans pay for', (language, text) => {
+    expect(
+      normalize(landing(language).document.querySelector('.honest')?.textContent)
+    ).toBe(text);
+    expect(faq(language)).toContain(text.split('. ')[1]);
+  });
+
+  it('promises nowhere a price without markup or for the servers only', () => {
+    const pages = {
+      ...publicPages(),
+      'llms.txt': readFileSync(join(process.cwd(), 'deploy/landing/llms.txt'), 'utf8'),
+    };
+    for (const [page, text] of Object.entries(pages)) {
+      expect(text, page).not.toMatch(
+        /наценк|(no|or|without) markup|не бизнес|not a business|только (серверы|стоимость серверов)|server costs only|автору (сейчас )?ничего не нужно|nothing is needed now|одна такая зарплата|one such role/i
+      );
+    }
+  });
+
+  it.each(languages)('keeps the early users promise the same in %s', (language) => {
+    const { channels: limit, posts } = TARIFFS.free;
+    const promise = {
+      ru: new RegExp(
+        `до запуска оплаты, один месяц с даты запуска оплаты пользу[ею]тся сервисом без лимитов, с API, вебхуками и работой командой, если в аккаунте не больше ${EARLY_USER_CHANNELS} каналов\\. ` +
+          `Дальше действует бесплатный тариф, как у всех: ${limit} канала и ${posts} публикаций в месяц\\.`
+      ),
+      en: new RegExp(
+        `before the payment launch uses? the service without limits, with the API, webhooks, and teamwork, for one month from the payment launch date if the account has no more than ${EARLY_USER_CHANNELS} channels\\. ` +
+          `After that, the free plan applies, as for everyone: ${limit} channels and ${posts} publications a month\\.`
+      ),
+    }[language];
+    const texts: Record<string, string> = {
+      card: card(language, 'free'),
+      offer: offerPrice(language),
+      faq: faq(language),
+    };
+    if (language === 'ru') texts.llms = llmsPrice();
+    for (const [place, text] of Object.entries(texts)) {
+      expect(text, place).toMatch(promise);
+      expect(text, place).not.toMatch(/\d+ (месяц|months)|шесть месяцев|six months/i);
+    }
+  });
+
+  // Who picks the channels that stay active is not decided: the texts must not say.
+  it.each(languages)('says in %s what happens to channels above the free limit', (language) => {
+    const { channels: limit } = TARIFFS.free;
+    const rule = {
+      ru: `Каналы сверх ${limit} не удаляются, но публиковать на бесплатном тарифе можно только в ${limit} канала, остальные ждут перехода на платный тариф.`,
+      en: `Channels beyond ${limit} are not deleted, but on the free plan you can publish to only ${limit} channels; the rest wait until you switch to a paid plan.`,
+    }[language];
+    const texts = [faq(language), offerPrice(language)];
+    if (language === 'ru') texts.push(llmsPrice());
+    for (const text of texts) {
+      expect(text).toContain(rule);
+      expect(text).not.toMatch(/выбер|выбира|на ваш выбор|choose|of your choice|you pick/i);
+    }
+  });
+
+  it.each(languages)('offers a separate plan on request far above the Team limit in %s', (language) => {
+    const { channels: limit } = TARIFFS.team;
+    const onRequest =
+      language === 'ru'
+        ? new RegExp(`намного больше ${limit} каналов.*отдельный тариф по запросу`)
+        : new RegExp(`far more than ${limit} channels.*separate plan on request`);
+    expect(pricing(language)).toMatch(onRequest);
+    expect(offerPrice(language)).toMatch(onRequest);
+    if (language === 'ru') expect(llmsPrice()).toMatch(onRequest);
+  });
+
+  it.each(languages)('drops the old %s promise of a price split among users', (language) => {
+    const text = Object.values(
+      landing(language).window.__landingI18n.translations[language]
+    ).join(' ');
+    expect(text).not.toMatch(/поровну|тем ниже цена|split equally|share will fall/i);
+    expect(text).not.toMatch(/если .{0,30}понадобится подписка|if a subscription/i);
+  });
+
+  it.each(languages)('promises notice and a protected paid period on %s price changes', (language) => {
+    const changes = normalize(offer(language).document.querySelector('#changes')?.textContent);
+    expect(changes).toMatch(
+      language === 'ru'
+        ? /Об изменении цен мы заранее сообщаем.*не применяется к уже оплаченному периоду/
+        : /price changes in advance.*does not apply to a period already paid for/i
+    );
+  });
+
+  it.each(languages)('leaves no placeholders or unconfirmed tax claims in %s', (language) => {
+    for (const { document } of [landing(language), offer(language)]) {
+      document.querySelectorAll('script, style').forEach((node) => node.remove());
+      const text = normalize(document.body.textContent);
+      expect(text).not.toMatch(/\[[^\]]*\]|\b(TODO|TBD|XXX)\b|\?\?\?|уточнить|подставить/);
+      expect(text).not.toMatch(/НДС|\bVAT\b/);
+    }
+  });
+
+  it.each(languages)('does not sell the AI assistant in %s while the cloud has no AI key', (language) => {
+    const compose = readFileSync(join(process.cwd(), 'docker-compose.yaml'), 'utf8');
+    expect(compose).toContain("OPENAI_API_KEY: ''");
+    const text = `${normalize(landing(language).document.querySelector('#pricing')?.textContent)} ${offerPrice(language)}`;
+    expect(text).not.toMatch(/\bAI\b|ИИ(?![а-яё])/);
+  });
+
+  it('serves the Russian copy in the markup for readers without JavaScript', () => {
+    for (const [html, { ru }] of [
+      [landingHtml, landing('ru').window.__landingI18n.translations],
+      [termsHtml, offer('ru').window.__termsI18n.translations],
+    ] as const) {
+      const { document } = new JSDOM(html).window;
+      const plain = document.createElement('div');
+      for (const node of document.querySelectorAll('[data-i18n], [data-i18n-html]')) {
+        const key = node.getAttribute('data-i18n') || node.getAttribute('data-i18n-html')!;
+        plain.innerHTML = ru[key];
+        expect(normalize(node.textContent), key).toBe(normalize(plain.textContent));
+      }
+    }
   });
 });
 
@@ -1239,10 +1592,10 @@ describe('client server install page', () => {
     expect(services.textContent).not.toMatch(/захожу|\bI check\b/);
   });
 
-  it('leaves the cloud price on the landing as it was', () => {
+  it('keeps the installation prices out of the cloud price section', () => {
     const { document } = createLanding({ locale: 'ru-RU' });
 
-    expect(document.querySelector('#pricing .price-tag')?.textContent).toBe('сейчас — 0 ₽');
+    expect(document.querySelector('#pricing .price-tag')?.textContent).toBe('0 ₽');
     expect(document.querySelector('#pricing')?.textContent).not.toMatch(/90 000|100 000|10 000/);
   });
 
