@@ -983,6 +983,7 @@ describe('PostActivity platform formatting', () => {
     [
       ['youtube', 'settings.thumbnail.path'],
       ['wordpress', 'settings.main_image.path'],
+      ['wechat', 'settings.main_image.path'],
       ['reddit', 'media.thumbnail'],
       ['tumblr', 'media.thumbnail'],
     ].flatMap(([providerIdentifier, field]) =>
@@ -999,7 +1000,7 @@ describe('PostActivity platform formatting', () => {
       const settings =
         providerIdentifier === 'youtube'
           ? { thumbnail: { path: unsafePath } }
-          : providerIdentifier === 'wordpress'
+          : ['wordpress', 'wechat'].includes(providerIdentifier)
           ? { main_image: { path: unsafePath } }
           : {};
       const media = [

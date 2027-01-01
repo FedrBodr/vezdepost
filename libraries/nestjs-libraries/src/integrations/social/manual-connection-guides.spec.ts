@@ -8,6 +8,7 @@ import { LemmyProvider } from './lemmy.provider';
 import { ListmonkProvider } from './listmonk.provider';
 import { MediumProvider } from './medium.provider';
 import { NostrProvider } from './nostr.provider';
+import { WechatProvider } from './wechat.provider';
 import { WordpressProvider } from './wordpress.provider';
 
 const providers = [
@@ -19,6 +20,7 @@ const providers = [
   new MediumProvider(),
   new NostrProvider(),
   new WordpressProvider(),
+  new WechatProvider(),
 ];
 
 const locale = (language: 'en' | 'ru') =>

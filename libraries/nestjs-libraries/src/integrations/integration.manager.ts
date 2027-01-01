@@ -30,6 +30,7 @@ import { MaxProvider } from '@gitroom/nestjs-libraries/integrations/social/max.p
 import { NostrProvider } from '@gitroom/nestjs-libraries/integrations/social/nostr.provider';
 import { VkProvider } from '@gitroom/nestjs-libraries/integrations/social/vk.provider';
 import { VkGroupProvider } from '@gitroom/nestjs-libraries/integrations/social/vk.group.provider';
+import { WechatProvider } from '@gitroom/nestjs-libraries/integrations/social/wechat.provider';
 import { WordpressProvider } from '@gitroom/nestjs-libraries/integrations/social/wordpress.provider';
 import { ListmonkProvider } from '@gitroom/nestjs-libraries/integrations/social/listmonk.provider';
 import { GmbProvider } from '@gitroom/nestjs-libraries/integrations/social/gmb.provider';
@@ -88,6 +89,7 @@ export const socialIntegrationList: Array<SocialAbstract & SocialProvider> = [
   new SkoolProvider(),
   new MeweProvider(),
   new TumblrProvider(),
+  new WechatProvider(),
   // new MastodonCustomProvider(),
 ];
 
@@ -95,7 +97,10 @@ export const socialIntegrationList: Array<SocialAbstract & SocialProvider> = [
 export class IntegrationManager {
   private readonly socialIntegrationAllowlist = parseEnabledSocialIntegrations(
     process.env.ENABLED_SOCIAL_INTEGRATIONS,
-    socialIntegrationList.map(({ identifier }) => identifier)
+    socialIntegrationList.map(({ identifier }) => identifier),
+    socialIntegrationList
+      .filter(({ explicitEnableOnly }) => explicitEnableOnly)
+      .map(({ identifier }) => identifier)
   );
 
   constructor() {
@@ -153,10 +158,19 @@ export class IntegrationManager {
       .map(([from]) => from);
   }
 
+  // Everything registered except `explicitEnableOnly` providers that
+  // ENABLED_SOCIAL_INTEGRATIONS does not name.
+  getAnnouncedSocialIntegrations() {
+    return socialIntegrationList.filter(
+      (p) =>
+        !p.explicitEnableOnly || this.isSocialIntegrationAllowed(p.identifier)
+    );
+  }
+
   async getAllIntegrations() {
     return {
       social: await Promise.all(
-        socialIntegrationList
+        this.getAnnouncedSocialIntegrations()
           .filter((p) => !this.isHiddenProvider(p.identifier))
           .map(async (p) => ({
             name: p.name,

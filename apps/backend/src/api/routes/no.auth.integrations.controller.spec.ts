@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BadBody } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
+import { NotEnoughScopesFilter } from '@gitroom/nestjs-libraries/integrations/integration.missing.scopes';
 import { NoAuthIntegrationsController } from './no.auth.integrations.controller';
 
 vi.mock('@gitroom/nestjs-libraries/redis/redis.service', () => ({
@@ -207,6 +208,27 @@ describe('NoAuthIntegrationsController two-step page loading', () => {
     ).resolves.toBeDefined();
     expect(provider.authenticate).toHaveBeenCalled();
   });
+
+  it.each([
+    [undefined, { msg: 'Refused by the platform' }],
+    [true, { msg: 'Refused by the platform', showToUser: true }],
+  ])(
+    'marks a refusal as written for the user only when the provider says so (%s)',
+    async (showConnectionErrors, body) => {
+      Object.assign(provider, { showConnectionErrors });
+      provider.authenticate.mockResolvedValue('Refused by the platform');
+
+      const error = await connect().catch((err) => err);
+      const json = vi.fn();
+      const status = vi.fn().mockReturnValue({ json });
+      new NotEnoughScopesFilter().catch(error, {
+        switchToHttp: () => ({ getResponse: () => ({ status }) }),
+      } as never);
+
+      expect(status).toHaveBeenCalledExactlyOnceWith(409);
+      expect(json).toHaveBeenCalledExactlyOnceWith(body);
+    }
+  );
 
   it('returns a genuine empty managed-community list', async () => {
     provider.pages.mockResolvedValue([]);

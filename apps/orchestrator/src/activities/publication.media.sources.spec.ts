@@ -19,6 +19,12 @@ describe('publication media source collector', () => {
       ['primary.jpg', 'https://cdn.test/wordpress-main.jpg'],
     ],
     [
+      'wechat',
+      { main_image: { path: 'https://cdn.test/wechat-cover.jpg' } },
+      [{ path: 'primary.jpg', type: 'image' }],
+      ['primary.jpg', 'https://cdn.test/wechat-cover.jpg'],
+    ],
+    [
       'reddit',
       {},
       [
@@ -101,6 +107,11 @@ describe('publication media source collector', () => {
       },
       {
         providerIdentifier: 'wordpress',
+        container: 'settings',
+        field: 'main_image',
+      },
+      {
+        providerIdentifier: 'wechat',
         container: 'settings',
         field: 'main_image',
       },

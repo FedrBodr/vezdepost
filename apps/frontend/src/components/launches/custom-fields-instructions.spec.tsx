@@ -9,7 +9,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18next from '@gitroom/react/translation/i18next';
 import { CustomFieldsInstructions } from './custom-fields-instructions';
 import { AddProviderComponent } from './add.provider.component';
@@ -18,6 +18,7 @@ const providerMocks = vi.hoisted(() => ({
   fetch: vi.fn(),
   openModal: vi.fn(),
   postMessage: vi.fn(),
+  analyticsFailed: vi.fn(),
 }));
 
 vi.mock('@gitroom/helpers/utils/custom.fetch', () => ({
@@ -52,7 +53,7 @@ vi.mock('./channel-connect.analytics', () => ({
     resetTerminal: vi.fn(),
     clicked: vi.fn(),
     started: vi.fn(),
-    failed: vi.fn(),
+    failed: providerMocks.analyticsFailed,
     completed: vi.fn(),
   }),
 }));
@@ -106,6 +107,76 @@ describe('CustomFieldsInstructions', () => {
         <CustomFieldsInstructions instructions={undefined} />
       )
     ).toBe('');
+  });
+});
+
+describe('custom-field connection errors', () => {
+  const message =
+    'IP-адрес сервера 203.0.113.7 не внесён в белый список: добавьте его. Повторите';
+
+  // the shared form inputs use the classic JSX runtime under vitest
+  beforeEach(() => vi.stubGlobal('React', React));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    cleanup();
+    providerMocks.openModal.mockReset();
+    providerMocks.analyticsFailed.mockReset();
+  });
+
+  it.each([
+    ['shows an error written for the user', { showToUser: true }, true],
+    ['keeps every other error generic', {}, false],
+  ])('%s', async (_name, mark, shown) => {
+    providerMocks.fetch
+      .mockReset()
+      .mockImplementation(async (url: string) =>
+        url.startsWith('/integrations/social-connect/')
+          ? { ok: false, json: async () => ({ msg: message, ...mark }) }
+          : { ok: true, json: async () => ({ url: 'connection-state' }) }
+      );
+
+    render(
+      <AddProviderComponent
+        invite={false}
+        social={[
+          {
+            identifier: 'any-provider',
+            name: 'Any provider',
+            isExternal: false,
+            isWeb3: false,
+            customFields: [
+              {
+                key: 'token',
+                label: 'Token',
+                validation: '/\\S/',
+                type: 'text',
+                defaultValue: 'value',
+              },
+            ],
+          },
+        ]}
+        article={[]}
+      />
+    );
+    fireEvent.click(screen.getByText('Any provider'));
+    await waitFor(() =>
+      expect(providerMocks.openModal).toHaveBeenCalledTimes(1)
+    );
+    const form = render(providerMocks.openModal.mock.calls[0][0].children);
+    fireEvent.submit(form.container.querySelector('form')!);
+    await waitFor(() =>
+      expect(providerMocks.openModal).toHaveBeenCalledTimes(2)
+    );
+    const dialog = render(providerMocks.openModal.mock.calls[1][0].children);
+
+    expect(!!dialog.container.textContent?.includes(message)).toBe(shown);
+    expect(providerMocks.fetch).toHaveBeenCalledWith(
+      '/integrations/social-connect/any-provider',
+      expect.anything()
+    );
+    const reported = providerMocks.analyticsFailed.mock.calls[0];
+    expect(reported.slice(0, 2)).toEqual(['any-provider', 'start']);
+    expect(reported[2]).not.toContain('203.0.113.7');
   });
 });
 

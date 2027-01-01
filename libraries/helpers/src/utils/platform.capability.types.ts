@@ -59,6 +59,8 @@ export interface TextFieldCapability {
    * addresses, mentions and hashtags as typed so they keep working.
    */
   unicodeBold?: 'all' | 'outside-links';
+  /** Keeps pictures placed inside the text of an 'html' field (default: removed). */
+  inlineImages?: boolean;
 }
 
 export interface StructuredFieldCapability {

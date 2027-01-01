@@ -392,7 +392,8 @@ const normalizeHtml = (
     false,
     false,
     false,
-    convertMentionFunction
+    convertMentionFunction,
+    field?.inlineImages
   );
 };
 

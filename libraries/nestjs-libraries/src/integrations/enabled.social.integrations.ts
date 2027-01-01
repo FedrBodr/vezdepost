@@ -6,12 +6,15 @@ export type SocialIntegrationAllowlistResult = Readonly<{
 
 export const parseEnabledSocialIntegrations = (
   rawValue: string | undefined,
-  registeredIdentifiers: readonly string[]
+  registeredIdentifiers: readonly string[],
+  explicitOnlyIdentifiers: readonly string[] = []
 ): SocialIntegrationAllowlistResult => {
   if (!rawValue?.trim()) {
     return {
       configured: false,
-      allowed: registeredIdentifiers,
+      allowed: registeredIdentifiers.filter(
+        (identifier) => !explicitOnlyIdentifiers.includes(identifier)
+      ),
       unknown: [],
     };
   }

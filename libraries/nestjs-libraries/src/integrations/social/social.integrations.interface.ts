@@ -248,6 +248,8 @@ export interface SocialProvider
     integration: Integration
   ): Promise<PendingCheckResponse>;
   isWeb3?: boolean;
+  explicitEnableOnly?: boolean; // Hidden and unavailable until ENABLED_SOCIAL_INTEGRATIONS names it
+  showConnectionErrors?: boolean; // `authenticate` returns errors written for the user: the connect form shows them as is
   isChromeExtension?: boolean;
   extensionCookies?: { name: string; domain: string }[];
   editor: 'none' | 'normal' | 'markdown' | 'html';

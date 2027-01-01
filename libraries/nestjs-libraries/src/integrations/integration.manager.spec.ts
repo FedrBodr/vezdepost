@@ -327,15 +327,42 @@ describe('IntegrationManager trusted V2 capability resolution', () => {
 });
 
 describe('IntegrationManager deployment availability', () => {
-  it('keeps every provider allowed when the environment value is blank', async () => {
+  const withoutExplicitOnly = socialIntegrationList
+    .filter(({ explicitEnableOnly }) => !explicitEnableOnly)
+    .map(({ identifier }) => identifier);
+
+  it.each(['', 'telegram,x'])(
+    'hides WeChat until the environment value names it (%j)',
+    async (value) => {
+      vi.stubEnv('ENABLED_SOCIAL_INTEGRATIONS', value);
+      const hidden = new IntegrationManager();
+      expect(hidden.isSocialIntegrationAllowed('wechat')).toBe(false);
+      expect(
+        (await hidden.getAllIntegrations()).social.map(
+          ({ identifier }) => identifier
+        )
+      ).toEqual(withoutExplicitOnly);
+
+      vi.stubEnv('ENABLED_SOCIAL_INTEGRATIONS', `${value},wechat`);
+      const enabled = new IntegrationManager();
+      expect(enabled.isSocialIntegrationAllowed('wechat')).toBe(true);
+      expect(
+        (await enabled.getAllIntegrations()).social.find(
+          ({ identifier }) => identifier === 'wechat'
+        )
+      ).toMatchObject({ canConnect: true });
+    }
+  );
+
+  it('keeps every other provider allowed when the environment value is blank', async () => {
     vi.stubEnv('ENABLED_SOCIAL_INTEGRATIONS', '   ');
     const manager = new IntegrationManager();
     const catalogue = await manager.getAllIntegrations();
 
     expect(manager.getAllowedSocialsIntegrations()).toEqual(
-      socialIntegrationList.map(({ identifier }) => identifier)
+      withoutExplicitOnly
     );
-    expect(catalogue.social).toHaveLength(socialIntegrationList.length);
+    expect(catalogue.social).toHaveLength(withoutExplicitOnly.length);
     expect(catalogue.social.every(({ canConnect }) => canConnect)).toBe(true);
   });
 
@@ -354,7 +381,7 @@ describe('IntegrationManager deployment availability', () => {
     expect(manager.isSocialIntegrationAllowed('x')).toBe(true);
     expect(manager.isSocialIntegrationAllowed('reddit')).toBe(false);
     expect(catalogue.social.map(({ identifier }) => identifier)).toEqual(
-      socialIntegrationList.map(({ identifier }) => identifier)
+      withoutExplicitOnly
     );
     expect(
       catalogue.social.find(({ identifier }) => identifier === 'x')
