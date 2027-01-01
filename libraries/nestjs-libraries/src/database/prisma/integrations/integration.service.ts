@@ -34,6 +34,7 @@ import utc from 'dayjs/plugin/utc';
 import { AutopostRepository } from '@gitroom/nestjs-libraries/database/prisma/autopost/autopost.repository';
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 import { TemporalService } from 'nestjs-temporal-core';
+import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { BadBody } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import {
   getSafeVkGroupSelectionError,
@@ -371,7 +372,10 @@ export class IntegrationService {
         integration.providerIdentifier
       );
 
-      const data = await this.refreshToken(provider, integration.refreshToken!);
+      const data = await this.refreshToken(
+        provider,
+        AuthService.openIntegration(integration).refreshToken!
+      );
 
       if (!data) {
         await this.informAboutRefreshError(
@@ -577,10 +581,11 @@ export class IntegrationService {
       );
     }
 
+    const opened = AuthService.openIntegration(getIntegration);
     let getIntegrationInformation: FetchPageInformationResult;
     try {
       getIntegrationInformation = await provider.fetchPageInformation(
-        getIntegration.token,
+        opened.token,
         data
       );
     } catch (error) {
@@ -622,7 +627,7 @@ export class IntegrationService {
           name: getIntegrationInformation.name,
           inBetweenSteps: false,
           token: getIntegrationInformation.access_token,
-          refreshToken: getIntegration.refreshToken,
+          refreshToken: opened.refreshToken,
           tokenExpiration: getIntegration.tokenExpiration,
           profile: getIntegrationInformation.username,
           ...(getIntegration.providerIdentifier === 'vk-group'
@@ -710,7 +715,7 @@ export class IntegrationService {
       try {
         const loadAnalytics = await integrationProvider.analytics(
           getIntegration.internalId,
-          getIntegration.token,
+          AuthService.openIntegration(getIntegration).token,
           days
         );
         await ioRedis.set(
@@ -818,8 +823,8 @@ export class IntegrationService {
 
     // @ts-ignore
     await getSocialIntegration?.[getAllInternalPlugs.methodName]?.(
-      getIntegration,
-      originalIntegration,
+      AuthService.openIntegration(getIntegration),
+      AuthService.openIntegration(originalIntegration),
       data.post,
       data.information
     );
@@ -845,7 +850,7 @@ export class IntegrationService {
 
     // @ts-ignore
     const process = await integration[getPlugById.plugFunction](
-      getPlugById.integration,
+      AuthService.openIntegration(getPlugById.integration),
       data.postId,
       JSON.parse(getPlugById.data).reduce((all: any, current: any) => {
         all[current.name] = current.value;

@@ -53,6 +53,7 @@ import { PostValidationException } from '@gitroom/backend/api/routes/posts.valid
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
 import { SuperAdminGuard } from '@gitroom/backend/services/auth/super.admin.guard';
 import { timer } from '@gitroom/helpers/utils/timer';
+import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import {
   PostValidationFailure,
@@ -690,12 +691,13 @@ export class PublicIntegrationsController {
 
     while (true) {
       try {
+        const opened = AuthService.openIntegration(getIntegration);
         // @ts-ignore
         const result = await integrationProvider[body.methodName](
-          getIntegration.token,
+          opened.token,
           body.data || {},
           getIntegration.internalId,
-          getIntegration
+          opened
         );
 
         return { output: result };

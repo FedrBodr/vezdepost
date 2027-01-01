@@ -27,6 +27,10 @@ import {
 } from './publication.media.sources';
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 import { timer } from '@gitroom/helpers/utils/timer';
+import {
+  AuthService,
+  SecretUnreadableError,
+} from '@gitroom/helpers/auth/auth.service';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import { WebhooksService } from '@gitroom/nestjs-libraries/database/prisma/webhooks/webhooks.service';
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
@@ -268,13 +272,14 @@ export class PostActivity {
           integration.providerIdentifier
         );
 
+        const opened = this.openForPublishing(integration);
         return getIntegration.comment(
           integration.internalId,
           postId,
           lastPostId,
-          integration.token,
+          opened.token,
           await this.preparePostDetails(integration, posts, getIntegration),
-          integration
+          opened
         );
       })
     );
@@ -329,6 +334,25 @@ export class PostActivity {
     }
   }
 
+  // Nothing was sent yet: fail the post with a reason, otherwise the workflow
+  // reports that it could not confirm the publication
+  private openForPublishing(integration: Integration) {
+    try {
+      return AuthService.openIntegration(integration);
+    } catch (err) {
+      if (!(err instanceof SecretUnreadableError)) {
+        throw err;
+      }
+      console.error(`${err.message}, channel ${integration.id}`);
+      throw new BadBody(
+        integration.providerIdentifier,
+        JSON.stringify({}),
+        Buffer.from('{}'),
+        'We could not read the saved access to this channel, so nothing was published. Please contact support'
+      );
+    }
+  }
+
   private async postSocialInternal(
     integration: Integration,
     posts: Post[],
@@ -378,20 +402,21 @@ export class PostActivity {
       getIntegration
     );
 
+    const opened = this.openForPublishing(integration);
     setHeartbeatDetails(`${integration.providerIdentifier}: publish`);
     const postNow =
       allowPending && getIntegration.postPending
         ? await getIntegration.postPending(
             integration.internalId,
-            integration.token,
+            opened.token,
             mappedPosts,
-            integration
+            opened
           )
         : await getIntegration.post(
             integration.internalId,
-            integration.token,
+            opened.token,
             mappedPosts,
-            integration
+            opened
           );
 
     // Streak reminders are per user (PersonalStreakReminderStarter), so the
@@ -516,9 +541,10 @@ export class PostActivity {
       integration.providerIdentifier
     );
 
-    return this.handleDisconnect(integration, () =>
-      getIntegration.checkPostStatus(integration.token, pendingData, integration)
-    );
+    return this.handleDisconnect(integration, () => {
+      const opened = AuthService.openIntegration(integration);
+      return getIntegration.checkPostStatus(opened.token, pendingData, opened);
+    });
   }
 
   @ActivityMethod()
@@ -528,9 +554,10 @@ export class PostActivity {
     );
 
     return withHeartbeat(async () => {
-      const result = await this.handleDisconnect(integration, () =>
-        getIntegration.finalizePost(integration.token, pendingData, integration)
-      );
+      const result = await this.handleDisconnect(integration, () => {
+        const opened = AuthService.openIntegration(integration);
+        return getIntegration.finalizePost(opened.token, pendingData, opened);
+      });
 
       // The post is already published, so a failed notification must not fail
       // the activity.
@@ -698,6 +725,11 @@ export class PostActivity {
 
       return refresh;
     } catch (err) {
+      // says nothing about the channel: a wrong key would disconnect them all
+      if (err instanceof SecretUnreadableError) {
+        throw err;
+      }
+
       await this._refreshIntegrationService.setBetweenSteps(
         integration,
         (err as Error)?.message || ''
@@ -730,6 +762,11 @@ export class PostActivity {
 
       return refresh;
     } catch (err) {
+      // says nothing about the channel: a wrong key would disconnect them all
+      if (err instanceof SecretUnreadableError) {
+        throw err;
+      }
+
       await this._refreshIntegrationService.setBetweenSteps(
         integration,
         cause || (err as Error)?.message || ''

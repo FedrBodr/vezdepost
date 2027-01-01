@@ -2,7 +2,8 @@ import {
   PrismaRepository,
   PrismaTransaction,
 } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { createHash } from 'crypto';
 import dayjs from 'dayjs';
 import { Integration, Prisma } from '@prisma/client';
@@ -27,6 +28,14 @@ export const isIntegrationProviderConflictError = (
   error !== null &&
   'code' in error &&
   error.code === 'INTEGRATION_PROVIDER_CONFLICT';
+
+// Credentials come here opened. The prefix is reserved for sealed ones, and some
+// of them are answers of a server whose address the user typed in
+const assertOpened = (...credentials: (string | null | undefined)[]) => {
+  if (credentials.some((value) => AuthService.isSealed(value))) {
+    throw new BadRequestException('Invalid credentials');
+  }
+};
 
 @Injectable()
 export class IntegrationRepository {
@@ -185,6 +194,12 @@ export class IntegrationRepository {
   }
 
   async updateIntegration(id: string, params: Partial<Integration>) {
+    assertOpened(
+      params.token,
+      params.refreshToken,
+      params.customInstanceDetails
+    );
+
     const existing = await this._integration.model.integration.findUnique({
       where: {
         organizationId_internalId: {
@@ -340,6 +355,8 @@ export class IntegrationRepository {
     timezone?: number,
     customInstanceDetails?: string
   ) {
+    assertOpened(token, refreshToken, customInstanceDetails);
+
     const postTimes = timezone
       ? {
           postingTimes: JSON.stringify([
