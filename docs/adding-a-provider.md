@@ -69,6 +69,10 @@ All provider logic lives in `libraries/nestjs-libraries/src/integrations/social/
   providers: the manual-reconnect flow (`no.auth.integrations.controller.ts`) and background
   refresh (`refresh.integration.service.ts`) call it to re-resolve the page/group identity —
   without it, a channel with an expired token can only be deleted and re-added.
+- **Providers get an opened channel.** Code that calls a provider passes
+  `AuthService.openIntegration(integration)`, made right at the call; the stored row goes everywhere
+  else. A provider reads `integration.token` and `customInstanceDetails` as usual. A forgotten call
+  does not compile, and `integration.secrets.guard.spec.ts` covers calls by name.
 - **TS visibility:** if a subclass must override a helper (e.g. media upload), the base method must
   be `protected`, not `private`.
 - **Import-time safety:** module-level SDK/client construction must not throw when its env var is
