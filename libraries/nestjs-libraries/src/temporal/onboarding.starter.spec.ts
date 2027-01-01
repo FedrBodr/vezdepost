@@ -12,7 +12,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe('OnboardingStarter', () => {
   it('starts no chain when the hints are turned off', async () => {
-    vi.stubEnv('ONBOARDING_EMAILS_DISABLED', 'true');
+    vi.stubEnv('DISABLE_ONBOARDING_EMAILS', 'true');
     const { starter, start } = createStarter();
 
     await starter.startForNewUser('org-1', 'user-1');
@@ -21,9 +21,9 @@ describe('OnboardingStarter', () => {
   });
 
   it.each(['', 'false'])(
-    'starts the chain when ONBOARDING_EMAILS_DISABLED is "%s"',
+    'starts the chain when DISABLE_ONBOARDING_EMAILS is "%s"',
     async (value) => {
-      vi.stubEnv('ONBOARDING_EMAILS_DISABLED', value);
+      vi.stubEnv('DISABLE_ONBOARDING_EMAILS', value);
       const { starter, start } = createStarter();
 
       await starter.startForNewUser('org-1', 'user-1');

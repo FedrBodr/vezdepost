@@ -47,7 +47,7 @@ describe('OnboardingActivity', () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it('sends nothing for a running chain once the hints are turned off', async () => {
-    vi.stubEnv('ONBOARDING_EMAILS_DISABLED', 'true');
+    vi.stubEnv('DISABLE_ONBOARDING_EMAILS', 'true');
     const { activity, emailService } = createActivity();
 
     await expect(

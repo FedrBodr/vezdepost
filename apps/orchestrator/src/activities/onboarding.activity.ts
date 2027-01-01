@@ -32,7 +32,7 @@ export class OnboardingActivity {
     userId: string,
     step: OnboardingStep
   ): Promise<OnboardingDelivery> {
-    if (process.env.ONBOARDING_EMAILS_DISABLED === 'true') {
+    if (process.env.DISABLE_ONBOARDING_EMAILS === 'true') {
       return [];
     }
 
