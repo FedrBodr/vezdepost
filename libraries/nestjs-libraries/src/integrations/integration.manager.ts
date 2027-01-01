@@ -26,10 +26,6 @@ import { InstagramStandaloneProvider } from '@gitroom/nestjs-libraries/integrati
 import { FarcasterProvider } from '@gitroom/nestjs-libraries/integrations/social/farcaster.provider';
 import { TelegramProvider } from '@gitroom/nestjs-libraries/integrations/social/telegram.provider';
 import { TelegramStoriesProvider } from '@gitroom/nestjs-libraries/integrations/social/telegram.stories.provider';
-import {
-  isTelegramStoriesEnabledForOrg,
-  TELEGRAM_STORIES_IDENTIFIER,
-} from '@gitroom/helpers/utils/telegram.stories.constants';
 import { MaxProvider } from '@gitroom/nestjs-libraries/integrations/social/max.provider';
 import { NostrProvider } from '@gitroom/nestjs-libraries/integrations/social/nostr.provider';
 import { VkProvider } from '@gitroom/nestjs-libraries/integrations/social/vk.provider';
@@ -266,18 +262,22 @@ export class IntegrationManager {
     return this.socialIntegrationAllowlist.allowed.includes(identifier);
   }
 
-  /** Global allowlist plus per-organization rollout flags for new connections. */
+  /** Global allowlist plus the provider's own per-organization rule for new connections. */
   isSocialIntegrationAllowedForOrg(identifier: string, orgId: string) {
     if (!this.isSocialIntegrationAllowed(identifier)) {
       return false;
     }
     return (
-      identifier !== TELEGRAM_STORIES_IDENTIFIER ||
-      isTelegramStoriesEnabledForOrg(
-        process.env.TELEGRAM_STORIES_ORG_IDS,
-        orgId
-      )
+      this.getSocialIntegration(identifier).isAvailableForOrg?.(orgId) ?? true
     );
+  }
+
+  getUnavailableSocialIntegrations(orgId: string) {
+    return socialIntegrationList
+      .map(({ identifier }) => identifier)
+      .filter(
+        (identifier) => !this.isSocialIntegrationAllowedForOrg(identifier, orgId)
+      );
   }
 
   async resolveCapabilitiesV2({

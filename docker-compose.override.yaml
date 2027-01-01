@@ -84,7 +84,7 @@ services:
       MAX_TOKEN: '${MAX_TOKEN:?set in .env}'
       MAX_BOT_NAME: 'se13478462_bot'
       VK_ID: '${VK_ID:?set in .env}'
-      ENABLED_SOCIAL_INTEGRATIONS: 'telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon,pinterest'
+      ENABLED_SOCIAL_INTEGRATIONS: 'telegram,telegram-stories,max,vk,vk-group,linkedin,tumblr,bluesky,wordpress,devto,hashnode,lemmy,nostr,listmonk,discord,mastodon,pinterest,youtube'
       GOOGLE_CLIENT_ID: '${GOOGLE_CLIENT_ID:?set in .env}'
       GOOGLE_CLIENT_SECRET: '${GOOGLE_CLIENT_SECRET:?set in .env}'
       LINKEDIN_CLIENT_ID: '${LINKEDIN_CLIENT_ID:?set in .env}'
@@ -93,6 +93,13 @@ services:
       TUMBLR_CLIENT_SECRET: '${TUMBLR_CLIENT_SECRET:?set in .env}'
       PINTEREST_CLIENT_ID: '${PINTEREST_CLIENT_ID:?set in .env}'
       PINTEREST_CLIENT_SECRET: '${PINTEREST_CLIENT_SECRET:?set in .env}'
+      # Google project of the owner, written by 39-configure-social-app.sh.
+      # Not the GOOGLE_* pair above: that one signs people in.
+      YOUTUBE_CLIENT_ID: '${YOUTUBE_CLIENT_ID:-}'
+      YOUTUBE_CLIENT_SECRET: '${YOUTUBE_CLIENT_SECRET:-}'
+      # Organizations that may connect YouTube, written by
+      # 52-configure-youtube-orgs.sh; "none" closes it for everybody
+      YOUTUBE_ORG_IDS: '${YOUTUBE_ORG_IDS:-none}'
       X_API_KEY: '${X_API_KEY:-}'
       X_API_SECRET: '${X_API_SECRET:-}'
       # OAuth apps of providers that are still request-only; written to .env by

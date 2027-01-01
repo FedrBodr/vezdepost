@@ -48,9 +48,9 @@ const CLAIM_CONTACTS = [
   'mailto:fedrbodr@gmail.com',
 ];
 // The day the new seller and the offer go live.
-const EFFECTIVE = { iso: '2026-12-29', ru: '29 декабря 2026 года', en: 'December 29, 2026' };
+const EFFECTIVE = { iso: '2027-01-01', ru: '1 января 2027 года', en: 'January 1, 2027' };
 // The privacy policy has its own date: it changed with the analytics.
-const PRIVACY_EFFECTIVE = { ru: '31 декабря 2026 года', en: 'December 31, 2026' };
+const PRIVACY_EFFECTIVE = { ru: '1 января 2027 года', en: 'January 1, 2027' };
 
 const publicPages = (): Record<string, string> => {
   const pages: Record<string, string> = {
@@ -618,6 +618,35 @@ describe('privacy policy', () => {
     expect(text).toContain('включая Pinterest');
   });
 
+  it.each([
+    ['ru-RU', 'не отзывает доступ', 'в течение семи дней', 'Вебвизор', 'До выбора канала'],
+    ['en-US', 'does not revoke', 'within seven days', 'Session Replay', 'Until you choose a channel'],
+  ] as const)(
+    'explains the use of YouTube API Services in %s',
+    (locale, revocation, deletion, replay, beforeChoice) => {
+      const { document } = createPrivacy({ locale });
+      const section = document.querySelector('#youtube');
+
+      expect(section?.textContent).toContain('YouTube API Services');
+      expect(section?.textContent).toContain(revocation);
+      expect(section?.textContent).toContain(deletion);
+      // it records the pages, so it sees the channel and its statistics
+      expect(section?.textContent).toContain(replay);
+      expect(section?.textContent).toContain(beforeChoice);
+      // the links the YouTube API policies ask for
+      expect(
+        Array.from(section?.querySelectorAll('a') || []).map((link) =>
+          link.getAttribute('href')
+        )
+      ).toEqual([
+        'https://www.youtube.com/t/terms',
+        'https://policies.google.com/privacy',
+        'https://security.google.com/settings/security/permissions',
+        '#contacts',
+      ]);
+    }
+  );
+
   it('switches immediately, persists the choice, and updates button state', () => {
     const { document, window } = createPrivacy({ locale: 'en-US' });
 
@@ -844,6 +873,19 @@ describe('terms of service and public offer', () => {
       expect(text, key).not.toMatch(/от имени|on behalf of/);
     }
     expect(document.querySelector('.updated')?.textContent).toContain(EFFECTIVE[language]);
+  });
+
+  it.each([
+    ['ru', 'вы соглашаетесь с Условиями использования YouTube'],
+    ['en', 'you agree to the YouTube Terms of Service'],
+  ] as const)('binds people who connect YouTube to its terms in %s', (language, consent) => {
+    const { document } = createTerms({ locale: language === 'ru' ? 'ru-RU' : 'en-US' });
+    const accounts = document.querySelector('#accounts');
+
+    expect(accounts?.textContent).toContain(consent);
+    expect(
+      accounts?.querySelector('a[href="https://www.youtube.com/t/terms"]')
+    ).not.toBeNull();
   });
 
   it.each(['ru', 'en'] as const)('lists every claim contact in the %s refund, disputes and contacts', (language) => {

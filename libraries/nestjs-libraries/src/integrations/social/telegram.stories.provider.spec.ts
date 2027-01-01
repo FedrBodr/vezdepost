@@ -366,6 +366,20 @@ describe('TelegramStoriesProvider', () => {
     expect(deps.api.postStory).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [undefined, false],
+    ['', false],
+    ['org-2, org-1', true],
+    ['org-2', false],
+  ])('TELEGRAM_STORIES_ORG_IDS=%j for org-1 -> %s', (value, expected) => {
+    vi.stubEnv('TELEGRAM_STORIES_ORG_IDS', value);
+    try {
+      expect(make().provider.isAvailableForOrg('org-1')).toBe(expected);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('binds the connection code to the login state of the organization', async () => {
     const { provider, store, deps } = make();
     const { state, codeVerifier } = await provider.generateAuthUrl();

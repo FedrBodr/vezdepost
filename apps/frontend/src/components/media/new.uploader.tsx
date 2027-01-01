@@ -49,6 +49,8 @@ export function useUppyUploader(props: {
   onStart: () => void;
   onEnd: () => void;
   allowedFileTypes: string;
+  /** Keep pictures in their original size, for places where a sharp picture matters. */
+  disableCompression?: boolean;
 }) {
   const setLocked = useLaunchStore((state) => state.setLocked);
   const toast = useToaster();
@@ -273,7 +275,11 @@ export function useUppyUploader(props: {
       });
     }
     // the normalizer resizes on the server, shrinking first would only make it upscale a blurry copy
-    if (!disableImageCompression && !mediaProcessing) {
+    if (
+      !disableImageCompression &&
+      !props.disableCompression &&
+      !mediaProcessing
+    ) {
       uppy2.use(CompressionWrapper, {
         convertTypes: ['image/jpeg', 'image/png', 'image/webp'],
         maxWidth: 1000,

@@ -20,6 +20,10 @@ import {
   TELEGRAM_STORIES_PROVIDER,
   useTelegramStoriesAvailability,
 } from '@gitroom/frontend/components/launches/use.telegram.stories.availability';
+import {
+  useIntegrationsAvailability,
+  withOrgAvailability,
+} from '@gitroom/frontend/components/launches/use.integrations.availability';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import clsx from 'clsx';
 import copy from 'copy-to-clipboard';
@@ -617,6 +621,7 @@ export const AddProviderComponent: FC<{
   const listLayout = !!isMobile || !!compact;
   const { isGeneral, extensionId } = useVariables();
   const { data: storiesAvailability } = useTelegramStoriesAvailability();
+  const { data: orgAvailability } = useIntegrationsAvailability();
   const toaster = useToaster();
   const router = useRouter();
   const fetch = useFetch();
@@ -972,6 +977,9 @@ export const AddProviderComponent: FC<{
           )}
         >
           {social
+            .map((item) =>
+              withOrgAvailability(item, orgAvailability?.unavailable)
+            )
             .filter(
               (item) =>
                 isProviderVisibleInPicker(item, props.invite) &&

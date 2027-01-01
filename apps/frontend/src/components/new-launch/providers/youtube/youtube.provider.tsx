@@ -11,6 +11,7 @@ import { Input } from '@gitroom/react/form/input';
 import { MediumTags } from '@gitroom/frontend/components/new-launch/providers/medium/medium.tags';
 import { MediaComponent } from '@gitroom/frontend/components/media/media.component';
 import { Select } from '@gitroom/react/form/select';
+import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { YoutubePreview } from '@gitroom/frontend/components/new-launch/providers/youtube/youtube.preview';
 const type = [
   {
@@ -39,13 +40,14 @@ const madeForKids = [
 ];
 const YoutubeSettings: FC = () => {
   const { register, control } = useSettings();
+  const t = useT();
   return (
     <div className="flex flex-col">
       <Input label="Title" {...register('title')} maxLength={100} />
       <Select
         label="Type"
         {...register('type', {
-          value: 'public',
+          value: 'private',
         })}
       >
         {type.map((t) => (
@@ -73,7 +75,11 @@ const YoutubeSettings: FC = () => {
           width={1280}
           height={720}
           label="Thumbnail"
-          description="Thumbnail picture (optional)"
+          description={t(
+            'youtube_thumbnail_hint',
+            'JPEG or PNG, 16:9, up to 10 MB'
+          )}
+          disableCompression={true}
           {...register('thumbnail')}
         />
       </div>

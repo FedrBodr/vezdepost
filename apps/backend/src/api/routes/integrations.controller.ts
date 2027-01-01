@@ -195,6 +195,16 @@ export class IntegrationsController {
     };
   }
 
+  // Above '/:id', which would take it for a channel id
+  @Get('/availability')
+  getAvailability(@GetOrgFromRequest() org: Organization) {
+    return {
+      unavailable: this._integrationManager.getUnavailableSocialIntegrations(
+        org.id
+      ),
+    };
+  }
+
   @Post('/:id/settings')
   async updateProviderSettings(
     @GetOrgFromRequest() org: Organization,
