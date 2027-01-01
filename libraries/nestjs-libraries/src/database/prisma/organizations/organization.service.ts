@@ -45,8 +45,8 @@ export class OrganizationService {
     return this._organizationRepository.createMaxUser(id, name, saasName, email);
   }
 
-  canUseInvite(id: string, orgId: string) {
-    return this._organizationRepository.canUseInvite(id, orgId);
+  canInviteNewUser(inviteId: string, orgId: string) {
+    return this._organizationRepository.canInviteNewUser(inviteId, orgId);
   }
 
   addUserToOrg(

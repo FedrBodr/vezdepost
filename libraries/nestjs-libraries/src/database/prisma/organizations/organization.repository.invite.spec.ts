@@ -3,13 +3,18 @@ import { OrganizationRepository } from './organization.repository';
 
 const setup = ({
   usedBy = null as unknown,
-  org = { id: 'org-1', subscription: null } as unknown,
+  first = { id: 'org-1', deletedAt: null } as unknown,
+  subscription = null as unknown,
 } = {}) => {
   const user = {
     findFirst: vi.fn(async () => usedBy),
     update: vi.fn(async () => ({})),
   };
-  const organization = { findFirst: vi.fn(async () => org) };
+  const organization = {
+    findFirst: vi.fn(async ({ orderBy }: any) =>
+      orderBy ? first : { subscription }
+    ),
+  };
   const userOrganization = {
     create: vi.fn(async () => ({ organizationId: 'org-1' })),
   };
@@ -23,50 +28,69 @@ const setup = ({
 
 afterEach(() => vi.unstubAllEnvs());
 
-describe('OrganizationRepository invites', () => {
-  it('lets an unused invite of an existing team be used', async () => {
+describe('OrganizationRepository.canInviteNewUser', () => {
+  it('accepts an unused invite of the first organization', async () => {
     const { repository, user, organization } = setup();
-    expect(await repository.canUseInvite('invite-1', 'org-1')).toBe(true);
+    expect(await repository.canInviteNewUser('invite-1', 'org-1')).toBe(true);
+    // the oldest one, deleted or not; the id decides between equal dates
+    expect(organization.findFirst).toHaveBeenCalledWith({
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, deletedAt: true },
+    });
     expect(user.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { inviteId: 'invite-1' } })
     );
-    expect(organization.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: 'org-1' } })
-    );
+  });
+
+  it('refuses an invite of any other organization', async () => {
+    const { repository } = setup();
+    expect(await repository.canInviteNewUser('invite-1', 'org-2')).toBe(false);
+  });
+
+  it('passes the right to nobody once the first organization is deleted', async () => {
+    const { repository } = setup({
+      first: { id: 'org-1', deletedAt: new Date() },
+    });
+    expect(await repository.canInviteNewUser('invite-1', 'org-1')).toBe(false);
+    expect(await repository.canInviteNewUser('invite-1', 'org-2')).toBe(false);
   });
 
   it('refuses a used invite', async () => {
     const { repository } = setup({ usedBy: { id: 'user-1' } });
-    expect(await repository.canUseInvite('invite-1', 'org-1')).toBe(false);
+    expect(await repository.canInviteNewUser('invite-1', 'org-1')).toBe(false);
   });
 
-  it('refuses an invite of a team that no longer exists', async () => {
-    const { repository } = setup({ org: null });
-    expect(await repository.canUseInvite('invite-1', 'org-1')).toBe(false);
-  });
-
-  it('refuses a team whose plan cannot take members', async () => {
+  it('refuses when the plan cannot take members', async () => {
     vi.stubEnv('STRIPE_PUBLISHABLE_KEY', 'pk');
     const { repository } = setup({
-      org: { id: 'org-1', subscription: { subscriptionTier: 'STANDARD' } },
+      subscription: { subscriptionTier: 'STANDARD' },
     });
-    expect(await repository.canUseInvite('invite-1', 'org-1')).toBe(false);
+    expect(await repository.canInviteNewUser('invite-1', 'org-1')).toBe(false);
   });
+});
 
-  it('keeps adding members as before', async () => {
-    const free = setup();
+describe('OrganizationRepository.addUserToOrg', () => {
+  it('adds a person by an invite of any organization', async () => {
+    const { repository, user, userOrganization } = setup();
     expect(
-      await free.repository.addUserToOrg('user-2', 'invite-1', 'org-1', 'USER')
+      await repository.addUserToOrg('user-2', 'invite-1', 'org-2', 'USER')
     ).toEqual({ organizationId: 'org-1' });
-    expect(free.user.update).toHaveBeenCalledWith({
+    expect(userOrganization.create).toHaveBeenCalledWith({
+      data: { role: 'USER', userId: 'user-2', organizationId: 'org-2' },
+    });
+    expect(user.update).toHaveBeenCalledWith({
       where: { id: 'user-2' },
       data: { inviteId: 'invite-1' },
     });
+  });
 
-    const used = setup({ usedBy: { id: 'user-1' } });
+  it('refuses a used invite', async () => {
+    const { repository, userOrganization } = setup({
+      usedBy: { id: 'user-1' },
+    });
     expect(
-      await used.repository.addUserToOrg('user-2', 'invite-1', 'org-1', 'USER')
+      await repository.addUserToOrg('user-2', 'invite-1', 'org-1', 'USER')
     ).toBe(false);
-    expect(used.userOrganization.create).not.toHaveBeenCalled();
+    expect(userOrganization.create).not.toHaveBeenCalled();
   });
 });

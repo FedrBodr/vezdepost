@@ -405,17 +405,25 @@ export class OrganizationRepository {
     });
   }
 
-  async canUseInvite(id: string, orgId: string) {
-    const organization = await this._organization.model.organization.findFirst({
-      where: {
-        id: orgId,
-      },
+  /**
+   * Where registration is closed, only the first organization of the
+   * installation invites people who have no account. A deleted one still counts
+   * as the first, so the right never passes to another team.
+   */
+  async canInviteNewUser(inviteId: string, orgId: string) {
+    const first = await this._organization.model.organization.findFirst({
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: {
         id: true,
+        deletedAt: true,
       },
     });
 
-    return !!organization && !(await this.isInviteRejected(id, orgId));
+    return (
+      first?.id === orgId &&
+      !first.deletedAt &&
+      !(await this.isInviteRejected(inviteId, orgId))
+    );
   }
 
   private async isInviteRejected(id: string, orgId: string) {

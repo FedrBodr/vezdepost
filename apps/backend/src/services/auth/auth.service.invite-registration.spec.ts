@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import dayjs from 'dayjs';
 import { AuthService as AuthChecker } from '@gitroom/helpers/auth/auth.service';
 import { CreateOrgUserDto } from '@gitroom/nestjs-libraries/dtos/auth/create.org.user.dto';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { AuthService } from './auth.service';
 
 vi.mock('@gitroom/nestjs-libraries/newsletter/newsletter.service', () => ({
@@ -19,7 +20,9 @@ const setup = ({
   };
   const orgs = {
     getCount: vi.fn(async () => organizations),
-    canUseInvite: vi.fn(async () => inviteUsable),
+    canInviteNewUser: vi.fn(
+      async (_id: string, orgId: string) => inviteUsable && orgId === 'org-1'
+    ),
     createOrgAndUser: vi.fn(async () => ({
       id: 'org-2',
       users: [{ user: { id: 'user-2', email: 'new@example.test' } }],
@@ -79,7 +82,8 @@ const fromAnotherServer = () => {
   return token;
 };
 
-beforeEach(() => {
+beforeEach(async () => {
+  await ioRedis.del('invite-registration:invite-1');
   vi.stubEnv('JWT_SECRET', 'test-secret');
   vi.stubEnv('FRONTEND_URL', 'https://app.example.test');
   vi.stubEnv('DISALLOW_PLUS', '');
@@ -109,7 +113,7 @@ describe.each(['LOCAL', 'GOOGLE'])(
       const { register, orgs } = setup();
       const { addedOrg } = await register(invite(), { provider });
 
-      expect(orgs.canUseInvite).toHaveBeenCalledWith('invite-1', 'org-1');
+      expect(orgs.canInviteNewUser).toHaveBeenCalledWith('invite-1', 'org-1');
       expect(orgs.createOrgAndUser).toHaveBeenCalledTimes(1);
       expect(orgs.addUserToOrg).toHaveBeenCalledWith(
         'user-2',
@@ -140,6 +144,9 @@ describe.each(['LOCAL', 'GOOGLE'])(
         'stranger@example.test'
       ));
 
+    it('refuses an invite of an organization that may not invite new people', () =>
+      refused(setup(), invite({ orgId: 'personal-org' })));
+
     it('refuses an invite that is already used or whose team is gone', () =>
       refused(setup({ inviteUsable: false }), invite()));
 
@@ -152,6 +159,53 @@ describe.each(['LOCAL', 'GOOGLE'])(
 );
 
 describe('closed registration', () => {
+  it('adds a person who has an account to any team that invites them', async () => {
+    const { register, users, orgs } = setup();
+    users.getUserByProvider.mockResolvedValue({ id: 'user-1' });
+    await register(invite({ orgId: 'personal-org' }), { provider: 'GOOGLE' });
+
+    expect(orgs.createOrgAndUser).not.toHaveBeenCalled();
+    expect(orgs.addUserToOrg).toHaveBeenCalledWith(
+      'user-1',
+      'invite-1',
+      'personal-org',
+      'USER'
+    );
+  });
+
+  it('creates one account when an invite is used by two people at once', async () => {
+    const { register, orgs } = setup();
+    const link = invite({ email: '' });
+    const results = await Promise.allSettled([
+      register(link, { email: 'first@example.test' }),
+      register(link, { email: 'second@example.test' }),
+    ]);
+
+    expect(results.map((result) => result.status).sort()).toEqual([
+      'fulfilled',
+      'rejected',
+    ]);
+    expect(orgs.createOrgAndUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an invite that opened registration once from opening it again', async () => {
+    const { register, orgs } = setup();
+    const link = invite({ email: '' });
+    await register(link);
+    await expect(
+      register(link, { email: 'second@example.test' })
+    ).rejects.toThrow('Registration is disabled');
+    expect(orgs.createOrgAndUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the invite usable when the account could not be created', async () => {
+    const { register, orgs } = setup();
+    orgs.createOrgAndUser.mockRejectedValueOnce(new Error('database is down'));
+    await expect(register(invite())).rejects.toThrow('database is down');
+    await register(invite());
+    expect(orgs.addUserToOrg).toHaveBeenCalledTimes(1);
+  });
+
   it('compares the invited email without case', async () => {
     const { register, orgs } = setup();
     await register(invite({ email: 'New@Example.test' }));
@@ -185,19 +239,24 @@ describe('closed registration', () => {
 });
 
 describe('open registration', () => {
-  it.each(['', 'false'])(
-    'never looks at the invite when DISABLE_REGISTRATION is "%s"',
-    async (value) => {
+  it.each([
+    ['', 'LOCAL'],
+    ['false', 'LOCAL'],
+    ['', 'GOOGLE'],
+  ])(
+    'never looks at the invite when DISABLE_REGISTRATION is "%s" (%s)',
+    async (value, provider) => {
       vi.stubEnv('DISABLE_REGISTRATION', value);
       const { service, register, orgs } = setup({ inviteUsable: false });
 
-      expect(await service.canRegister('LOCAL')).toBe(true);
-      await register();
-      await register(expired());
-      await register(invite({ email: 'another@example.test' }));
+      expect(await service.canRegister(provider)).toBe(true);
+      await register(undefined, { provider });
+      await register(expired(), { provider });
+      await register(invite({ email: 'another@example.test' }), { provider });
+      await register(invite({ email: 'another@example.test' }), { provider });
 
-      expect(orgs.createOrgAndUser).toHaveBeenCalledTimes(3);
-      expect(orgs.canUseInvite).not.toHaveBeenCalled();
+      expect(orgs.createOrgAndUser).toHaveBeenCalledTimes(4);
+      expect(orgs.canInviteNewUser).not.toHaveBeenCalled();
     }
   );
 });

@@ -14,10 +14,13 @@ import { ForgotReturnPasswordDto } from '@gitroom/nestjs-libraries/dtos/auth/for
 import { EmailService } from '@gitroom/nestjs-libraries/services/email.service';
 import { NewsletterService } from '@gitroom/nestjs-libraries/newsletter/newsletter.service';
 import { FirstTouch } from '@gitroom/helpers/utils/first.touch';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { OnboardingStarter } from '@gitroom/nestjs-libraries/temporal/onboarding.starter';
 
 const ACTIVATION_PURPOSE = 'activate';
 const PASSWORD_RESET_PURPOSE = 'password_reset';
+// not shorter than the lifetime of an invite link
+const INVITE_TTL_SECONDS = 60 * 60 * 24 * 2;
 
 type TeamInvite = {
   email: string;
@@ -49,36 +52,61 @@ export class AuthService {
     return (await this._organizationService.getCount()) === 0;
   }
 
-  // a valid team invite opens registration where it is closed
+  // an invite of the first organization opens registration where it is closed
   async canRegister(provider: string, invite?: boolean | TeamInvite) {
     return (
       (await this.isRegistrationOpen(provider)) ||
       (!!invite &&
         typeof invite !== 'boolean' &&
-        (await this._organizationService.canUseInvite(
+        (await this._organizationService.canInviteNewUser(
           invite.id,
           invite.orgId
         )))
     );
   }
 
-  private async assertCanRegister(
-    provider: string,
-    email: string | undefined,
-    invite?: boolean | TeamInvite
+  /** Creates the account, or throws when registration is closed to this person. */
+  private async createAccount(
+    body: Parameters<OrganizationService['createOrgAndUser']>[0],
+    ip: string,
+    userAgent: string,
+    invite?: boolean | TeamInvite,
+    signupSource?: FirstTouch
   ) {
-    if (await this.isRegistrationOpen(provider)) {
-      return;
+    const create = () =>
+      this._organizationService.createOrgAndUser(
+        body,
+        ip,
+        userAgent,
+        signupSource
+      );
+
+    if (await this.isRegistrationOpen(body.provider)) {
+      return create();
     }
 
-    // an invite sent by email works only for that email
-    const invitedEmail =
-      invite && typeof invite !== 'boolean' ? invite.email : '';
     if (
-      (invitedEmail && invitedEmail.toLowerCase() !== email?.toLowerCase()) ||
-      !(await this.canRegister(provider, invite))
+      !invite ||
+      typeof invite === 'boolean' ||
+      // an invite sent by email works only for that email
+      (invite.email &&
+        invite.email.toLowerCase() !== body.email?.toLowerCase()) ||
+      !(await this.canRegister(body.provider, invite))
     ) {
       throw new Error('Registration is disabled');
+    }
+
+    // one invite opens one account, also for simultaneous requests
+    const claim = `invite-registration:${invite.id}`;
+    if (!(await ioRedis.set(claim, '1', 'EX', INVITE_TTL_SECONDS, 'NX'))) {
+      throw new Error('Registration is disabled');
+    }
+
+    try {
+      return await create();
+    } catch (err) {
+      await ioRedis.del(claim);
+      throw err;
     }
   }
 
@@ -103,12 +131,11 @@ export class AuthService {
           throw new Error('Email already exists');
         }
 
-        await this.assertCanRegister(provider, body.email, addToOrg);
-
-        const create = await this._organizationService.createOrgAndUser(
+        const create = await this.createAccount(
           body,
           ip,
           userAgent,
+          addToOrg,
           signupSource
         );
 
@@ -230,9 +257,7 @@ export class AuthService {
       return user;
     }
 
-    await this.assertCanRegister(provider, providerUser.email, addToOrg);
-
-    const create = await this._organizationService.createOrgAndUser(
+    const create = await this.createAccount(
       {
         company: body.company,
         email: providerUser.email,
@@ -243,6 +268,7 @@ export class AuthService {
       },
       ip,
       userAgent,
+      addToOrg,
       signupSource
     );
 
