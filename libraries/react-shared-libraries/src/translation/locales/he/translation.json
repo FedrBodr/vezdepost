@@ -877,5 +877,7 @@
   "post_now_all_channels": "פרסם עכשיו בכל הערוצים",
   "schedule_post_in_all_channels_question": "הפוסט הזה נוצר עבור יותר מערוץ אחד. האם ברצונך לתזמן את כולם?",
   "schedule_all_channels": "תזמן את כל הערוצים",
-  "only_channel": "רק"
+  "only_channel": "רק",
+  "last_sign_in_method": "הכניסה האחרונה בדפדפן זה: {{method}}",
+  "last_sign_in_new_account": "הכניסה האחרונה בדפדפן זה הייתה בשיטה אחרת: {{method}}. אם תמשיכו, ייווצר חשבון חדש ונפרד."
 }

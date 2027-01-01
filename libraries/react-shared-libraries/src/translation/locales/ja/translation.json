@@ -877,5 +877,7 @@
   "post_now_all_channels": "すべてのチャンネルに今すぐ投稿",
   "schedule_post_in_all_channels_question": "この投稿は複数のチャンネル向けに作成されました。すべてのチャンネルでスケジュールしますか？",
   "schedule_all_channels": "すべてのチャンネルでスケジュール",
-  "only_channel": "このチャンネルのみ:"
+  "only_channel": "このチャンネルのみ:",
+  "last_sign_in_method": "このブラウザでの前回のログイン方法: {{method}}",
+  "last_sign_in_new_account": "このブラウザでの前回のログインは別の方法でした: {{method}}。続行すると、新しい別のアカウントが作成されます。"
 }

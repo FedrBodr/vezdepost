@@ -5,6 +5,11 @@ import { Metadata } from 'next';
 import { isGeneralServerSide } from '@gitroom/helpers/utils/is.general.server.side';
 import Link from 'next/link';
 import { getT } from '@gitroom/react/translation/get.translation.service.backend';
+import { cookies } from 'next/headers';
+import {
+  LOGIN_METHOD_COOKIE,
+  parseLoginMethod,
+} from '@gitroom/helpers/utils/last.login.method';
 import { LoginWithOidc } from '@gitroom/frontend/components/auth/login.with.oidc';
 export const metadata: Metadata = {
   title: `${isGeneralServerSide() ? 'Vezdepost' : 'Gitroom'} Register`,
@@ -31,5 +36,8 @@ export default async function Auth(params: {searchParams: Promise<{provider: str
       );
     }
   }
-  return <Register />;
+  const lastMethod = parseLoginMethod(
+    (await cookies()).get(LOGIN_METHOD_COOKIE)?.value
+  );
+  return <Register lastMethod={lastMethod} />;
 }
