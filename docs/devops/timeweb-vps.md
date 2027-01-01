@@ -84,7 +84,8 @@ Meta (Instagram, partly Facebook) has the same problem since 2027-01: TCP
 connects, TLS goes silent. `docs/server-scripts/53-meta-egress-tunnel.sh` sends
 only the postiz network's Meta traffic into the same tunnel. Look first:
 `vezdepost-meta-egress status`. Back to the direct path:
-`systemctl stop vezdepost-meta-egress`. A plain `curl` to Instagram from the
+`systemctl stop vezdepost-meta-egress` (until the next tunnel restart or reboot;
+`systemctl disable --now` keeps it off and mutes the alert). A plain `curl` to Instagram from the
 host hangs by design, test with `curl -4 --interface tg`.
 
 ---

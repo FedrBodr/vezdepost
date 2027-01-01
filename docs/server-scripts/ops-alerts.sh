@@ -109,7 +109,13 @@ meta_flag=keep
 if ! systemctl is-enabled --quiet vezdepost-meta-egress 2>/dev/null; then
   rm -f "$STATE_DIR/meta-bad" "$STATE_DIR/meta-down"
 elif [[ "$deploying" == false ]] && docker exec postiz true 2>/dev/null; then
-  if meta_reason=$(vezdepost-meta-egress check 2>&1); then
+  # a hung docker must not hold the other alerts; a file, because a pipe would
+  # wait for a child that outlives the limit
+  meta_rc=0
+  timeout -k 5 90 vezdepost-meta-egress check > "$STATE_DIR/meta-check" 2>&1 || meta_rc=$?
+  meta_reason=$(tail -n 1 "$STATE_DIR/meta-check" | sed 's/^ *//')
+  [[ $meta_rc != 124 && $meta_rc != 137 ]] || meta_reason='проверка не уложилась в 90 секунд'
+  if [[ $meta_rc == 0 ]]; then
     rm -f "$STATE_DIR/meta-bad"
     if [[ -f "$STATE_DIR/meta-down" ]]; then
       add_line '✅ Meta через туннель ЕС: снова отвечает'
@@ -118,7 +124,7 @@ elif [[ "$deploying" == false ]] && docker exec postiz true 2>/dev/null; then
   elif [[ ! -f "$STATE_DIR/meta-bad" ]]; then
     touch "$STATE_DIR/meta-bad"
   elif [[ ! -f "$STATE_DIR/meta-down" ]]; then
-    add_line "🚨 Сбой настройки «Meta через туннель ЕС»: Facebook, Instagram и Threads могут не публиковаться. Причина: $(tail -n 1 <<< "$meta_reason" | sed 's/^ *//'). Подробности: vezdepost-meta-egress status. Вернуть прямой путь: systemctl stop vezdepost-meta-egress"
+    add_line "🚨 Сбой настройки «Meta через туннель ЕС»: Facebook, Instagram и Threads могут не публиковаться. Причина: $meta_reason. Подробности: vezdepost-meta-egress status. Вернуть прямой путь: systemctl stop vezdepost-meta-egress"
     meta_flag=set
   fi
 fi

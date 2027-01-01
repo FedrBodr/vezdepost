@@ -94,6 +94,9 @@ STUB
   cat >"$CASE/bin/systemctl" <<'STUB'
 #!/usr/bin/env bash
 echo "systemctl $*" >>"$CASE/calls"
+if [[ -e $CASE/kill-in-rollback && "$*" == 'stop vezdepost-meta-egress' ]]; then
+  for s in HUP TERM INT; do kill -"$s" "$(cat "$META_EGRESS_ROOT"/root/backups/*/pid)"; done
+fi
 words=(); now=
 for w in "$@"; do case $w in --now) now=1 ;; -q | --quiet | --no-pager) ;; *) words+=("$w") ;; esac; done
 unit=$META_EGRESS_ROOT/etc/systemd/system/vezdepost-meta-egress.service
@@ -121,7 +124,9 @@ STUB
 #!/usr/bin/env bash
 [[ ! -s $CASE/bad || ! "$*" =~ $(cat "$CASE/bad") ]] || { echo 000; exit; }
 if grep -q '^1010:' "$CASE/rules" && [[ -s $CASE/bad-after && "$*" =~ $(cat "$CASE/bad-after") ]]; then
-  [[ ! -e $CASE/kill-after ]] || kill -"$(cat "$CASE/kill-after")" "$(cat "$META_EGRESS_ROOT"/root/backups/*/pid)"
+  # one signal or several at once, as when a session dies
+  [[ ! -e $CASE/kill-after ]] || for s in $(cat "$CASE/kill-after"); do kill -"$s" "$(cat "$META_EGRESS_ROOT"/root/backups/*/pid)"; done
+  [[ ! -e $CASE/timer-was-here ]] || touch "$(ls -d "$META_EGRESS_ROOT"/root/backups/*)/rolled-back"
   echo 000; exit
 fi
 [[ ! -e $CASE/touch-conf ]] || ! grep -q '^1010:' "$CASE/rules" || echo '# edited' >>"$META_EGRESS_ROOT/etc/amnezia/amneziawg/tg.conf"
@@ -215,6 +220,7 @@ test_more_refusals() {
   setup_case conf-has-meta; sed 's|104.18.41.41/32|57.144.0.0/14|' "$ROOT/etc/amnezia/amneziawg/tg.conf" >"$CASE/c"; cp "$CASE/c" "$ROOT/etc/amnezia/amneziawg/tg.conf"; refused
   setup_case no-tunnel-unit; rm "$CASE/active/awg-quick@tg"; refused
   setup_case save-config; echo 'SaveConfig = true' >>"$ROOT/etc/amnezia/amneziawg/tg.conf"; refused
+  setup_case save-config-indented; printf ' \tSaveConfig=true\n' >>"$ROOT/etc/amnezia/amneziawg/tg.conf"; refused
   setup_case docker-broken; DOCKER_BROKEN=1 refused
   setup_case pending; touch "$CASE/active/$UNIT-deadman.timer"; refused
 }
@@ -231,6 +237,21 @@ test_rollback_after_more_late_failures() {
   setup_case peer-loses; PEER_LOSES=157.240.0.0/17 rolled_back; has 'not what was written' out 'the written list is read back'
   setup_case up-fails; BAD_ROUTE=157.240.192.0/18 rolled_back
   setup_case signal; echo 'container .*threads' >"$CASE/bad-after"; echo TERM >"$CASE/kill-after"; rolled_back
+}
+
+test_more_signals_do_not_stop_the_rollback() {
+  setup_case signals
+  echo 'container .*threads' >"$CASE/bad-after"; echo 'TERM HUP INT' >"$CASE/kill-after"; touch "$CASE/kill-in-rollback"
+  rolled_back
+  ls "$ROOT"/root/backups/*/rolled-back >/dev/null 2>&1 || fail 'the rollback must reach its end'
+}
+
+test_no_second_rollback_after_the_timer() {
+  setup_case woken
+  echo 'container .*threads' >"$CASE/bad-after"; touch "$CASE/timer-was-here"
+  if run apply; then fail 'apply must fail'; fi
+  hasnt 'systemctl stop vezdepost-meta-egress' calls 'the timer has already rolled back, another setup may be running by now'
+  ! ls "$ROOT"/root/backups/*/rollback.log >/dev/null 2>&1 || fail 'no second rollback'
 }
 
 test_dropped_output_rolls_back() {
@@ -273,6 +294,9 @@ test_repeat_is_harmless() {
   state >"$CASE/before"; : >"$CASE/calls"
   run apply || fail 'repeat failed'
   unchanged 'repeat changes nothing'; hasnt 'awg set' calls 'no needless peer writes'; hasnt 'systemd-run' calls 'no timer'
+  rm "$CASE/enabled/$UNIT"
+  run apply || fail 'repeat with the autostart off failed'
+  unchanged 'repeat turns the autostart on again and changes nothing else'; hasnt 'awg set' calls 'no needless peer writes'
   echo 'container .*threads' >"$CASE/bad"
   if run apply; then fail 'repeat must report the failure'; fi
   unchanged 'a failed repeat must keep the working setup'
@@ -392,6 +416,8 @@ test_check_and_status() {
   broken "$CASE/allowed" '/163.70/d' 'a peer without a net' 'the peer does not accept'
   broken "$CASE/mangle" '/163.70/d' 'missing MSS rules' 'MSS rules are missing'
   broken "$ROOT/etc/amnezia/amneziawg/tg.conf" 's|104.18.41.41/32|163.70.128.0/17|' 'Meta nets in tg.conf' 'tg.conf'
+  mv "$ROOT/etc/amnezia/amneziawg/tg.conf" "$CASE/conf"; if run check; then fail 'an unreadable tg.conf is not a clean one'; fi
+  has 'cannot read tg.conf' out 'names the reason'; mv "$CASE/conf" "$ROOT/etc/amnezia/amneziawg/tg.conf"
   rm "$CASE/active/$UNIT"; if run check; then fail 'check sees a stopped unit'; fi; touch "$CASE/active/$UNIT"
   run check || fail 'check passes again'
   no_surprises

@@ -15,7 +15,8 @@
 #
 # A systemd unit restores the setup after a reboot or a restart of the tunnel.
 # If the tunnel dies, Meta stops answering and ops-alerts.sh reports it; back to
-# the direct path: systemctl stop vezdepost-meta-egress
+# the direct path: systemctl stop vezdepost-meta-egress (until the next restart of
+# the tunnel or reboot; for good: systemctl disable --now, which mutes the alert)
 #
 # Run from a file, not stdin:
 #   bash 53-meta-egress-tunnel.sh apply     rolls back by itself on any failure
@@ -175,10 +176,14 @@ complete() { # Docker network: says what is missing
   inbound_ok || { echo '  replies to inbound connections would not use the uplink'; return 1; }
 }
 conf_clean() { # script 51 saves the whole live list, ours included, into tg.conf
-  ! grep -qF -f <(nets) "$CONF" || {
-    echo "  Meta nets are in tg.conf: a tunnel restart would route them for the whole host; delete them from AllowedIPs there"
-    return 1
-  }
+  local rc=0
+  grep -qF -f <(nets) "$CONF" || rc=$?
+  case $rc in
+    1) return 0 ;;
+    0) echo '  Meta nets are in tg.conf: a tunnel restart would route them for the whole host; delete them from AllowedIPs there' ;;
+    *) echo '  cannot read tg.conf' ;;
+  esac
+  return 1
 }
 unit_network() { sed -n 's/^ExecStart=.* up //p' "$UNIT_FILE" 2>/dev/null || true; }
 
@@ -248,6 +253,8 @@ rollback() { # backup folder
   local b=$1
   set +e
   trap '' INT TERM HUP PIPE
+  # a hung apply that woke up after the timer did the work
+  [ ! -f "$b/rolled-back" ] || { echo 'META_EGRESS_ROLLED_BACK earlier, by the timer' >&2; return; }
   {
     date -u
     systemctl stop "$UNIT"
@@ -297,7 +304,7 @@ preflight() { # changes nothing; sets NETWORK
     fail 'strict rp_filter would drop the replies coming through the tunnel'
   # the unit hangs on this one; SaveConfig would write the Meta nets into tg.conf
   systemctl is-active --quiet "awg-quick@$IFACE" || fail "awg-quick@$IFACE is not active"
-  ! grep -qi '^SaveConfig *= *true' "$CONF" || fail 'tg.conf has SaveConfig = true'
+  ! grep -qi '^[[:space:]]*SaveConfig[[:space:]]*=[[:space:]]*true' "$CONF" || fail 'tg.conf has SaveConfig = true'
   systemctl is-active --quiet "$INBOUND_UNIT" || fail "$INBOUND_UNIT (script 33) is not active"
   inbound_ok || fail 'replies to inbound connections would not use the uplink'
   conf_clean || fail 'clean tg.conf first'
@@ -338,6 +345,11 @@ apply() {
   preflight
   if cmp -s "$0" "$SELF" && [ "$(unit_network)" = "$NETWORK" ] && complete "$NETWORK" >/dev/null; then
     verify "$NETWORK" || fail 'the setup is in place but does not answer; nothing was changed'
+    if ! systemctl is-enabled --quiet "$UNIT"; then # a reboot would send Meta direct, without an alert
+      systemctl enable "$UNIT"
+      echo 'META_EGRESS_OK already in place, the autostart was off and is on again'
+      return
+    fi
     echo 'META_EGRESS_OK already in place, nothing changed'
     return
   fi
@@ -401,7 +413,7 @@ undo() {
   systemctl daemon-reload
   [ -z "$(leftovers)" ] || fail "undo is incomplete: $(leftovers | paste -sd';' -)"
   probe host https://api.telegram.org/ 2 || fail 'removed, but Telegram does not answer: check the tunnel'
-  conf_clean || fail 'removed, but tg.conf needs cleaning'
+  conf_clean || fail 'removed, but tg.conf needs attention'
   echo 'META_EGRESS_REMOVED Meta goes direct'
 }
 check() { # for ops-alerts.sh: in place, and Meta answers postiz at least once in three tries
