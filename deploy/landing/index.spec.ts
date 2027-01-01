@@ -1087,16 +1087,6 @@ describe('tariffs on the landing and in the offer', () => {
     expect(answer).toMatch(postsPerMonth(language));
   });
 
-  // countPostsFromDay counts Post rows: one per channel and per thread part.
-  it.each(languages)('explains in %s that every channel is a separate publication', (language) => {
-    const rule =
-      language === 'ru'
-        ? /в три канала.*три публикации.*(комментарий|часть цепочки).*отдельн/i
-        : /three channels.*three publications.*(comment|thread).*separate/i;
-    expect(normalize(landing(language).document.querySelector('#pricing')?.textContent)).toMatch(rule);
-    expect(offerPrice(language)).toMatch(rule);
-  });
-
   it.each(languages)('says in %s that payments are off and the launch is announced in advance', (language) => {
     const off =
       language === 'ru' ? /оплата( в сервисе)? (ещё )?не включена/i : /payments are not (enabled|open) yet/i;
@@ -1124,13 +1114,51 @@ describe('tariffs on the landing and in the offer', () => {
     );
   });
 
-  it.each(languages)('defines a publication next to the limit in the %s offer and FAQ', (language) => {
-    const definition =
+  // Approved on 2027-01-01. countPostsFromDay still counts thread parts: WOK-1143.
+  it.each(languages)('defines a publication the same way everywhere in %s', (language) => {
+    const definition = {
+      ru: 'Публикация — это выход поста в одном канале: один пост в три канала — это три публикации. Комментарии к посту и следующие части цепочки отдельно не считаются.',
+      en: 'A publication is a post going out in one channel: one post sent to three channels is three publications. Comments on a post and the next parts of a thread are not counted separately.',
+    }[language];
+    const limit =
       language === 'ru'
-        ? /до 50 публикаций в месяц\. Публикация — это выход поста в одном канале: один пост в три канала — это три публикации\./
-        : /up to 50 publications (a|per) month\. A publication is a post going out in one channel: one post sent to three channels is three publications\./;
-    expect(faq(language)).toMatch(definition);
-    expect(offerPrice(language)).toMatch(definition);
+        ? /до 50 публикаций в месяц\. $/
+        : /up to 50 publications (a|per) month\. $/;
+    const texts: Record<string, string> = {
+      pricing: pricing(language),
+      faq: faq(language),
+      offer: offerPrice(language),
+    };
+    if (language === 'ru') texts.llms = llmsPrice();
+    for (const [place, text] of Object.entries(texts)) {
+      expect(text, place).toContain(definition);
+      expect(text, place).not.toMatch(/считается отдельн|is a separate publication/i);
+    }
+    for (const place of ['faq', 'offer']) {
+      expect(texts[place].split(definition)[0], place).toMatch(limit);
+    }
+  });
+
+  it.each([
+    ['ru', 'Честно: сейчас серверы оплачены из кармана автора. Платные тарифы покроют расходы на серверы и оплатят время человека, который делает и поддерживает сервис. Инвесторов у проекта нет, код открыт.'],
+    ['en', 'Honestly: right now the author pays for the servers out of pocket. Paid plans will cover the server costs and pay for the time of the person who builds and maintains the service. The project has no investors, and the code is open.'],
+  ] as const)('says in %s what the paid plans pay for', (language, text) => {
+    expect(
+      normalize(landing(language).document.querySelector('.honest')?.textContent)
+    ).toBe(text);
+    expect(faq(language)).toContain(text.split('. ')[1]);
+  });
+
+  it('promises nowhere a price without markup or for the servers only', () => {
+    const pages = {
+      ...publicPages(),
+      'llms.txt': readFileSync(join(process.cwd(), 'deploy/landing/llms.txt'), 'utf8'),
+    };
+    for (const [page, text] of Object.entries(pages)) {
+      expect(text, page).not.toMatch(
+        /наценк|(no|or|without) markup|не бизнес|not a business|только (серверы|стоимость серверов)|server costs only|автору (сейчас )?ничего не нужно|nothing is needed now|одна такая зарплата|one such role/i
+      );
+    }
   });
 
   it.each(languages)('keeps the early users promise the same in %s', (language) => {
