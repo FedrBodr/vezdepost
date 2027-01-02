@@ -42,6 +42,12 @@ export abstract class PaymentProviderAbstract {
   // Apply a validated webhook event to our subscriptions
   abstract processWebhook(event: any): Promise<any>;
 
+  // Names of the empty settings without which a payment does not become a
+  // subscription, the webhook secret included
+  missingSettings(): string[] {
+    return [];
+  }
+
   protected notSupported(): never {
     throw new HttpException(
       `This action is not supported on ${this.platform}`,

@@ -132,6 +132,14 @@ describe('production configuration', () => {
     expect(readRootFile('Dockerfile.vezdepost')).toContain('COPY . /app');
   });
 
+  it('links the app to the source code of the deployed branch', () => {
+    const override = readRootFile('docker-compose.override.yaml');
+
+    expect(override).toContain(
+      "SOURCE_CODE_URL: '${SOURCE_CODE_URL:-https://github.com/FedrBodr/vezdepost/tree/prod}'"
+    );
+  });
+
   it('keeps YouTube closed until an organization is listed', () => {
     const base = readRootFile('docker-compose.yaml');
     const override = readRootFile('docker-compose.override.yaml');

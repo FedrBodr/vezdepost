@@ -169,10 +169,10 @@ async function expectNoWallPost(
 }
 
 describe('PostActivity VK Group OAuth publishing', () => {
-  const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
-
   beforeEach(() => {
-    delete process.env.STRIPE_SECRET_KEY;
+    vi.stubEnv('BILLING_PROVIDER', '');
+    vi.stubEnv('STRIPE_PUBLISHABLE_KEY', '');
+    vi.stubEnv('STRIPE_SECRET_KEY', '');
     vi.clearAllMocks();
     vi.mocked(axios.post).mockReset();
     vi.mocked(authorizeMediaSource).mockResolvedValue(undefined);
@@ -190,11 +190,7 @@ describe('PostActivity VK Group OAuth publishing', () => {
   });
 
   afterEach(() => {
-    if (stripeSecretKey === undefined) {
-      delete process.env.STRIPE_SECRET_KEY;
-    } else {
-      process.env.STRIPE_SECRET_KEY = stripeSecretKey;
-    }
+    vi.unstubAllEnvs();
   });
 
   it('publishes stored media with the user token through the exact VK photo sequence', async () => {

@@ -378,8 +378,9 @@ beforeEach(async () => {
   vi.stubEnv('JWT_SECRET', 'test-secret');
   vi.stubEnv('NEXT_PUBLIC_BACKEND_URL', 'https://api.test');
   vi.stubEnv('FRONTEND_URL', 'https://app.test');
-  vi.stubEnv('STRIPE_SECRET_KEY', '');
+  vi.stubEnv('BILLING_PROVIDER', '');
   vi.stubEnv('STRIPE_PUBLISHABLE_KEY', '');
+  vi.stubEnv('STRIPE_SECRET_KEY', '');
   vi.stubEnv('OPENAI_OAUTH_CLIENT_ID', 'openai');
   vi.spyOn(oauth as any, 'allowsEmailClaims').mockReturnValue(true);
 

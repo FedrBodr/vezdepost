@@ -13,6 +13,7 @@ import {
   AbilityPolicy,
   CHECK_POLICIES_KEY,
 } from '@gitroom/backend/services/auth/permissions/permissions.ability';
+import { isBillingEnabled } from '@gitroom/helpers/utils/is.billing.enabled';
 import { Organization } from '@prisma/client';
 import { Request } from 'express';
 import { SubscriptionException } from './permission.exception.class';
@@ -60,7 +61,7 @@ export class PoliciesGuard implements CanActivate {
 
     if (item) {
       // without billing there is nothing to pay for: it is about the role
-      if (!process.env.STRIPE_PUBLISHABLE_KEY) {
+      if (!isBillingEnabled()) {
         throw new HttpException(
           'Only an admin of the organization can do this',
           403

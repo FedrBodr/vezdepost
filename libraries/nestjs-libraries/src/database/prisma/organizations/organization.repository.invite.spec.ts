@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OrganizationRepository } from './organization.repository';
 
 const setup = ({
@@ -27,6 +27,11 @@ const setup = ({
   return { repository, user, organization, userOrganization };
 };
 
+beforeEach(() => {
+  vi.stubEnv('BILLING_PROVIDER', '');
+  vi.stubEnv('STRIPE_PUBLISHABLE_KEY', '');
+  vi.stubEnv('STRIPE_SECRET_KEY', '');
+});
 afterEach(() => vi.unstubAllEnvs());
 
 describe('OrganizationRepository.canInviteNewUser', () => {
