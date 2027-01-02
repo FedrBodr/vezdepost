@@ -7,6 +7,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
 import React from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import i18next from '@gitroom/react/translation/i18next';
@@ -59,4 +60,12 @@ it('changes the language of /m and marks it as chosen', async () => {
   expect(document.cookie).toContain('i18next-source=chosen');
   // not mounted anew: what is being written stays
   expect(screen.getByRole('textbox')).toBe(screenBefore);
+});
+
+it('asks browsers not to translate /m', () => {
+  render(<MobileLayoutComponent>пост</MobileLayoutComponent>);
+  expect(screen.getByText('пост').closest('[translate="no"]')).toBeTruthy();
+  expect(
+    readFileSync('apps/frontend/src/app/(app)/(mobile)/m/layout.tsx', 'utf8')
+  ).toContain("google: 'notranslate'");
 });

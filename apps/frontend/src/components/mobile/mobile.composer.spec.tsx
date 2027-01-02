@@ -54,8 +54,15 @@ vi.mock(
     const { default: ru } = await import(
       '@gitroom/react/translation/locales/ru/translation.json'
     );
-    const t = (key: string, fallback: string) =>
-      (ru as Record<string, string>)[key] || fallback;
+    const t = (
+      key: string,
+      fallback: string,
+      values: Record<string, string> = {}
+    ) =>
+      ((ru as Record<string, string>)[key] || fallback).replace(
+        /{{(\w+)}}/g,
+        (_, name) => values[name]
+      );
     return { useT: () => t };
   }
 );
@@ -244,7 +251,9 @@ describe('the post while another tab of /m is open', () => {
     );
     go('post');
     expect(textbox().value).toBe('');
-    expect(screen.getByText('✅ Ушло: Канал')).toBeTruthy();
+    expect(
+      screen.getByText('Отправляем: Канал. Результат на вкладке «Посты»')
+    ).toBeTruthy();
   });
 
   it('sends once', () => {
@@ -438,6 +447,10 @@ describe('the draft after a reload', () => {
     expect(
       screen.getByText('Файл не успел загрузиться — добавьте его ещё раз')
     ).toBeTruthy();
+    pick('a.jpg');
+    expect(
+      screen.queryByText('Файл не успел загрузиться — добавьте его ещё раз')
+    ).toBeNull();
   });
 });
 

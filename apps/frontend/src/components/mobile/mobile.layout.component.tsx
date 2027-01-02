@@ -34,7 +34,12 @@ export const MobileLayoutComponent: FC<{ children: ReactNode }> = ({
         <Toaster />
         <MobileQueryNotice />
         <ContinueProvider />
-        <div className="min-h-screen bg-newBgColor text-newTextColor flex flex-col pt-[env(safe-area-inset-top)]">
+        <div
+          // the offer of Chrome to translate covers the header and the
+          // translation turns the letters of the formatting buttons into words
+          translate="no"
+          className="min-h-screen bg-newBgColor text-newTextColor flex flex-col pt-[env(safe-area-inset-top)]"
+        >
           <header className="flex items-center justify-between px-[16px] h-[56px]">
             <div className="scale-50 origin-left -ms-[10px]">
               <Logo />

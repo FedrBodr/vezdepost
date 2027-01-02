@@ -34,6 +34,7 @@ import {
   localDateTimeToIso,
   QuickPostDraft,
   QuickPostMedia,
+  QuickPostSchedule,
   toQuickPostBody,
 } from '@gitroom/frontend/components/mobile/quick.post.request';
 
@@ -42,6 +43,8 @@ const CHANNELS_KEY = 'vz-mobile-channels';
 export type Result = {
   published: { id: string; name: string }[];
   failed: { id: string; name: string; error: string }[];
+  /** What was asked for; the draft itself is emptied after a success. */
+  schedule: QuickPostSchedule;
 };
 
 const readStoredChannels = (): string[] => {
@@ -171,7 +174,19 @@ const Composer: FC<{ storageKey: string | null; children: ReactNode }> = ({
       })),
     []
   );
-  const attachments = useMobileAttachments(addMedia);
+  const files = useMobileAttachments(addMedia);
+  const { add: addFiles } = files;
+  // The person is adding the lost file again, the reminder has done its work.
+  const add = useCallback(
+    (picked: File[]) => {
+      if (picked.length) {
+        setUnfinished(false);
+      }
+      addFiles(picked);
+    },
+    [addFiles]
+  );
+  const attachments = useMemo(() => ({ ...files, add }), [files, add]);
   const { pending, clearErrors, cancelAll, resume } = attachments;
   const processing = pending
     .filter(({ phase, mediaId }) => phase === 'processing' && mediaId)
@@ -423,8 +438,8 @@ const Composer: FC<{ storageKey: string | null; children: ReactNode }> = ({
         );
         return;
       }
-      const outcome = (await response.json()) as Result;
-      setResult(outcome);
+      const outcome = (await response.json()) as Omit<Result, 'schedule'>;
+      setResult({ ...outcome, schedule: draft.schedule });
       goal('mobile_quick_post_sent');
       if (outcome.failed.length === 0) {
         reset();

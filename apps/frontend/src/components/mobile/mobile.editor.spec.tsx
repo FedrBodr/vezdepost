@@ -266,6 +266,13 @@ describe('MobileEditor panel', () => {
       [7, 'mailto:a@b.ru'],
       [7, 'tel:123'],
       [7, 'evil.app:run'],
+      [{ from: 8, to: 11 }, 'привет мир'],
+      [7, 'abc'],
+      [7, 'a@b.ru'],
+      [7, 'http://'],
+      [7, 'http://localhost:3000'],
+      [7, '192.168.0.1'],
+      [7, '1.5'],
     ] as const) {
       act(() => {
         editor.commands.setTextSelection(selection);
@@ -298,6 +305,71 @@ describe('MobileEditor panel', () => {
     expect(
       document.querySelector('form input') as HTMLInputElement | null
     ).toBeNull();
+  });
+
+  it('accepts a Cyrillic domain', async () => {
+    const { editor, onChange } = await setup();
+    act(() => {
+      editor.commands.setTextSelection({ from: 8, to: 11 });
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Ссылка' }));
+    fireEvent.change(screen.getByLabelText('Адрес ссылки'), {
+      target: { value: 'пример.рф' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Готово' }));
+    expect(lastHtml(onChange)).toContain('href="https://пример.рф">мир</a>');
+  });
+
+  it.each([
+    // the text was the address itself
+    ['https://old.ru', 'https://vezdepost.ru/blog'],
+    ['old.ru', 'https://vezdepost.ru/blog'],
+    // own words stay
+    ['наш сайт', 'наш сайт'],
+  ])('a new address of the link «%s» leaves the text «%s»', async (was, is) => {
+    const { editor, onChange } = await setup(
+      `<p>Сайт <a href="https://old.ru"><strong>${was}</strong></a> тут</p>`
+    );
+    act(() => {
+      editor.commands.setTextSelection(8);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Ссылка' }));
+    fireEvent.change(screen.getByLabelText('Адрес ссылки'), {
+      target: { value: 'vezdepost.ru/blog' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Готово' }));
+    expect(lastHtml(onChange)).toBe(
+      `<p>Сайт <a target="_blank" rel="noopener noreferrer nofollow" href="https://vezdepost.ru/blog"><strong>${is}</strong></a> тут</p>`
+    );
+  });
+
+  it('sits on the publish button while the keyboard is open', async () => {
+    const viewport = Object.assign(new EventTarget(), {
+      height: window.innerHeight - 300,
+      offsetTop: 0,
+    });
+    vi.stubGlobal('visualViewport', viewport);
+    try {
+      render(<MobileEditor html="" onChange={vi.fn()} dockOffset={90} />);
+      const dom = await waitFor(() => {
+        const found = document.querySelector('.ProseMirror') as any;
+        expect(found?.editor).toBeTruthy();
+        return found;
+      });
+      act(() => void dom.editor.emit('focus', { editor: dom.editor }));
+      const dock = screen.getByRole('toolbar').parentElement!;
+      expect(dock.className).toContain('fixed');
+      expect(dock.style.bottom).toBe('390px');
+
+      // the address field takes the focus and stays above the button too
+      fireEvent.click(screen.getByRole('button', { name: 'Ссылка' }));
+      act(() => void dom.editor.emit('blur', { editor: dom.editor }));
+      const sheet = document.querySelector('form')!.parentElement!;
+      expect(sheet.className).toContain('fixed');
+      expect(sheet.style.bottom).toBe('390px');
+    } finally {
+      vi.stubGlobal('visualViewport', undefined);
+    }
   });
 
   it.each(['vezdepost.ru:8080', 'vezdepost.ru:8080/x?a=1'])(
