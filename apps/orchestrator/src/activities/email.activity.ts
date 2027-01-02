@@ -3,6 +3,10 @@ import { Activity, ActivityMethod } from 'nestjs-temporal-core';
 import { EmailService } from '@gitroom/nestjs-libraries/services/email.service';
 import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
+import {
+  DigestEmail,
+  NotificationService,
+} from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
 import { StreakService } from '@gitroom/nestjs-libraries/database/prisma/streak/streak.service';
 
 @Injectable()
@@ -14,7 +18,8 @@ export class EmailActivity {
     private _emailService: EmailService,
     private _organizationService: OrganizationService,
     private _usersService: UsersService,
-    private _streakService: StreakService
+    private _streakService: StreakService,
+    private _notificationService: NotificationService
   ) {}
 
   @ActivityMethod()
@@ -37,6 +42,11 @@ export class EmailActivity {
       sendTo,
       replyTo
     );
+  }
+
+  @ActivityMethod()
+  async sendDigestEmail(digest: DigestEmail) {
+    return this._notificationService.sendDigestEmail(digest);
   }
 
   @ActivityMethod()
