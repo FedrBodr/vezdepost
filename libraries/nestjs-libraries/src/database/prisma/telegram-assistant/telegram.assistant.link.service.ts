@@ -80,6 +80,9 @@ export class TelegramAssistantLinkService {
     }
     await this._store.del(codeKey(code));
     const { userId, organizationId } = JSON.parse(raw);
+    if (!(await this._repository.isActiveMember(userId, organizationId))) {
+      return null;
+    }
     const link = await this._repository.upsertLink(
       transport,
       String(messengerUserId),

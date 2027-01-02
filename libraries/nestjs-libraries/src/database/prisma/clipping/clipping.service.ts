@@ -374,9 +374,14 @@ export class ClippingService {
   }
 
   async getWidgetTicket(ticket: string) {
-    return JSON.parse(
+    const found = JSON.parse(
       (await ioRedis.get(`clippingTicket:${ticket}`)) || 'null'
     ) as { org: string; id: string } | null;
+    if (!found) {
+      return null;
+    }
+    const organization = await this._organizationService.getOrgById(found.org);
+    return organization && !organization.deletedAt ? found : null;
   }
 
   getClippings(org: string, page: number) {

@@ -14,6 +14,8 @@ import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prism
 import { resolveUserCalendarZone } from '@gitroom/nestjs-libraries/database/prisma/users/user-timezone';
 import type { UserCalendarZone } from '@gitroom/nestjs-libraries/database/prisma/users/user-timezone';
 import { IntegrationRepository } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.repository';
+import { OAuthRepository } from '@gitroom/nestjs-libraries/database/prisma/oauth/oauth.repository';
+import { TelegramAssistantLinkRepository } from '@gitroom/nestjs-libraries/database/prisma/telegram-assistant/telegram.assistant.link.repository';
 import { NotificationService } from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
 
 @Injectable()
@@ -22,7 +24,9 @@ export class UsersService {
     private _usersRepository: UsersRepository,
     private _organizationRepository: OrganizationRepository,
     private _integrationRepository: IntegrationRepository,
-    private _notificationService: NotificationService
+    private _notificationService: NotificationService,
+    private _oauthRepository: OAuthRepository,
+    private _telegramAssistantLinkRepository: TelegramAssistantLinkRepository
   ) {}
 
   private readonly _logger = new Logger(UsersService.name);
@@ -143,12 +147,17 @@ export class UsersService {
     for (const org of orgs) {
       if (org.users[0].role === Role.SUPERADMIN) {
         await this._integrationRepository.deleteIntegrationsForAccount(org.id);
+        // before the organization is marked deleted: a repeated attempt no
+        // longer finds it
+        await this.revokeOrganizationAccess(org.id);
         await this._organizationRepository.deleteOrganization(org.id);
       } else {
         await this._organizationRepository.deleteTeamMember(org.id, userId);
       }
     }
 
+    await this._oauthRepository.revokeAllForUser(userId);
+    await this._telegramAssistantLinkRepository.deleteByUserId(userId);
     await this._usersRepository.deleteAccount(userId);
 
     this._logger.log(
@@ -158,6 +167,16 @@ export class UsersService {
     );
 
     return { deletedOrgs };
+  }
+
+  private async revokeOrganizationAccess(orgId: string) {
+    const app = await this._oauthRepository.getAppByOrgId(orgId);
+    if (app) {
+      await this._oauthRepository.revokeAllForApp(app.id);
+      await this._oauthRepository.deleteApp(orgId);
+    }
+    await this._oauthRepository.revokeAllForOrganization(orgId);
+    await this._telegramAssistantLinkRepository.deleteByOrganizationId(orgId);
   }
 
   activateUser(id: string) {

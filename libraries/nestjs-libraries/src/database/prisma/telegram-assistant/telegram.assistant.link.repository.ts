@@ -41,9 +41,27 @@ export class TelegramAssistantLinkRepository {
     });
   }
 
+  deleteByUserId(userId: string) {
+    return this._link.model.telegramAssistantLink.deleteMany({
+      where: { userId },
+    });
+  }
+
+  deleteByOrganizationId(organizationId: string) {
+    return this._link.model.telegramAssistantLink.deleteMany({
+      where: { organizationId },
+    });
+  }
+
   async isActiveMember(userId: string, organizationId: string) {
     const membership = await this._membership.model.userOrganization.findFirst({
-      where: { userId, organizationId, disabled: false },
+      where: {
+        userId,
+        organizationId,
+        disabled: false,
+        user: { deletedAt: null },
+        organization: { deletedAt: null },
+      },
       select: { id: true },
     });
     return !!membership;
