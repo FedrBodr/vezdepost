@@ -89,7 +89,7 @@ add_section() {
 
 # --- the app itself -------------------------------------------------------
 deploying=false
-pgrep -f '^/bin/bash .*/deploy/autodeploy.sh' > /dev/null 2>&1 && deploying=true
+pgrep -f '^(/bin/)?bash .*/(deploy/autodeploy|docs/server-scripts/55-meta-media-host)\.sh' > /dev/null 2>&1 && deploying=true
 
 # Down/up transitions are reported once; the flag changes only after delivery.
 down_flag=keep
@@ -133,14 +133,15 @@ fi
 # (55-meta-media-host.sh): it must answer, and its certificate must not be
 # about to expire. Reported like the tunnel above.
 media_flag=keep
-media_host=$(env_value META_MEDIA_ORIGIN)
+media_host=$(env_value META_MEDIA_ORIGIN | tr -d " \t\r\"'")
 media_host=${media_host#https://}
 if [[ -z "$media_host" ]]; then
   rm -f "$STATE_DIR/media-bad" "$STATE_DIR/media-down"
 else
-  certificate=$(timeout -k 5 20 openssl s_client -connect "$media_host:443" \
-    -servername "$media_host" < /dev/null 2> /dev/null)
-  if openssl x509 -noout -checkend 604800 <<< "$certificate" > /dev/null 2>&1; then
+  if certificate=$(timeout -k 5 20 openssl s_client -connect "$media_host:443" \
+    -servername "$media_host" -verify_return_error -verify_hostname "$media_host" \
+    < /dev/null 2> /dev/null) &&
+    openssl x509 -noout -checkend 604800 <<< "$certificate" > /dev/null 2>&1; then
     rm -f "$STATE_DIR/media-bad"
     if [[ -f "$STATE_DIR/media-down" ]]; then
       add_line "✅ Адрес файлов для Meta $media_host: снова отвечает"

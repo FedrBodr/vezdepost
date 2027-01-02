@@ -6,6 +6,7 @@ SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/55-meta-media-host.sh"
 TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT
 NODE=203.0.113.7
+OWN=2001:db8::5 # this server
 
 fail() {
   echo "FAIL: $*" >&2
@@ -24,12 +25,17 @@ new_case() {
 
   cat > "$CASE/bin/dig" <<'STUB'
 #!/usr/bin/env bash
+[[ "${DIG_FAIL:-0}" != 1 ]] || exit 9
 case "$*" in
   *' NS '*) printf 'ns1.example.test.\nns2.example.test.\n' ;;
   *' AAAA '*) printf '%s' "${AAAA:-}" ;;
-  *@ns2*) echo "${DNS_NS2:-203.0.113.7}" ;;
-  *) echo 203.0.113.7 ;;
+  *@ns2*) printf '%s' "${DNS_NS2-${A-203.0.113.7}}" ;;
+  *) printf '%s' "${A-203.0.113.7}" ;;
 esac
+STUB
+  cat > "$CASE/bin/ip" <<'STUB'
+#!/usr/bin/env bash
+printf '2: eth0    inet 198.51.100.2/24 scope global eth0\n2: eth0    inet6 2001:db8::5/128 scope global\n'
 STUB
   cat > "$CASE/bin/docker" <<'STUB'
 #!/usr/bin/env bash
@@ -47,8 +53,8 @@ case "$*" in
     if [[ "${RELOAD_FAIL:-0}" == 1 && ! -f "$CASE/reload-failed" ]]; then
       touch "$CASE/reload-failed"; exit 1
     fi ;;
-  *find*.jpg*) echo /uploads/2027/01/02/a.jpg ;;
-  *find*.mp4*) echo /uploads/2027/01/02/v.mp4 ;;
+  *find*.jpg*) echo 800000 /uploads/2027/01/02/a.jpg ;;
+  *find*.mp4*) echo 9000000 /uploads/2027/01/02/v.mp4 ;;
   'exec postiz printenv META_MEDIA_ORIGIN')
     grep '^META_MEDIA_ORIGIN=' "$CASE/repo/.env" | cut -d= -f2- ;;
   'compose up '*)
@@ -62,13 +68,15 @@ STUB
 url=${*: -1}
 live=$(cat "$CASE/live" 2>/dev/null || echo down)
 if [[ "$*" == *size_download* ]]; then
-  case "$url" in
-    *media.*.jpg) echo "${PHOTO_SIZE:-800000}" ;;
-    *media.*.mp4) echo "${VIDEO_SIZE:-800000}" ;;
-    *) echo 800000 ;;
+  case "$*" in
+    *' -r 0-1023 '*) echo "${RANGE:-206 1024}" ;;
+    *.jpg) echo "${PHOTO:-200 800000}" ;;
+    *.mp4) echo "${VIDEO:-200 9000000}" ;;
   esac
   exit
 fi
+[[ "$*" != *' -X POST '* ]] || { echo "${POST_CODE:-404}"; exit; }
+[[ "$url" != */uploads/../auth ]] || { echo "${DOTS_CODE:-404}"; exit; }
 case "$url" in
   https://app.vezdepost.ru/auth)
     [[ "$*" == *--resolve* && "${NODE_DOWN:-0}" == 1 ]] && { echo 000; exit 7; }
@@ -87,6 +95,9 @@ esac
 STUB
   printf '#!/usr/bin/env bash\necho new-rev\n' > "$CASE/bin/git"
   echo new-rev > "$CASE/deployed-rev"
+  printf '#!/usr/bin/env bash\necho ready >> "$CASE/calls"\n[[ "${NOT_READY:-0}" != 1 ]]\n' \
+    > "$CASE/repo/deploy/check-readiness.sh"
+  chmod +x "$CASE/repo/deploy/check-readiness.sh"
   printf '#!/usr/bin/env bash\n[[ "${LOCKED:-0}" != 1 ]]\n' > "$CASE/bin/flock"
   printf '#!/usr/bin/env bash\n' > "$CASE/bin/sleep"
   chmod +x "$CASE"/bin/*
@@ -98,11 +109,15 @@ run() {
   while [[ "$1" != -- ]]; do vars+=("$1"); shift; done
   shift
   env ${vars[@]+"${vars[@]}"} CASE="$CASE" PATH="$CASE/bin:$PATH" \
-    META_MEDIA_TEST_MODE=1 CADDY_SITES_DIR="$CASE/sites" REPO_DIR="$CASE/repo" \
+    META_MEDIA_TEST_MODE=1 META_MEDIA_WAIT=1 CADDY_SITES_DIR="$CASE/sites" REPO_DIR="$CASE/repo" \
     AUTODEPLOY_LOCK="$CASE/lock" AUTODEPLOY_STATE="$CASE/deployed-rev" bash "$SCRIPT" "$@" > "$CASE/out" 2>&1
 }
 
 SITE=media-vezdepost.caddy
+leftovers() {
+  [[ -z "$(find "$CASE/sites" "$CASE/repo" -name '.*meta-media*' -o -name '.media-vezdepost*')" ]] ||
+    fail "$1: temporary files left"
+}
 no_site() { [[ -z "$(find "$CASE/sites" -name '*media-vezdepost*')" ]] || fail "$1"; }
 no_reload() { ! grep -q 'caddy reload' "$CASE/calls" || fail "$1"; }
 calls_reload() { [[ "$(grep -c 'caddy reload' "$CASE/calls")" == "$1" ]] || fail "$2"; }
@@ -118,14 +133,29 @@ refuses() {
   no_reload "$name: caddy reloaded"
 }
 refuses dns-mismatch DNS_MISMATCH DNS_NS2=198.51.100.1
-refuses dns-aaaa DNS_AAAA AAAA=2001:db8::1
+refuses dns-both-records DNS_MISMATCH AAAA=2001:db8::5
+refuses dns-no-answer 'META_MEDIA_FAILED.*line' DIG_FAIL=1
 refuses node-down NODE_UNREACHABLE NODE_DOWN=1
 refuses invalid-config CONFIG_INVALID INVALID=1
 refuses deploy-running DEPLOY_RUNNING LOCKED=1
 
 new_case bad-address
-if run -- site example.test; then fail 'a name was accepted as the node address'; fi
+for bad in example.test '' 198.51.100.2 2001:db8::99; do
+  if run -- site "$bad"; then fail "address '$bad' was accepted"; fi
+done
 no_site 'site file left after a bad address'
+
+# --- site: the name points at this server over IPv6 ---------------------------
+new_case direct-with-a-record
+if run AAAA=$OWN -- site "$OWN"; then fail 'an A record next to AAAA was accepted'; fi
+grep -q DNS_MISMATCH "$CASE/out" || fail 'no reason for the extra A record'
+new_case direct
+run AAAA=$OWN A= -- site "$OWN" || fail 'direct mode failed'
+grep -q 'META_MEDIA_SITE_OK.*direct' "$CASE/out" || fail 'the mode is not named'
+# from IPv6 to the node: the same caddy site, nothing to edit or reload
+run -- site "$NODE" || fail 'switching to the node failed'
+grep -q 'META_MEDIA_SITE_OK.*node' "$CASE/out" || fail 'the new mode is not named'
+calls_reload 1 'switching the mode reloaded caddy'
 
 # --- site: success ----------------------------------------------------------
 new_case success
@@ -159,11 +189,16 @@ rolls_back() {
   grep -q "$reason" "$CASE/out" || fail "$name: no reason $reason"
   no_site "$name: site file left"
   calls_reload 2 "$name: caddy not reloaded after rollback"
+  leftovers "$name"
 }
 rolls_back no-certificate NO_ANSWER NO_CERT=1
 rolls_back app-is-open UNEXPECTED_CODE AUTH_CODE=200
-rolls_back short-photo FILE_DIFFERS PHOTO_SIZE=16384
-rolls_back short-video FILE_DIFFERS VIDEO_SIZE=16384
+rolls_back short-photo FILE_DIFFERS 'PHOTO=200 16384'
+rolls_back short-video FILE_DIFFERS 'VIDEO=200 16384'
+rolls_back missing-file FILE_DIFFERS 'PHOTO=404 800000'
+rolls_back no-range RANGE_FAILED 'RANGE=200 9000000'
+rolls_back post-accepted UNEXPECTED_CODE POST_CODE=200
+rolls_back dots-open-the-app UNEXPECTED_CODE DOTS_CODE=200
 rolls_back other-site-broken OTHER_SITE_CHANGED OTHER_AFTER=502
 rolls_back reload-failed RELOAD_FAILED RELOAD_FAIL=1
 
@@ -195,6 +230,8 @@ run -- site "$NODE" || fail 'site failed'
 run -- links on || fail 'links on failed'
 [[ "$(cat "$CASE/repo/.env")" == $'JWT_SECRET=keep-me\nMETA_MEDIA_ORIGIN=https://media.vezdepost.ru' ]] ||
   fail '.env is wrong after links on'
+grep -q '^ready$' "$CASE/calls" || fail 'the app was not checked like after a deploy'
+leftovers 'links on'
 grep -q 'docker compose up -d --no-deps postiz' "$CASE/calls" || fail 'postiz not recreated'
 ! grep -q keep-me "$CASE/out" || fail 'a secret was printed'
 if run -- site-off; then fail 'site removed while links use it'; fi
@@ -210,6 +247,31 @@ run -- site "$NODE" || fail 'site failed'
 if run UP_FAIL=1 -- links on; then fail 'failed recreate accepted'; fi
 [[ "$(cat "$CASE/repo/.env")" == JWT_SECRET=keep-me ]] || fail '.env not restored'
 [[ "$(grep -c 'compose up' "$CASE/calls")" == 2 ]] || fail 'postiz not brought back'
+
+new_case links-app-not-ready
+run -- site "$NODE" || fail 'site failed'
+chmod 640 "$CASE/repo/.env"
+if run NOT_READY=1 -- links on; then fail 'an app that is not ready accepted'; fi
+[[ "$(cat "$CASE/repo/.env")" == JWT_SECRET=keep-me ]] || fail '.env not restored'
+[[ "$(ls -l "$CASE/repo/.env" | cut -c1-10)" == -rw-r----- ]] || fail 'the mode of .env changed'
+leftovers 'links rollback'
+
+# no space: the new file is short, .env must stay whole
+new_case links-disk-full
+run -- site "$NODE" || fail 'site failed'
+cat > "$CASE/bin/grep" <<'STUB'
+#!/usr/bin/env bash
+[[ "$*" != '-av ^META_MEDIA_ORIGIN= '* ]] || exit 2
+exec /usr/bin/grep "$@"
+STUB
+chmod +x "$CASE/bin/grep"
+if run -- links on; then fail 'a short .env accepted'; fi
+[[ "$(cat "$CASE/repo/.env")" == JWT_SECRET=keep-me ]] || fail '.env damaged'
+! grep -q 'compose up' "$CASE/calls" || fail 'postiz recreated with a short .env'
+
+new_case site-off-empty-quoted
+echo 'META_MEDIA_ORIGIN=""' >> "$CASE/repo/.env"
+run -- site-off || fail 'an empty quoted setting counts as on'
 
 # --- status ------------------------------------------------------------------
 new_case status
