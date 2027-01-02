@@ -204,19 +204,6 @@ export class AuthService {
     return { addedOrg, jwt: await this.jwt(user) };
   }
 
-  // Invite links sent before the purpose-bound tokens were signed with
-  // JWT_SECRET itself; they keep working until their 2-day timeLimit passes.
-  private readInviteToken(cookie: string) {
-    try {
-      return AuthChecker.verifyPurposeJWT<Record<string, unknown>>(
-        TEAM_INVITE_PURPOSE,
-        cookie
-      );
-    } catch {
-      return AuthChecker.verifyJWT(cookie) as Record<string, unknown>;
-    }
-  }
-
   public getOrgFromCookie(cookie?: string) {
     if (!cookie) {
       return false;
@@ -224,7 +211,10 @@ export class AuthService {
 
     try {
       const { email, role, orgId, id, timeLimit } =
-        this.readInviteToken(cookie);
+        AuthChecker.verifyPurposeJWT<Record<string, unknown>>(
+          TEAM_INVITE_PURPOSE,
+          cookie
+        );
       if (
         typeof orgId !== 'string' ||
         typeof id !== 'string' ||
@@ -362,48 +352,32 @@ export class AuthService {
     return this._userService.updatePassword(user.id, body.password);
   }
 
-  // Activation links sent before the purpose-bound tokens were legacy session
-  // tokens; they still activate a not-yet-activated account (the database
-  // check below), but no longer work as a session on their own.
-  private readActivationToken(code: string) {
+  async activate(code: string, tracking: string) {
+    let user: { id: string; email: string };
     try {
-      return AuthChecker.verifyPurposeJWT<{ id: string; email: string }>(
+      user = AuthChecker.verifyPurposeJWT<{ id: string; email: string }>(
         ACTIVATION_PURPOSE,
         code
       );
     } catch {
-      const legacy = AuthChecker.verifyJWT(code) as {
-        id: string;
-        activated?: boolean;
-        email: string;
-        providerName?: string;
-      };
-      // only the shape of a legacy activation link (a full user row)
-      return legacy?.providerName && legacy.activated === false
-        ? legacy
-        : { id: '', email: '' };
-    }
-  }
-
-  async activate(code: string, tracking: string) {
-    const user = this.readActivationToken(code) as {
-      id: string;
-      activated?: boolean;
-      email: string;
-    };
-    if (user.id && !user.activated) {
-      const getUserAgain = await this._userService.getUserByEmail(user.email);
-      if (getUserAgain.activated) {
-        return false;
-      }
-      await this._userService.activateUser(user.id);
-      user.activated = true;
-      this._track('register', user.email, tracking).catch((err) => {});
-      await NewsletterService.register(user.email);
-      return this.jwt(user as any);
+      return false;
     }
 
-    return false;
+    const getUserAgain = await this._userService.getUserByEmail(user.email);
+    if (
+      !getUserAgain ||
+      getUserAgain.id !== user.id ||
+      getUserAgain.activated
+    ) {
+      return false;
+    }
+
+    await this._userService.activateUser(user.id);
+    this._track('register', user.email, tracking).catch((err) => {});
+    await NewsletterService.register(user.email);
+    // the session is signed from the stored account, like after a sign-in
+    const activated = await this._userService.getUserById(user.id);
+    return activated ? this.jwt(activated) : false;
   }
 
   async resendActivationEmail(email: string) {

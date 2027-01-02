@@ -79,6 +79,25 @@ PR. Never force-push a shared deploy branch.
   `git filter-repo`, force-push to **every** remote, then **rotate the secret**
   at its source (the purge alone is not enough — assume it's compromised).
 
+### Key for an enterprise partner
+
+Requests to `/enterprise/*` and the answer sent to `webhookUrl` are JWTs (HS256)
+with their own key. Give a partner this key, **never `JWT_SECRET`**:
+
+- key = HMAC-SHA256 of the text `postiz:enterprise` with `JWT_SECRET`, as a hex
+  string. The partner uses the string as is, without decoding it to bytes.
+- the payload must contain `"purpose": "enterprise"`.
+
+Print it on the server and hand it over as any other secret:
+
+```bash
+docker exec postiz node -e \
+  'console.log(require("crypto").createHmac("sha256", process.env.JWT_SECRET).update("postiz:enterprise").digest("hex"))'
+```
+
+The key is the same for every partner and changes only together with
+`JWT_SECRET`. Before the first real partner, move it to its own variable.
+
 ---
 
 ## Server-ops discipline (the meta-rule)

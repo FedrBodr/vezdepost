@@ -42,6 +42,7 @@ describe('connection availability route boundaries', () => {
 
   beforeEach(() => {
     vi.stubEnv('ENABLED_SOCIAL_INTEGRATIONS', 'telegram');
+    vi.stubEnv('JWT_SECRET', 'test-secret');
     manager = new IntegrationManager();
     const reddit = manager.getSocialIntegration('reddit');
     generateAuthUrl = vi.spyOn(reddit, 'generateAuthUrl').mockResolvedValue({
@@ -112,12 +113,12 @@ describe('connection availability route boundaries', () => {
   });
 
   it('blocks enterprise handoff before auth URL or Redis state', async () => {
-    vi.spyOn(AuthService, 'verifyJWT').mockReturnValue({
+    const params = AuthService.signPurposeJWT('enterprise', {
       redirectUrl: 'https://customer.example/return',
       apiKey: 'api-key-fixture',
       provider: 'reddit',
       webhookUrl: 'https://customer.example/webhook',
-    } as never);
+    });
     const controller = new EnterpriseController(
       manager,
       { getOrgByApiKey: vi.fn().mockResolvedValue(org) } as never,
@@ -125,20 +126,18 @@ describe('connection availability route boundaries', () => {
       {} as never
     );
 
-    await expectIntegrationNotAvailable(
-      controller.redirectParams('signed-params-fixture')
-    );
+    await expectIntegrationNotAvailable(controller.redirectParams(params));
     expect(generateAuthUrl).not.toHaveBeenCalled();
     expect(ioRedis.set).not.toHaveBeenCalled();
   });
 
   it('preserves legacy enterprise handling for downstream forbidden errors', async () => {
-    vi.spyOn(AuthService, 'verifyJWT').mockReturnValue({
+    const params = AuthService.signPurposeJWT('enterprise', {
       redirectUrl: 'https://customer.example/return',
       apiKey: 'api-key-fixture',
       provider: 'telegram',
       webhookUrl: 'https://customer.example/webhook',
-    } as never);
+    });
     const downstreamGenerateAuthUrl = vi
       .spyOn(manager.getSocialIntegration('telegram'), 'generateAuthUrl')
       .mockRejectedValue(new ForbiddenException('Downstream forbidden'));
@@ -149,9 +148,7 @@ describe('connection availability route boundaries', () => {
       {} as never
     );
 
-    await expect(
-      controller.redirectParams('signed-params-fixture')
-    ).resolves.toBeUndefined();
+    await expect(controller.redirectParams(params)).resolves.toBeUndefined();
     expect(downstreamGenerateAuthUrl).toHaveBeenCalledOnce();
     expect(ioRedis.set).not.toHaveBeenCalled();
   });
