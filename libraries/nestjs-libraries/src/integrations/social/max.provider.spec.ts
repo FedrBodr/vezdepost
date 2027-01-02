@@ -88,12 +88,14 @@ describe('MAX connection permissions', () => {
 });
 
 describe('MAX connection discovery', () => {
-  it('returns the next marker while waiting', async () => {
+  it('waits while the command has not been posted', async () => {
     const api = makeApi({ marker: 77 });
 
     await expect(
-      new MaxProvider(api as any).getBotId({ word: 'nonce_123' })
-    ).resolves.toEqual({ status: 'waiting', lastChatId: 77 });
+      new MaxProvider(api as any, new MemoryKeyValueStore()).getBotId({
+        word: 'nonce_123',
+      })
+    ).resolves.toEqual({ status: 'waiting' });
   });
 
   it('discovers and verifies an exact command', async () => {
@@ -109,7 +111,9 @@ describe('MAX connection discovery', () => {
     });
 
     await expect(
-      new MaxProvider(api as any).getBotId({ word: 'nonce_123' })
+      new MaxProvider(api as any, new MemoryKeyValueStore()).getBotId({
+        word: 'nonce_123',
+      })
     ).resolves.toEqual({ status: 'ready', chatId: 321 });
   });
 
@@ -126,7 +130,9 @@ describe('MAX connection discovery', () => {
     });
 
     await expect(
-      new MaxProvider(api as any).getBotId({ word: 'nonce_123' })
+      new MaxProvider(api as any, new MemoryKeyValueStore()).getBotId({
+        word: 'nonce_123',
+      })
     ).resolves.toEqual({ status: 'waiting' });
     expect(api.getChatMembership).not.toHaveBeenCalled();
   });
@@ -151,15 +157,79 @@ describe('MAX connection discovery', () => {
     });
 
     await expect(
-      new MaxProvider(api as any).getBotId({ word: 'nonce_123' })
+      new MaxProvider(api as any, new MemoryKeyValueStore()).getBotId({
+        word: 'nonce_123',
+      })
     ).resolves.toEqual({ status, candidateChatId: 321 });
   });
 
-  const connectUpdate = (nonce: string, chatId: number) => ({
+  const connectUpdate = (
+    nonce: string,
+    chatId: number,
+    chatType = 'channel'
+  ) => ({
     message: {
       body: { text: `/connect ${nonce}` },
-      recipient: { chat_id: chatId },
+      recipient: { chat_id: chatId, chat_type: chatType },
     },
+  });
+
+  it('keeps waiting for the channel when the command came to the bot', async () => {
+    const api = makeApi({ updates: [connectUpdate('nonce_123', 9, 'dialog')] });
+    const provider = new MaxProvider(api as any, new MemoryKeyValueStore());
+
+    await expect(provider.getBotId({ word: 'nonce_123' })).resolves.toEqual({
+      status: 'waiting',
+      sentToDialog: true,
+    });
+    expect(api.getChatMembership).not.toHaveBeenCalled();
+
+    api.getUpdates.mockResolvedValue({
+      updates: [connectUpdate('nonce_123', 321)],
+    });
+    await expect(provider.getBotId({ word: 'nonce_123' })).resolves.toEqual({
+      status: 'ready',
+      chatId: 321,
+    });
+  });
+
+  it('gives each of two parallel connections its own chat', async () => {
+    const api = makeApi();
+    api.getUpdates
+      .mockResolvedValueOnce({
+        updates: [connectUpdate('first', 1), connectUpdate('second', 2)],
+        marker: 5,
+      })
+      .mockResolvedValue({ updates: [], marker: 5 });
+    const store = new MemoryKeyValueStore();
+
+    await expect(
+      new MaxProvider(api as any, store).getBotId({ word: 'first' })
+    ).resolves.toEqual({ status: 'ready', chatId: 1 });
+    await expect(
+      new MaxProvider(api as any, store).getBotId({ word: 'second' })
+    ).resolves.toEqual({ status: 'ready', chatId: 2 });
+  });
+
+  it('connects after the rights are fixed, without a new command', async () => {
+    const api = makeApi({ member: { is_admin: false, permissions: null } });
+    api.getUpdates
+      .mockResolvedValueOnce({ updates: [connectUpdate('nonce_123', 321)] })
+      .mockResolvedValue({ updates: [] });
+    const provider = new MaxProvider(api as any, new MemoryKeyValueStore());
+    await expect(provider.getBotId({ word: 'nonce_123' })).resolves.toEqual({
+      status: 'bot_not_admin',
+      candidateChatId: 321,
+    });
+
+    api.getChatMembership.mockResolvedValue({
+      is_admin: true,
+      permissions: ['read_all_messages', 'write'],
+    });
+    await expect(provider.getBotId({ word: 'nonce_123' })).resolves.toEqual({
+      status: 'ready',
+      chatId: 321,
+    });
   });
 
   it('rechecks a candidate without fetching updates', async () => {
@@ -218,7 +288,9 @@ describe('MAX connection discovery', () => {
     api.getUpdates.mockRejectedValueOnce(new Error('MAX unavailable'));
 
     await expect(
-      new MaxProvider(api as any).getBotId({ word: 'nonce_123' })
+      new MaxProvider(api as any, new MemoryKeyValueStore()).getBotId({
+        word: 'nonce_123',
+      })
     ).resolves.toEqual({ status: 'max_error' });
   });
 });

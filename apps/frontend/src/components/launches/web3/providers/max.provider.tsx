@@ -16,6 +16,15 @@ import {
 } from './max.connection';
 
 type MaxDestination = 'group' | 'channel';
+type MaxConnectionState =
+  | MaxConnectionResponse['status']
+  | 'sent_to_dialog'
+  | 'server_error'
+  | 'expired';
+
+const POLLING_INTERVAL_MS = 2_000;
+// Adding the bot, its permissions and the post take a person several minutes.
+const POLLING_TIMEOUT_MS = 15 * 60_000;
 
 export const MaxProvider: FC<Web3ProviderInterface> = ({
   onComplete,
@@ -26,12 +35,9 @@ export const MaxProvider: FC<Web3ProviderInterface> = ({
   const toaster = useToaster();
   const t = useT();
   const attempt = useRef(0);
-  const lastMarker = useRef<number | undefined>(undefined);
   const [destination, setDestination] = useState<MaxDestination>();
-  const [candidateChatId, setCandidateChatId] = useState<number>();
-  const [status, setStatus] = useState<MaxConnectionResponse['status']>();
+  const [status, setStatus] = useState<MaxConnectionState>('waiting');
   const [isPolling, setIsPolling] = useState(false);
-  const [hasStarted, setHasStarted] = useState(false);
 
   useEffect(
     () => () => {
@@ -40,67 +46,71 @@ export const MaxProvider: FC<Web3ProviderInterface> = ({
     []
   );
 
-  const verify = useCallback(
-    async (knownChatId?: number) => {
-      const currentAttempt = ++attempt.current;
-      const deadline = Date.now() + 90_000;
-      setHasStarted(true);
-      setIsPolling(true);
-      setStatus('waiting');
-
-      while (Date.now() < deadline && attempt.current === currentAttempt) {
-        try {
-          const params = new URLSearchParams({ word: nonce });
-          if (lastMarker.current !== undefined) {
-            params.set('id', String(lastMarker.current));
-          }
-          if (knownChatId !== undefined) {
-            params.set('chatId', String(knownChatId));
-          }
-          const data = (await (
-            await fetch(`/integrations/max/updates?${params}`)
-          ).json()) as MaxConnectionResponse;
-
-          if (attempt.current !== currentAttempt) return;
-          if (data.status === 'ready' && data.chatId !== undefined) {
-            setStatus('ready');
-            setIsPolling(false);
-            onComplete(String(data.chatId), nonce);
-            return;
-          }
-          if (
-            data.status === 'bot_not_admin' ||
-            data.status === 'missing_permissions'
-          ) {
-            setCandidateChatId(data.candidateChatId);
-            setStatus(data.status);
-            setIsPolling(false);
-            return;
-          }
-          if (data.status === 'max_error') {
-            setStatus('max_error');
-            setIsPolling(false);
-            return;
-          }
-          if (data.lastChatId !== undefined) {
-            lastMarker.current = data.lastChatId;
-          }
-        } catch {
-          if (attempt.current !== currentAttempt) return;
-          setStatus('max_error');
-          setIsPolling(false);
-          return;
-        }
-        await timer(2000);
+  const check = useCallback(async (): Promise<
+    Pick<MaxConnectionResponse, 'chatId'> & { status: MaxConnectionState }
+  > => {
+    try {
+      const params = new URLSearchParams({ word: nonce });
+      const response = await fetch(`/integrations/max/updates?${params}`);
+      if (response.status === 403) {
+        return { status: 'expired' };
       }
+      if (!response.ok) {
+        return { status: 'server_error' };
+      }
+      const data: MaxConnectionResponse = await response.json();
+      return data.status === 'waiting' && data.sentToDialog
+        ? { status: 'sent_to_dialog' }
+        : data;
+    } catch {
+      return { status: 'server_error' };
+    }
+  }, [fetch, nonce]);
 
-      if (attempt.current === currentAttempt) {
-        setStatus('waiting');
+  const verify = useCallback(async () => {
+    const currentAttempt = ++attempt.current;
+    const deadline = Date.now() + POLLING_TIMEOUT_MS;
+    setIsPolling(true);
+
+    while (Date.now() < deadline) {
+      const data = await check();
+      if (attempt.current !== currentAttempt) return;
+      setStatus(data.status);
+      if (data.status === 'ready' && data.chatId !== undefined) {
         setIsPolling(false);
+        onComplete(String(data.chatId), nonce);
+        return;
       }
-    },
-    [fetch, nonce, onComplete]
-  );
+      if (data.status === 'expired') {
+        setIsPolling(false);
+        return;
+      }
+      await timer(POLLING_INTERVAL_MS);
+      if (attempt.current !== currentAttempt) return;
+    }
+
+    setIsPolling(false);
+  }, [check, nonce, onComplete]);
+
+  // A phone suspends the page while the person is in MAX: on return the check
+  // starts anew instead of waiting for a request that may never finish.
+  useEffect(() => {
+    if (!destination || status === 'ready' || status === 'expired') {
+      return;
+    }
+    const resume = () => {
+      if (document.visibilityState === 'visible') {
+        void verify();
+      }
+    };
+    document.addEventListener('visibilitychange', resume);
+    return () => document.removeEventListener('visibilitychange', resume);
+  }, [destination, status, verify]);
+
+  const selectDestination = (value: MaxDestination) => {
+    setDestination(value);
+    void verify();
+  };
 
   const copyCommand = useCallback(() => {
     copy(buildMaxConnectCommand(nonce));
@@ -115,14 +125,14 @@ export const MaxProvider: FC<Web3ProviderInterface> = ({
         </div>
         <button
           type="button"
-          onClick={() => setDestination('group')}
+          onClick={() => selectDestination('group')}
           className="rounded-[8px] border border-tableBorder p-[14px] text-start"
         >
           <strong>{t('max_connection_group', 'Group')}</strong>
         </button>
         <button
           type="button"
-          onClick={() => setDestination('channel')}
+          onClick={() => selectDestination('channel')}
           className="rounded-[8px] border border-tableBorder p-[14px] text-start"
         >
           <strong>{t('max_connection_channel', 'Channel')}</strong>
@@ -131,23 +141,48 @@ export const MaxProvider: FC<Web3ProviderInterface> = ({
     );
   }
 
-  const errorCopy =
+  const notice =
     status === 'bot_not_admin'
       ? t(
           'max_connection_bot_not_admin',
-          'The bot is not an administrator yet.'
+          'The bot is not an administrator yet. Make it an administrator in the settings of the group or channel.'
         )
       : status === 'missing_permissions'
       ? t(
           'max_connection_missing_permissions',
-          'Enable permission to read all messages and write messages.'
+          'The bot does not have enough permissions. Allow it to read all messages and write messages.'
+        )
+      : status === 'sent_to_dialog'
+      ? t(
+          'max_connection_sent_to_dialog',
+          'You sent the command to the bot. Publish it as a message in the group or channel itself.'
+        )
+      : status === 'expired'
+      ? t(
+          'max_connection_expired',
+          'The code has expired. Close this window and add the channel again to get a new command.'
         )
       : status === 'max_error'
-      ? t('max_connection_error', 'MAX did not respond. Try checking again.')
-      : hasStarted && !isPolling && status === 'waiting'
+      ? isPolling
+        ? t('max_connection_error', 'MAX is not responding. Trying again…')
+        : t(
+            'max_connection_error_stopped',
+            'MAX is not responding. Check again later.'
+          )
+      : status === 'server_error'
+      ? isPolling
+        ? t(
+            'max_connection_server_error',
+            'Vezdepost is not responding. Trying again…'
+          )
+        : t(
+            'max_connection_server_error_stopped',
+            'Vezdepost is not responding. Check again later.'
+          )
+      : status === 'waiting' && !isPolling
       ? t(
           'max_connection_timed_out',
-          'We have not received confirmation from MAX yet.'
+          'We have not found the command in MAX. Check that the bot is an administrator with both permissions and that the command is published in the group or channel itself.'
         )
       : undefined;
 
@@ -159,9 +194,7 @@ export const MaxProvider: FC<Web3ProviderInterface> = ({
           attempt.current += 1;
           setDestination(undefined);
           setIsPolling(false);
-          setHasStarted(false);
-          setStatus(undefined);
-          setCandidateChatId(undefined);
+          setStatus('waiting');
         }}
         className="self-start text-textColor/70"
       >
@@ -214,28 +247,38 @@ export const MaxProvider: FC<Web3ProviderInterface> = ({
         </Button>
       </div>
 
-      {!hasStarted ? (
-        <Button type="button" onClick={() => verify()}>
-          {t('max_connection_check', 'I added the bot — check connection')}
-        </Button>
-      ) : null}
-
       {isPolling ? (
         <div role="status" className="text-center text-textColor/70">
-          {t('max_connection_waiting', 'Waiting for MAX…')}
+          <p>{t('max_connection_waiting', 'Waiting for MAX…')}</p>
+          <p>
+            {destination === 'group'
+              ? t(
+                  'max_connection_silent_group',
+                  'The bot does not reply in the group, the result will appear here.'
+                )
+              : t(
+                  'max_connection_silent_channel',
+                  'The bot does not reply in the channel, the result will appear here.'
+                )}
+          </p>
         </div>
       ) : null}
 
-      {errorCopy ? (
-        <div className="rounded-[8px] border border-tableBorder p-[12px]">
-          <p>{errorCopy}</p>
-          <Button
-            type="button"
-            className="mt-[10px]"
-            onClick={() => verify(candidateChatId)}
-          >
-            {t('max_connection_check_again', 'Check again')}
-          </Button>
+      {notice ? (
+        <div
+          role="alert"
+          className="rounded-[8px] border border-tableBorder p-[12px]"
+        >
+          <p>{notice}</p>
+          {!isPolling && status !== 'expired' ? (
+            <Button
+              type="button"
+              className="mt-[10px]"
+              onClick={() => void verify()}
+            >
+              {t('max_connection_check_again', 'Check again')}
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </div>

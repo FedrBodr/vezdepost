@@ -6,8 +6,7 @@ export type MaxConnectionResponse = {
     | 'missing_permissions'
     | 'max_error';
   chatId?: number;
-  candidateChatId?: number;
-  lastChatId?: number;
+  sentToDialog?: boolean;
 };
 
 export const buildMaxBotUrl = (botName: string) =>
