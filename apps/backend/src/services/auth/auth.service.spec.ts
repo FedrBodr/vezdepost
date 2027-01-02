@@ -125,28 +125,35 @@ describe('AuthService tokens', () => {
     expect(AuthChecker.verifySessionJWT(session as string).id).toBe('user-1');
   });
 
-  it('an activation link sent before the change still activates', async () => {
+  it('activation accepts only an activation link', async () => {
     const { service, users } = setup({
       user: { ...dbUser(), activated: false },
     });
     const { password, ...row } = { ...dbUser(), activated: false };
-    const legacy = AuthChecker.signJWT(row);
-
-    const session = await service.activate(legacy, '');
-    expect(users.activateUser).toHaveBeenCalledWith('user-1');
-    expect(AuthChecker.verifySessionJWT(session as string).id).toBe('user-1');
+    const tokens = [
+      AuthChecker.signJWT(row),
+      AuthChecker.signJWT({ ...row, purpose: 'activate' }),
+      AuthChecker.signPurposeJWT('team_invite', row),
+      AuthChecker.signSessionJWT(row),
+      'garbage',
+    ];
+    for (const token of tokens) {
+      expect(await service.activate(token, '')).toBe(false);
+    }
+    expect(users.activateUser).not.toHaveBeenCalled();
   });
 
-  it('activation ignores other legacy JWTs', async () => {
-    const { service, users } = setup({
-      user: { ...dbUser(), activated: false },
-    });
-    const invite = AuthChecker.signJWT({
+  it.each([
+    ['another account has the email', { ...dbUser(), id: 'user-9', activated: false }],
+    ['nobody has the email', null],
+    ['the account is already active', dbUser()],
+  ])('activation is refused when %s', async (_name, user) => {
+    const { service, users } = setup({ user });
+    const code = AuthChecker.signPurposeJWT('activate', {
+      id: 'user-1',
       email: 'user@example.test',
-      orgId: 'org-1',
-      id: 'invite-1',
     });
-    expect(await service.activate(invite, '')).toBe(false);
+    expect(await service.activate(code, '')).toBe(false);
     expect(users.activateUser).not.toHaveBeenCalled();
   });
 
@@ -167,37 +174,35 @@ describe('AuthService tokens', () => {
     });
   });
 
-  it('an invite link sent before the change still works until it expires', () => {
+  it('rejects an expired team invite link', () => {
     const { service } = setup();
-    const invite = (timeLimit: string) =>
-      AuthChecker.signJWT({
-        email: 'new@example.test',
-        role: 'USER',
-        sendEmail: true,
-        orgId: 'org-1',
-        id: 'invite-1',
-        timeLimit,
-      });
-    expect(
-      service.getOrgFromCookie(
-        invite(dayjs().add(1, 'day').format('YYYY-MM-DD HH:mm:ss'))
-      )
-    ).toMatchObject({ orgId: 'org-1', id: 'invite-1', role: 'USER' });
-    expect(
-      service.getOrgFromCookie(
-        invite(dayjs().subtract(1, 'minute').format('YYYY-MM-DD HH:mm:ss'))
-      )
-    ).toBe(false);
+    const token = AuthChecker.signPurposeJWT('team_invite', {
+      role: 'USER',
+      orgId: 'org-1',
+      id: 'invite-1',
+      timeLimit: dayjs().subtract(1, 'minute').format('YYYY-MM-DD HH:mm:ss'),
+    });
+    expect(service.getOrgFromCookie(token)).toBe(false);
   });
 
   it('rejects tokens that are not team invites', () => {
     const { service } = setup();
     const future = dayjs().add(1, 'day').format('YYYY-MM-DD HH:mm:ss');
     const tokens = [
-      // no expiry
-      AuthChecker.signJWT({ orgId: 'org-1', id: 'invite-1', role: 'ADMIN' }),
-      // unknown role
       AuthChecker.signJWT({
+        orgId: 'org-1',
+        id: 'invite-1',
+        role: 'ADMIN',
+        timeLimit: future,
+      }),
+      // no expiry
+      AuthChecker.signPurposeJWT('team_invite', {
+        orgId: 'org-1',
+        id: 'invite-1',
+        role: 'ADMIN',
+      }),
+      // unknown role
+      AuthChecker.signPurposeJWT('team_invite', {
         orgId: 'org-1',
         id: 'invite-1',
         role: 'SUPERADMIN',

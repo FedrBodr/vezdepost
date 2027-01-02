@@ -55,6 +55,7 @@ describe('YouTube for one organization', () => {
     vi.clearAllMocks();
     vi.stubEnv('ENABLED_SOCIAL_INTEGRATIONS', 'telegram,youtube');
     vi.stubEnv('YOUTUBE_ORG_IDS', 'org-1');
+    vi.stubEnv('JWT_SECRET', 'test-secret');
     manager = new IntegrationManager();
     controller = new IntegrationsController(
       manager,
@@ -125,12 +126,12 @@ describe('YouTube for one organization', () => {
   });
 
   it('refuses another organization in the enterprise handoff before the Google screen', async () => {
-    vi.spyOn(AuthService, 'verifyJWT').mockReturnValue({
+    const params = AuthService.signPurposeJWT('enterprise', {
       redirectUrl: 'https://customer.example/return',
       apiKey: 'api-key-fixture',
       provider: 'youtube',
       webhookUrl: 'https://customer.example/webhook',
-    } as never);
+    });
     const getOrgByApiKey = vi.fn().mockResolvedValue(otherOrg);
     const enterprise = new EnterpriseController(
       manager,
@@ -139,12 +140,12 @@ describe('YouTube for one organization', () => {
       {} as never
     );
 
-    await expectIntegrationNotAvailable(enterprise.redirectParams('signed'));
+    await expectIntegrationNotAvailable(enterprise.redirectParams(params));
     expect(generateAuthUrl).not.toHaveBeenCalled();
     expect(ioRedis.set).not.toHaveBeenCalled();
 
     getOrgByApiKey.mockResolvedValue(allowedOrg);
-    await expect(enterprise.redirectParams('signed')).resolves.toBe(
+    await expect(enterprise.redirectParams(params)).resolves.toBe(
       'https://google.example/authorize'
     );
   });

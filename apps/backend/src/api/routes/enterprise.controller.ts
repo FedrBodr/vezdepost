@@ -14,6 +14,10 @@ import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/o
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 
+// Requests to and answers from this controller are signed with their own key,
+// see docs/devops/access-and-secrets.md.
+export const ENTERPRISE_PURPOSE = 'enterprise';
+
 @ApiTags('Enterprise')
 @Controller('/enterprise')
 export class EnterpriseController {
@@ -24,29 +28,15 @@ export class EnterpriseController {
     private _postsService: PostsService
   ) {}
 
-  private verifyEnterpriseToken<T extends object>(params: string): T {
-    const payload = AuthService.verifyJWT(params) as any;
-    if (
-      !payload || typeof payload !== 'object' ||
-      'providerName' in payload || // login token (full User row)
-      'orgId' in payload || // team invite token
-      'expires' in payload // password reset token
-    ) {
-      throw new Error('Invalid enterprise token');
-    }
-
-    return payload as T;
-  }
-
   @Post('/create-user')
   async createUser(@Body('params') params: string) {
     try {
-      const { id, name, saasName, email } = this.verifyEnterpriseToken<{
+      const { id, name, saasName, email } = AuthService.verifyPurposeJWT<{
         id: string;
         name: string;
         email: string;
         saasName: string;
-      }>(params);
+      }>(ENTERPRISE_PURPOSE, params);
 
       if (!id || !saasName) {
         return { success: false };
@@ -83,13 +73,13 @@ export class EnterpriseController {
       | undefined;
 
     try {
-      load = this.verifyEnterpriseToken<{
+      load = AuthService.verifyPurposeJWT<{
         redirectUrl: string;
         apiKey: string;
         refreshId?: string;
         provider: string;
         webhookUrl: string;
-      }>(params);
+      }>(ENTERPRISE_PURPOSE, params);
 
       if (!load || !load.redirectUrl || !load.apiKey || !load.provider) {
         return;
@@ -137,10 +127,10 @@ export class EnterpriseController {
   @Post('/delete-channel')
   async deleteChannel(@Body('params') params: string) {
     try {
-      const load = this.verifyEnterpriseToken<{
+      const load = AuthService.verifyPurposeJWT<{
         apiKey: string;
         id: string;
-      }>(params);
+      }>(ENTERPRISE_PURPOSE, params);
 
       if (!load || !load.apiKey || !load.id) {
         return { success: false };

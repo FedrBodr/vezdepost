@@ -20,7 +20,10 @@ import { ApiTags } from '@nestjs/swagger';
 import { NotEnoughScopesFilter } from '@gitroom/nestjs-libraries/integrations/integration.missing.scopes';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { isBillingEnabled } from '@gitroom/helpers/utils/is.billing.enabled';
-import { AuthTokenDetails } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
+import {
+  AuthTokenDetails,
+  SocialProvider,
+} from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { NotEnoughScopes } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import {
   AuthorizationActions,
@@ -30,6 +33,10 @@ import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integration
 import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
 import { VK_GROUP_PAGE_LOAD_ERROR } from '@gitroom/nestjs-libraries/integrations/social/vk.group.errors';
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
+import { ENTERPRISE_PURPOSE } from '@gitroom/backend/api/routes/enterprise.controller';
+
+// The browser extension keeps this token and sends it with fresh cookies.
+const EXTENSION_REFRESH_PURPOSE = 'extension_refresh';
 
 @ApiTags('Integrations')
 @Controller('/integrations')
@@ -40,6 +47,27 @@ export class NoAuthIntegrationsController {
     private _refreshIntegrationService: RefreshIntegrationService,
     private _organizationService: OrganizationService
   ) {}
+
+  /** JSON with the cookies the provider names in extensionCookies, nothing else. */
+  private readExtensionCookies(provider: SocialProvider, code: string) {
+    let sent: Record<string, unknown> | null = null;
+    try {
+      sent = JSON.parse(Buffer.from(code, 'base64').toString());
+    } catch {}
+
+    const cookies = (provider.extensionCookies || []).map(({ name }) => [
+      name,
+      sent?.[name],
+    ]);
+    if (
+      !cookies.length ||
+      cookies.some(([, value]) => typeof value !== 'string' || !value)
+    ) {
+      throw new HttpException('Invalid cookie data', HttpStatus.BAD_REQUEST);
+    }
+
+    return JSON.stringify(Object.fromEntries(cookies));
+  }
 
   @Get('/')
   getIntegrations() {
@@ -108,6 +136,10 @@ export class NoAuthIntegrationsController {
       throw new ForbiddenException('Integration not available');
     }
 
+    const extensionCookies = integrationProvider.isChromeExtension
+      ? this.readExtensionCookies(integrationProvider, body.code)
+      : undefined;
+
     const org = await this._organizationService.getOrgById(organization);
 
     if (!integrationProvider.customFields) {
@@ -147,7 +179,9 @@ export class NoAuthIntegrationsController {
       try {
         const auth = await integrationProvider.authenticate(
           {
-            code: body.code,
+            code: extensionCookies
+              ? Buffer.from(extensionCookies).toString('base64')
+              : body.code,
             codeVerifier: getCodeVerifier,
             refresh: body.refresh,
           },
@@ -300,10 +334,8 @@ export class NoAuthIntegrationsController {
           ? AuthService.fixedEncryption(
               Buffer.from(body.code, 'base64').toString()
             )
-          : integrationProvider.isChromeExtension
-          ? AuthService.fixedEncryption(
-              Buffer.from(body.code, 'base64').toString()
-            )
+          : extensionCookies
+          ? AuthService.fixedEncryption(extensionCookies)
           : undefined
       );
 
@@ -346,7 +378,7 @@ export class NoAuthIntegrationsController {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            params: AuthService.signJWT({
+            params: AuthService.signPurposeJWT(ENTERPRISE_PURPOSE, {
               apiKey: org.apiKey,
             }),
           }),
@@ -364,7 +396,7 @@ export class NoAuthIntegrationsController {
     }
 
     const extensionToken = integrationProvider.isChromeExtension
-      ? AuthService.signJWT({
+      ? AuthService.signPurposeJWT(EXTENSION_REFRESH_PURPOSE, {
           integrationId: createUpdate.id,
           organizationId: org.id,
           internalId: String(id),
@@ -413,7 +445,10 @@ export class NoAuthIntegrationsController {
   ) {
     let payload: any;
     try {
-      payload = AuthService.verifyJWT(body.jwt);
+      payload = AuthService.verifyPurposeJWT(
+        EXTENSION_REFRESH_PURPOSE,
+        body.jwt
+      );
     } catch {
       throw new HttpException('Invalid token', 401);
     }
@@ -430,6 +465,9 @@ export class NoAuthIntegrationsController {
     if (!integration || integration.internalId !== internalId) {
       throw new HttpException('Integration not found', 404);
     }
+    if (integration.providerIdentifier !== provider) {
+      throw new HttpException('Invalid token payload', 400);
+    }
 
     if (
       !this._integrationManager.isSocialIntegrationAllowed(
@@ -442,14 +480,20 @@ export class NoAuthIntegrationsController {
       );
     }
 
-    const integrationProvider =
-      this._integrationManager.getSocialIntegration(provider);
+    const integrationProvider = this._integrationManager.getSocialIntegration(
+      integration.providerIdentifier
+    );
     if (!integrationProvider?.isChromeExtension) {
       throw new HttpException('Not a Chrome extension integration', 400);
     }
 
+    const cookies = this.readExtensionCookies(
+      integrationProvider,
+      body.cookies
+    );
+
     const authResult = await integrationProvider.authenticate({
-      code: body.cookies,
+      code: Buffer.from(cookies).toString('base64'),
       codeVerifier: '',
     });
 
@@ -481,9 +525,7 @@ export class NoAuthIntegrationsController {
       false,
       undefined,
       undefined,
-      AuthService.signJWT(
-        JSON.parse(Buffer.from(body.cookies, 'base64').toString())
-      )
+      AuthService.fixedEncryption(cookies)
     );
 
     return { success: true };
