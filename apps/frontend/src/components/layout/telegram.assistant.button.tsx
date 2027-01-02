@@ -41,7 +41,7 @@ export const TelegramAssistantButton: FC<{ compact?: boolean }> = ({
     }
   }, [fetch]);
 
-  const label = t('telegram_assistant_button', 'Постить из Telegram');
+  const label = t('telegram_assistant_button', 'Post from Telegram');
 
   return (
     <button

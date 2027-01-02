@@ -5,9 +5,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const pathname = vi.hoisted(() => ({ value: '/m' }));
 vi.mock('next/navigation', () => ({ usePathname: () => pathname.value }));
-vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
-  useT: () => (_key: string, fallback: string) => fallback,
-}));
+vi.mock(
+  '@gitroom/react/translation/get.transation.service.client',
+  async () => {
+    const { default: ru } = await import(
+      '@gitroom/react/translation/locales/ru/translation.json'
+    );
+    const t = (key: string, fallback: string) =>
+      (ru as Record<string, string>)[key] || fallback;
+    return { useT: () => t };
+  }
+);
 
 import { MobileTabBar } from './mobile.tab.bar';
 

@@ -7,16 +7,16 @@ import clsx from 'clsx';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 
 const tabs = [
-  { key: 'mobile_tab_post', fallback: 'Пост', href: '/m', exact: true },
+  { key: 'mobile_tab_post', fallback: 'Post', href: '/m', exact: true },
   {
     key: 'mobile_tab_posts',
-    fallback: 'Посты',
+    fallback: 'Posts',
     href: '/m/queue',
     exact: false,
   },
   {
     key: 'mobile_tab_channels',
-    fallback: 'Каналы',
+    fallback: 'Channels',
     href: '/m/channels',
     exact: false,
   },

@@ -20,9 +20,17 @@ vi.mock('@gitroom/helpers/utils/use.fire.events', () => ({
 vi.mock('@gitroom/frontend/components/mobile/use.mobile.goal', () => ({
   useMobileGoal: () => goal,
 }));
-vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
-  useT: () => (_key: string, fallback: string) => fallback,
-}));
+vi.mock(
+  '@gitroom/react/translation/get.transation.service.client',
+  async () => {
+    const { default: ru } = await import(
+      '@gitroom/react/translation/locales/ru/translation.json'
+    );
+    const t = (key: string, fallback: string) =>
+      (ru as Record<string, string>)[key] || fallback;
+    return { useT: () => t };
+  }
+);
 
 import { MobileQueryNotice } from './mobile.query.notice';
 
@@ -38,7 +46,11 @@ beforeEach(() => {
 describe('MobileQueryNotice', () => {
   it('shows a connection error message from the OAuth return', () => {
     search.params = new URLSearchParams({ msg: 'Could not add provider' });
-    window.history.replaceState(null, '', '/m?msg=Could%20not%20add%20provider');
+    window.history.replaceState(
+      null,
+      '',
+      '/m?msg=Could%20not%20add%20provider'
+    );
     render(<MobileQueryNotice />);
     expect(show).toHaveBeenCalledWith('Could not add provider', 'warning');
     expect(fireEvents).not.toHaveBeenCalled();
@@ -46,7 +58,10 @@ describe('MobileQueryNotice', () => {
   });
 
   it('confirms a new channel and records both goals', () => {
-    search.params = new URLSearchParams({ added: 'vk', msg: 'Channel Updated' });
+    search.params = new URLSearchParams({
+      added: 'vk',
+      msg: 'Channel Updated',
+    });
     window.history.replaceState(null, '', '/m?added=vk&msg=Channel%20Updated');
     render(<MobileQueryNotice />);
     expect(show).toHaveBeenCalledWith('Канал подключён', 'success');

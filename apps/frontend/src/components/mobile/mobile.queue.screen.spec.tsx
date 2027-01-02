@@ -29,9 +29,17 @@ const modal = vi.hoisted(() => ({
   openModal: vi.fn(),
 }));
 
-vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
-  useT: () => (_key: string, fallback: string) => fallback,
-}));
+vi.mock(
+  '@gitroom/react/translation/get.transation.service.client',
+  async () => {
+    const { default: ru } = await import(
+      '@gitroom/react/translation/locales/ru/translation.json'
+    );
+    const t = (key: string, fallback: string) =>
+      (ru as Record<string, string>)[key] || fallback;
+    return { useT: () => t };
+  }
+);
 vi.mock('@gitroom/frontend/components/mobile/use.mobile.queue', () => ({
   useMobileQueue: () => queue,
 }));
@@ -342,7 +350,9 @@ describe('MobileQueueScreen', () => {
       render(<MobileQueueScreen />);
       expect(screen.getByText('Мой VK, Канал')).toBeTruthy();
       expect(screen.getByText('Ошибка')).toBeTruthy();
-      expect(screen.getAllByRole('button', { name: 'Удалить' })).toHaveLength(1);
+      expect(screen.getAllByRole('button', { name: 'Удалить' })).toHaveLength(
+        1
+      );
     });
 
     it('shows an overdue queued post as publishing', () => {

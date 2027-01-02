@@ -89,9 +89,9 @@ export const useMobileAttachments = (
         // The name Android gives a file says nothing; its place does.
         const prefix =
           files.length > 1
-            ? `${t('mobile_file_number', 'Файл')} ${index + 1} ${t(
+            ? `${t('mobile_file_number', 'File')} ${index + 1} ${t(
                 'mobile_file_number_of',
-                'из'
+                'of'
               )} ${files.length}: `
             : '';
         queue.current = queue.current.then(() =>

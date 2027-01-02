@@ -1,4 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('@gitroom/react/translation/i18next', async () => {
+  const { default: ru } = await import(
+    '@gitroom/react/translation/locales/ru/translation.json'
+  );
+  return {
+    default: {
+      t: (key: string, fallback: string) =>
+        (ru as Record<string, string>)[key] || fallback,
+    },
+  };
+});
 import {
   canCompress,
   outputType,
@@ -73,9 +85,9 @@ describe('sizeProblem', () => {
       'Можно только фото или видео'
     );
     expect(sizeProblem({ type: 'video/mp4', size: 20 * MB })).toBeNull();
-    expect(
-      sizeProblem({ type: 'video/quicktime', size: 501 * MB })
-    ).toBe('Видео больше 500 МБ — сократите его или пришлите в формате MP4');
+    expect(sizeProblem({ type: 'video/quicktime', size: 501 * MB })).toBe(
+      'Видео больше 500 МБ — сократите его или пришлите в формате MP4'
+    );
     expect(
       sizeProblem({ type: '', name: 'IMG_1.MOV', size: 20 * MB })
     ).toBeNull();

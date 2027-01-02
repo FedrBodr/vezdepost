@@ -121,22 +121,22 @@ const statusLabels: Record<
 > = {
   scheduled: {
     key: 'mobile_feed_scheduled',
-    fallback: 'Запланирован',
+    fallback: 'Scheduled',
     className: 'text-textItemBlur',
   },
   publishing: {
     key: 'mobile_feed_publishing',
-    fallback: 'Публикуется',
+    fallback: 'Publishing',
     className: 'text-amber-400',
   },
   error: {
     key: 'mobile_feed_error',
-    fallback: 'Ошибка',
+    fallback: 'Error',
     className: 'text-red-400',
   },
   published: {
     key: 'mobile_feed_published',
-    fallback: 'Опубликован',
+    fallback: 'Published',
     className: 'text-green-400',
   },
 };
@@ -187,7 +187,7 @@ const FeedRow: FC<{
           rel="noreferrer"
           className="flex-1 flex items-center justify-center h-[44px] rounded-[10px] bg-btnSimple text-btnText text-[13px] font-[600]"
         >
-          {t('mobile_queue_open', 'Открыть')}
+          {t('mobile_queue_open', 'Open')}
         </a>
         {deletable && (
           <button
@@ -195,7 +195,7 @@ const FeedRow: FC<{
             onClick={() => onDelete(group)}
             className="flex-1 h-[44px] rounded-[10px] bg-btnSimple text-amber-400 text-[13px] font-[600]"
           >
-            {t('mobile_queue_delete', 'Удалить')}
+            {t('mobile_queue_delete', 'Delete')}
           </button>
         )}
       </div>
@@ -222,7 +222,7 @@ export const MergedDeleteChoice: FC<{
       <p className="text-[15px]">
         {t(
           'mobile_feed_delete_merged',
-          'Это одинаковые посты в нескольких каналах. Что удалить?'
+          'These are identical posts in several channels. What should be deleted?'
         )}
       </p>
       <button
@@ -230,9 +230,9 @@ export const MergedDeleteChoice: FC<{
         onClick={() => onChoose(parts.map((part) => part.group))}
         className="min-h-[44px] px-[12px] rounded-[10px] bg-red-800 text-white text-[14px] font-[600]"
       >
-        {`${t('mobile_feed_delete_in', 'Удалить в')} ${all.length} ${t(
+        {`${t('mobile_feed_delete_in', 'Delete in')} ${all.length} ${t(
           'mobile_feed_delete_channels_count',
-          'каналах'
+          'channels'
         )}: ${channelNames(all)}`}
       </button>
       {parts.map((part) => (
@@ -242,7 +242,7 @@ export const MergedDeleteChoice: FC<{
           onClick={() => onChoose([part.group])}
           className="min-h-[44px] px-[12px] rounded-[10px] bg-btnSimple text-amber-400 text-[14px] font-[600]"
         >
-          {`${t('mobile_feed_delete_only', 'Только')}: ${channelNames(
+          {`${t('mobile_feed_delete_only', 'Only')}: ${channelNames(
             part.channels
           )}`}
         </button>
@@ -252,7 +252,7 @@ export const MergedDeleteChoice: FC<{
         onClick={() => onChoose([])}
         className="min-h-[44px] px-[12px] rounded-[10px] bg-btnSimple text-btnText text-[14px] font-[600]"
       >
-        {t('mobile_feed_delete_cancel', 'Отмена')}
+        {t('mobile_feed_delete_cancel', 'Cancel')}
       </button>
     </div>
   );
@@ -284,7 +284,7 @@ export const MobileQueueScreen: FC = () => {
     (parts: QueuePart[]) =>
       new Promise<string[]>((resolve) => {
         modal.openModal({
-          title: t('mobile_feed_delete_title', 'Удалить пост?'),
+          title: t('mobile_feed_delete_title', 'Delete the post?'),
           onClose: () => resolve([]),
           children: (close: () => void) => (
             <MergedDeleteChoice
@@ -307,11 +307,11 @@ export const MobileQueueScreen: FC = () => {
         groups = await askMerged(group.parts);
       } else {
         const yes = await deleteDialog(
-          `${t('mobile_feed_delete_confirm', 'Удалить этот пост?')} ${t(
+          `${t('mobile_feed_delete_confirm', 'Delete this post?')} ${t(
             'mobile_queue_delete_channels',
-            'Каналы: '
+            'Channels: '
           )}${channelNames(group.channels)}`,
-          t('mobile_queue_delete_yes', 'Удалить')
+          t('mobile_queue_delete_yes', 'Delete')
         );
         groups = yes ? [group.group] : [];
       }
@@ -336,11 +336,11 @@ export const MobileQueueScreen: FC = () => {
   return (
     <div className="flex flex-col gap-[16px] pt-[16px]">
       <h1 className="text-[22px] font-[600]">
-        {t('mobile_feed_title', 'Посты')}
+        {t('mobile_feed_title', 'Posts')}
       </h1>
       {empty ? (
         <p className="text-textItemBlur text-[15px]">
-          {t('mobile_feed_empty', 'Постов пока нет')}
+          {t('mobile_feed_empty', 'No posts yet')}
         </p>
       ) : (
         <ul className="flex flex-col gap-[8px]">
@@ -368,7 +368,7 @@ export const MobileQueueScreen: FC = () => {
           onClick={history.loadMore}
           className="h-[44px] rounded-[10px] bg-btnSimple text-btnText text-[14px] font-[600]"
         >
-          {t('mobile_history_more', 'Показать ещё')}
+          {t('mobile_history_more', 'Show more')}
         </button>
       )}
     </div>

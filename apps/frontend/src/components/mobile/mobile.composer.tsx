@@ -361,9 +361,9 @@ const Composer: FC<{ storageKey: string | null; children: ReactNode }> = ({
       (await deleteDialog(
         t(
           'mobile_start_over_confirm',
-          'Прежний черновик будет удалён, останется только присланное.'
+          'The previous draft will be deleted. Only what you just shared will stay.'
         ),
-        t('mobile_start_over', 'Начать заново')
+        t('mobile_start_over', 'Start over')
       ))
     ) {
       reset(added);
@@ -373,8 +373,8 @@ const Composer: FC<{ storageKey: string | null; children: ReactNode }> = ({
   const clear = useCallback(async () => {
     if (
       await deleteDialog(
-        t('mobile_clear_confirm', 'Удалить текст и файлы этого черновика?'),
-        t('mobile_clear', 'Очистить')
+        t('mobile_clear_confirm', 'Delete the text and files of this draft?'),
+        t('mobile_clear', 'Clear')
       )
     ) {
       reset();
@@ -398,7 +398,7 @@ const Composer: FC<{ storageKey: string | null; children: ReactNode }> = ({
     save();
     const failed = t(
       'mobile_send_failed',
-      'Не удалось отправить, попробуйте ещё раз'
+      'Could not send, please try again'
     );
     try {
       const response = await fetch('/posts/quick', {
@@ -443,7 +443,7 @@ const Composer: FC<{ storageKey: string | null; children: ReactNode }> = ({
       setServerError(
         t(
           'mobile_send_unknown',
-          'Проверьте вкладку «Посты»: пост мог уйти'
+          'Check the "Posts" tab: the post may have been sent'
         )
       );
     } finally {
@@ -458,7 +458,7 @@ const Composer: FC<{ storageKey: string | null; children: ReactNode }> = ({
         ? [
             t(
               'mobile_draft_cut_off',
-              'Прошлая отправка оборвалась. Проверьте вкладку «Посты»: пост мог уйти'
+              'Sending was interrupted last time. Check the "Posts" tab: the post may have been sent'
             ),
           ]
         : []),
@@ -466,12 +466,12 @@ const Composer: FC<{ storageKey: string | null; children: ReactNode }> = ({
         ? [
             t(
               'mobile_draft_unfinished',
-              'Файл не успел загрузиться — добавьте его ещё раз'
+              'The file did not finish uploading — add it again'
             ),
           ]
         : []),
       ...(mediaGone
-        ? [t('mobile_draft_media_gone', 'Файл удалён из медиатеки')]
+        ? [t('mobile_draft_media_gone', 'The file was deleted from the media library')]
         : []),
     ],
     [cutOff, mediaGone, t, unfinished]

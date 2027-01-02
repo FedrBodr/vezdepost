@@ -368,7 +368,7 @@ export const CustomVariables: FC<{
       const failStart = (message?: string, details?: string) => {
         const safeMessage = t(
           message || 'could_not_connect_to_platform',
-          message || 'Не удалось подключить платформу'
+          message || 'Could not connect to the platform'
         );
         if (onStartFailure) {
           onStartFailure(safeMessage, details);
@@ -673,7 +673,7 @@ export const AddProviderComponent: FC<{
           modal.openModal({
             title: t(
               'channel_connection_error_title',
-              'Не удалось подключить канал'
+              'Could not connect the channel'
             ),
             withCloseButton: true,
             children: (
@@ -687,7 +687,7 @@ export const AddProviderComponent: FC<{
                 >
                   {t(
                     'channel_connection_email_help',
-                    'Напишите нам — поможем с настройкой.'
+                    "Email us — we'll help you set it up."
                   )}
                 </ChannelSupportLink>
               </div>
@@ -697,7 +697,7 @@ export const AddProviderComponent: FC<{
         const getStartUrl = async (path: string) => {
           const safeMessage = t(
             'could_not_connect_to_platform',
-            'Не удалось подключить платформу'
+            'Could not connect to the platform'
           );
           try {
             const response = await fetch(path);

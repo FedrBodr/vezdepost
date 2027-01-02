@@ -1,3 +1,4 @@
+import i18next from '@gitroom/react/translation/i18next';
 import {
   QUICKTIME_MAX_BYTES,
   QUICKTIME_MIME,
@@ -59,14 +60,14 @@ export const typeProblem = (file: {
     file.type === 'image/heif' ||
     /\.(heic|heif)$/.test(name)
   ) {
-    return 'Формат HEIC не поддерживается';
+    return i18next.t('mobile_upload_heic', 'HEIC format is not supported');
   }
   if (
     !isQuickTime(file) &&
     ((file.type.startsWith('video/') && file.type !== 'video/mp4') ||
       /\.(3gp|webm|avi|mkv)$/.test(name))
   ) {
-    return 'Видео: только MP4 или MOV';
+    return i18next.t('mobile_upload_video_format', 'Video: MP4 or MOV only');
   }
   return null;
 };
@@ -77,16 +78,26 @@ export const sizeProblem = (
 ): string | null => {
   if (isQuickTime({ type: file.type, name: file.name || '' })) {
     return file.size > QUICKTIME_MAX_BYTES
-      ? 'Видео больше 500 МБ — сократите его или пришлите в формате MP4'
+      ? i18next.t(
+          'mobile_upload_video_500mb',
+          'The video is over 500 MB — shorten it or send it as MP4'
+        )
       : null;
   }
   if (file.type.startsWith('image/')) {
-    return file.size > IMAGE_LIMIT_BYTES ? 'Фото больше 10 МБ' : null;
+    return file.size > IMAGE_LIMIT_BYTES
+      ? i18next.t('mobile_upload_photo_10mb', 'The photo is over 10 MB')
+      : null;
   }
   if (file.type.startsWith('video/')) {
-    return file.size > VIDEO_LIMIT_BYTES ? 'Видео больше 1 ГБ' : null;
+    return file.size > VIDEO_LIMIT_BYTES
+      ? i18next.t('mobile_upload_video_1gb', 'The video is over 1 GB')
+      : null;
   }
-  return 'Можно только фото или видео';
+  return i18next.t(
+    'mobile_upload_only_media',
+    'Only photos or videos are allowed'
+  );
 };
 
 const loadImage = (file: File) =>

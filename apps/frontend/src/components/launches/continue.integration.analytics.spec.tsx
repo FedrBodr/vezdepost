@@ -245,7 +245,7 @@ describe('continued provider connection analytics', () => {
       '<Redirect url="/launches" delay={3000} />'
     );
     expect(errorRender).toMatch(/href="\/launches"/);
-    expect(errorRender).toContain("'Вернуться к каналам'");
+    expect(errorRender).toContain("t('return_to_channels', 'Back to channels')");
   });
 
   it('gives the actionable error screen precedence over two-step state', () => {
