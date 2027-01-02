@@ -10,6 +10,7 @@ const { empty, pass } = vi.hoisted(() => ({
 vi.mock('next/font/google', () => ({
   Plus_Jakarta_Sans: () => ({ className: 'font' }),
 }));
+vi.mock('next/font/local', () => ({ default: () => ({ className: 'font' }) }));
 vi.mock('next/script', () => ({
   default: (props: Record<string, string>) => (
     <script src={props.src} data-domain={props['data-domain']} />
