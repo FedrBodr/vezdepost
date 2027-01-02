@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { IntegrationRepository } from './integration.repository';
 
 describe('IntegrationRepository VK Group finalization', () => {
@@ -191,11 +193,10 @@ describe('IntegrationRepository credential-safe writes', () => {
         },
       },
     };
-    await makeRepo({ integrationUpdate: update, customers }).updateOnCustomerName(
-      'org-1',
-      'int-1',
-      'Acme'
-    );
+    await makeRepo({
+      integrationUpdate: update,
+      customers,
+    }).updateOnCustomerName('org-1', 'int-1', 'Acme');
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({ select: { id: true } })
     );
@@ -343,7 +344,17 @@ describe('IntegrationRepository customers', () => {
   });
 });
 
-describe('IntegrationRepository refuses a credential with the reserved prefix', () => {
+describe('IntegrationRepository channel credentials', () => {
+  beforeEach(() => {
+    vi.stubEnv(
+      'INTEGRATION_SECRETS_KEYS',
+      Buffer.alloc(32, 1).toString('base64')
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   const refused = {
     status: 400,
     message: 'Invalid credentials',
@@ -355,12 +366,13 @@ describe('IntegrationRepository refuses a credential with the reserved prefix', 
       update: vi.fn().mockResolvedValue({ id: 'int-1' }),
       findUnique: vi.fn().mockResolvedValue(null),
       findFirst: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
     };
     return {
       model,
       repository: new IntegrationRepository(
         { model: { integration: model } } as never,
-        {} as never,
+        { model: { post: { updateMany: vi.fn() } } } as never,
         {} as never,
         {} as never,
         {} as never,
@@ -396,15 +408,18 @@ describe('IntegrationRepository refuses a credential with the reserved prefix', 
     { token: 'enc:v1:zz:AAAA' },
     { refreshToken: 'enc:v1:zz:AAAA' },
     { details: 'enc:v1:zz:AAAA' },
-  ])('on connect and refresh: %j', async (values) => {
-    const { model, repository } = setup();
+  ])(
+    'refuses the reserved prefix on connect and refresh: %j',
+    async (values) => {
+      const { model, repository } = setup();
 
-    await expect(save(repository, values)).rejects.toMatchObject(refused);
-    expect(model.upsert).not.toHaveBeenCalled();
-    expect(model.updateMany).not.toHaveBeenCalled();
-  });
+      await expect(save(repository, values)).rejects.toMatchObject(refused);
+      expect(model.upsert).not.toHaveBeenCalled();
+      expect(model.updateMany).not.toHaveBeenCalled();
+    }
+  );
 
-  it('on page selection', async () => {
+  it('refuses the reserved prefix on page selection', async () => {
     const { model, repository } = setup();
 
     await expect(
@@ -417,19 +432,99 @@ describe('IntegrationRepository refuses a credential with the reserved prefix', 
     expect(model.update).not.toHaveBeenCalled();
   });
 
-  it('saves every other value exactly as it came', async () => {
+  const { token, refreshToken, customInstanceDetails } = {
+    token: 'access-fixture',
+    refreshToken: 'refresh-fixture',
+    customInstanceDetails: 'details-fixture',
+  };
+  const open = (data: any) => AuthService.openIntegration(data);
+
+  it('seals every write of a connection, the copies for a one-time token too', async () => {
     const { model, repository } = setup();
 
-    await save(repository, { refreshToken: 'refresh', details: 'details' });
+    await save(repository, {
+      token,
+      refreshToken,
+      details: customInstanceDetails,
+    });
 
-    expect(model.upsert.mock.calls[0][0].create).toMatchObject({
-      token: 'access',
-      refreshToken: 'refresh',
-      customInstanceDetails: 'details',
+    const { create, update } = model.upsert.mock.calls[0][0];
+    const copies = model.updateMany.mock.calls[0][0].data;
+    expect(JSON.stringify([create, update, copies])).not.toContain('-fixture');
+    expect(open(create)).toMatchObject({
+      token,
+      refreshToken,
+      customInstanceDetails,
     });
-    expect(model.updateMany.mock.calls[0][0].data).toMatchObject({
-      token: 'access',
-      refreshToken: 'refresh',
+    expect(open(update)).toMatchObject({
+      token,
+      refreshToken,
+      customInstanceDetails,
     });
+    expect(open(copies)).toMatchObject({ token, refreshToken });
+  });
+
+  it('keeps an empty refresh token empty and never wipes the stored one', async () => {
+    const { model, repository } = setup();
+
+    await save(repository, { token });
+
+    const { create, update } = model.upsert.mock.calls[0][0];
+    expect(create.refreshToken).toBe('');
+    expect(create).not.toHaveProperty('customInstanceDetails');
+    // Prisma skips undefined
+    expect(update.refreshToken).toBeUndefined();
+    expect(update.customInstanceDetails).toBeUndefined();
+  });
+
+  it.each([
+    ['the same row', null, 'temporary'],
+    ['another row of this page', { id: 'existing' }, 'existing'],
+  ])('seals a page selection written to %s', async (_name, existing, id) => {
+    const { model, repository } = setup();
+    model.findUnique.mockResolvedValue(existing);
+
+    await repository.updateIntegration('temporary', {
+      organizationId: 'org-1',
+      internalId: 'page',
+      name: 'Page',
+      token,
+      refreshToken,
+    });
+
+    const call = model.update.mock.calls.at(-1)![0];
+    expect(call.where).toEqual({ id });
+    expect(call.data.name).toBe('Page');
+    expect(call.data).not.toHaveProperty('customInstanceDetails');
+    expect(JSON.stringify(call.data)).not.toContain('-fixture');
+    expect(open(call.data)).toMatchObject({ token, refreshToken });
+  });
+
+  it('leaves no credentials of a deleted account', async () => {
+    const { model, repository } = setup();
+    model.findMany.mockResolvedValue([
+      {
+        id: 'int-1',
+        name: 'Name',
+        internalId: 'internal',
+        rootInternalId: 'root',
+        token,
+        refreshToken,
+        customInstanceDetails,
+      },
+    ]);
+
+    await repository.deleteIntegrationsForAccount('org-1');
+
+    const { data } = model.update.mock.calls[0][0];
+    expect(data).toMatchObject({
+      token: '',
+      refreshToken: null,
+      customInstanceDetails: null,
+    });
+    // still found when the same channel comes from a new account
+    expect(data.rootInternalId).toBe(
+      createHash('md5').update('root').digest('hex')
+    );
   });
 });

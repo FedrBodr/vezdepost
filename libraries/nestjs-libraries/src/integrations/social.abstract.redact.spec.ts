@@ -6,6 +6,7 @@ import {
   redactForStorage,
   redactTokens,
   RefreshToken,
+  textForStorage,
 } from './social.abstract';
 import { ThreadsProvider } from './social/threads.provider';
 
@@ -156,6 +157,29 @@ describe('redactForStorage', () => {
       token: '',
       integration: null,
     });
+  });
+});
+
+describe('a text that cannot be cleaned', () => {
+  // about 8 MB of one value overflow the stack of the regular expression
+  const huge = `"token":"${'a\\n'.repeat(4_000_000)}x-fixture`;
+
+  it('is replaced, never kept', () => {
+    expect(redactTokens(huge)).toBe('[redacted]');
+    expect(describeError(new Error(huge))).toBe('Error: [redacted]');
+  });
+
+  it('does not fail what is saved next to it', () => {
+    expect(JSON.parse(textForStorage({ id: 'post', text: huge }))).toEqual({
+      id: 'post',
+      text: '[redacted]',
+    });
+  });
+
+  it('is replaced as a whole when its shape is the problem', () => {
+    const loop: any = { token: 'x-fixture' };
+    loop.self = loop;
+    expect(textForStorage(loop)).toBe('[redacted]');
   });
 });
 

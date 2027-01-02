@@ -10,6 +10,15 @@ import { redactTokens } from '@gitroom/nestjs-libraries/integrations/social.abst
 import { TemporalService } from 'nestjs-temporal-core';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 
+// For the result of an activity: it is kept in the history of the workflow, which
+// hands accessToken to the next activities as the token of the channel
+export const sealRefreshed = (details: AuthTokenDetails): AuthTokenDetails => ({
+  ...details,
+  accessToken: AuthService.sealSecret(details.accessToken, 'token')!,
+  refreshToken:
+    AuthService.sealSecret(details.refreshToken, 'refreshToken') ?? undefined,
+});
+
 @Injectable()
 export class RefreshIntegrationService {
   constructor(

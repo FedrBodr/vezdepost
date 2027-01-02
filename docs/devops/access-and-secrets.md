@@ -101,6 +101,14 @@ first when there are several. Each installation has its own, never copied.
   Posts wait in the queue, channels stay connected.
 - **Count what is saved and how**, without values:
   `ssh vezdepost 'bash -s' < docs/server-scripts/54-integration-secrets.sh`.
+- **Change the key:** put the new one first and keep the old one (`new,old`),
+  recreate `postiz`, run script 54 with `rekey`, restart the waiting workflows
+  (script 55, `refresh` and `posts`), and remove the old key when script 54 shows
+  no value of it and script 55 with `left` counts nothing. The password manager
+  keeps the old key as long as there are backups made with it (90 days). One
+  alert about values saved with another key is expected until `rekey` has run.
+- **Alerts:** once every value has been sealed with one key, `ops-alerts.sh`
+  reports any value that is not.
 
 ---
 

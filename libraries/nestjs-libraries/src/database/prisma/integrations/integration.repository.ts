@@ -3,7 +3,11 @@ import {
   PrismaTransaction,
 } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { AuthService } from '@gitroom/helpers/auth/auth.service';
+import {
+  AuthService,
+  INTEGRATION_SECRET_FIELDS,
+  IntegrationSecrets,
+} from '@gitroom/helpers/auth/auth.service';
 import { createHash } from 'crypto';
 import dayjs from 'dayjs';
 import { Integration, Prisma } from '@prisma/client';
@@ -29,12 +33,24 @@ export const isIntegrationProviderConflictError = (
   'code' in error &&
   error.code === 'INTEGRATION_PROVIDER_CONFLICT';
 
-// Credentials come here opened. The prefix is reserved for sealed ones, and some
-// of them are answers of a server whose address the user typed in
-const assertOpened = (...credentials: (string | null | undefined)[]) => {
-  if (credentials.some((value) => AuthService.isSealed(value))) {
+// Credentials come here opened and are saved sealed. The prefix is reserved for
+// sealed ones, and some of them are answers of a server whose address the user
+// typed in
+const sealCredentials = <T extends Partial<IntegrationSecrets>>(
+  credentials: T
+) => {
+  const fields = INTEGRATION_SECRET_FIELDS.filter(
+    (field) => credentials[field] !== undefined
+  );
+  if (fields.some((field) => AuthService.isSealed(credentials[field]))) {
     throw new BadRequestException('Invalid credentials');
   }
+  return Object.fromEntries(
+    fields.map((field) => [
+      field,
+      AuthService.sealSecret(credentials[field], field),
+    ])
+  ) as T;
 };
 
 @Injectable()
@@ -194,11 +210,11 @@ export class IntegrationRepository {
   }
 
   async updateIntegration(id: string, params: Partial<Integration>) {
-    assertOpened(
-      params.token,
-      params.refreshToken,
-      params.customInstanceDetails
-    );
+    const sealed = sealCredentials({
+      token: params.token,
+      refreshToken: params.refreshToken,
+      customInstanceDetails: params.customInstanceDetails,
+    });
 
     const existing = await this._integration.model.integration.findUnique({
       where: {
@@ -252,6 +268,7 @@ export class IntegrationRepository {
       },
       data: {
         ...params,
+        ...sealed,
         disabled: false,
         deletedAt: null,
       },
@@ -355,7 +372,11 @@ export class IntegrationRepository {
     timezone?: number,
     customInstanceDetails?: string
   ) {
-    assertOpened(token, refreshToken, customInstanceDetails);
+    const sealed = sealCredentials({
+      token,
+      refreshToken,
+      customInstanceDetails: customInstanceDetails || undefined,
+    });
 
     const postTimes = timezone
       ? {
@@ -377,11 +398,10 @@ export class IntegrationRepository {
         type: type as any,
         name,
         providerIdentifier: provider,
-        token,
+        ...sealed,
         profile: username,
         ...(picture ? { picture } : {}),
         inBetweenSteps: isBetweenSteps,
-        refreshToken,
         ...(expiresIn
           ? { tokenExpiration: new Date(Date.now() + expiresIn * 1000) }
           : {}),
@@ -390,7 +410,6 @@ export class IntegrationRepository {
         organizationId: org,
         refreshNeeded: false,
         rootInternalId: internalId,
-        ...(customInstanceDetails ? { customInstanceDetails } : {}),
         additionalSettings: additionalSettings
           ? JSON.stringify(additionalSettings)
           : '[]',
@@ -399,7 +418,9 @@ export class IntegrationRepository {
         ...(additionalSettings
           ? { additionalSettings: JSON.stringify(additionalSettings) }
           : {}),
-        ...(customInstanceDetails ? { customInstanceDetails } : {}),
+        ...sealed,
+        // never wipe a stored refresh token with an empty one
+        refreshToken: sealed.refreshToken || undefined,
         type: type as any,
         ...(!refresh
           ? {
@@ -409,9 +430,6 @@ export class IntegrationRepository {
         ...(picture ? { picture } : {}),
         profile: username,
         providerIdentifier: provider,
-        token,
-        // never wipe a stored refresh token with an empty one
-        ...(refreshToken ? { refreshToken } : {}),
         ...(expiresIn
           ? { tokenExpiration: new Date(Date.now() + expiresIn * 1000) }
           : {}),
@@ -441,8 +459,8 @@ export class IntegrationRepository {
           rootInternalId: rootId,
         },
         data: {
-          token,
-          refreshToken,
+          token: sealed.token,
+          refreshToken: sealed.refreshToken,
           refreshNeeded: false,
           ...(expiresIn
             ? { tokenExpiration: new Date(Date.now() + expiresIn * 1000) }
@@ -966,14 +984,10 @@ export class IntegrationRepository {
           rootInternalId: integration.rootInternalId
             ? hash(integration.rootInternalId)
             : null,
-          token: hash(integration.token),
-          refreshToken: integration.refreshToken
-            ? hash(integration.refreshToken)
-            : null,
+          token: '',
+          refreshToken: null,
           profile: integration.profile ? hash(integration.profile) : null,
-          customInstanceDetails: integration.customInstanceDetails
-            ? hash(integration.customInstanceDetails)
-            : null,
+          customInstanceDetails: null,
           picture: null,
           deletedAt: integration.deletedAt || new Date(),
         },

@@ -115,10 +115,16 @@ const SECRET_IN_JSON = new RegExp(
 const SECRET_IN_FORM = new RegExp(`\\b((?:${SECRET_FIELDS})=)[^&\\s"\\\\]+`, 'gi');
 const SECRET_FIELD = new RegExp(`^(?:${SECRET_FIELDS})$`, 'i');
 
-export const redactTokens = (text: string) =>
-  text
-    .replace(SECRET_IN_JSON, '$1[redacted]$2"')
-    .replace(SECRET_IN_FORM, '$1[redacted]');
+export const redactTokens = (text: string) => {
+  try {
+    return text
+      .replace(SECRET_IN_JSON, '$1[redacted]$2"')
+      .replace(SECRET_IN_FORM, '$1[redacted]');
+  } catch {
+    // A value of several megabytes overflows the stack of the expression
+    return '[redacted]';
+  }
+};
 
 export const describeError = (err: any) => {
   const text = redactTokens(String(err?.message || err));
@@ -157,6 +163,16 @@ export const redactForStorage = (value: any): any => {
       return [key, redactForStorage(item)];
     })
   );
+};
+
+// What can not be cleaned is not kept at all: saving must not fail because of it
+export const textForStorage = (value: any): string => {
+  try {
+    const cleaned = redactForStorage(value);
+    return typeof cleaned === 'string' ? cleaned : JSON.stringify(cleaned);
+  } catch {
+    return '[redacted]';
+  }
 };
 
 // Cleaned before the last cut, which may leave half of a name. The first one

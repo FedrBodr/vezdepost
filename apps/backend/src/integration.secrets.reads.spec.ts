@@ -458,6 +458,7 @@ describe('credentials that cannot be read', () => {
   let setBetweenSteps: ReturnType<typeof vi.fn>;
   let refreshNeeded: ReturnType<typeof vi.fn>;
   let informAboutRefreshError: ReturnType<typeof vi.fn>;
+  let inAppNotification: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     vi.stubEnv(
@@ -468,6 +469,7 @@ describe('credentials that cannot be read', () => {
     setBetweenSteps = vi.fn();
     refreshNeeded = vi.fn();
     informAboutRefreshError = vi.fn();
+    inAppNotification = vi.fn().mockResolvedValue(undefined);
   });
 
   const refreshService = () =>
@@ -483,7 +485,7 @@ describe('credentials that cannot be read', () => {
   const refreshingActivity = (refresh: object) =>
     new PostActivity(
       {} as never,
-      {} as never,
+      { inAppNotification } as never,
       manager as never,
       {} as never,
       refresh as never,
@@ -494,18 +496,33 @@ describe('credentials that cannot be read', () => {
     );
 
   it.each(['refreshToken', 'refreshTokenWithCause'] as const)(
-    '%s fails without disconnecting the channel',
+    '%s ends with one notification, the channel stays connected',
     async (name) => {
       await expect(
         refreshingActivity(refreshService())[name](row as never, 'cause')
-      ).rejects.toMatchObject(unreadable);
+      ).resolves.toBe(false);
 
+      expect(inAppNotification).toHaveBeenCalledExactlyOnceWith(
+        'org',
+        expect.stringContaining('discord'),
+        expect.stringContaining('stays connected'),
+        true,
+        false,
+        'info'
+      );
       expect(provider.refreshToken).not.toHaveBeenCalled();
       expect(setBetweenSteps).not.toHaveBeenCalled();
       expect(refreshNeeded).not.toHaveBeenCalled();
       expect(informAboutRefreshError).not.toHaveBeenCalled();
     }
   );
+
+  it('a failed notification does not bring the error back', async () => {
+    inAppNotification.mockRejectedValue(new Error('down'));
+    await expect(
+      refreshingActivity(refreshService()).refreshToken(row as never)
+    ).resolves.toBe(false);
+  });
 
   it.each(['refreshToken', 'refreshTokenWithCause'] as const)(
     '%s still marks the channel for any other failure',
@@ -591,5 +608,65 @@ describe('credentials that cannot be read', () => {
       })
     ).resolves.toMatchObject({ identifier: 'discord' });
     expect(call).not.toHaveBeenCalled();
+  });
+});
+
+describe('an activity that refreshes the credentials', () => {
+  const refreshed = {
+    id: 'internal',
+    name: 'Channel',
+    accessToken: 'new-access-fixture',
+    refreshToken: 'new-refresh-fixture',
+    expiresIn: 10,
+  };
+  const run = (
+    name: 'refreshToken' | 'refreshTokenWithCause' | 'scheduledRefreshToken',
+    refresh: () => Promise<unknown>
+  ): Promise<any> =>
+    name === 'scheduledRefreshToken'
+      ? new IntegrationsActivity(
+          {} as never,
+          { refresh } as never
+        ).scheduledRefreshToken(row as never)
+      : new PostActivity(
+          {} as never,
+          {} as never,
+          manager as never,
+          {} as never,
+          { refresh } as never,
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never
+        )[name](row as never, 'cause');
+  const names = [
+    'refreshToken',
+    'refreshTokenWithCause',
+    'scheduledRefreshToken',
+  ] as const;
+
+  it.each(names)('%s returns them sealed to the workflow', async (name) => {
+    const result = await run(name, async () => refreshed);
+
+    expect(JSON.stringify(result)).not.toContain('-fixture');
+    // the workflow puts accessToken into post.integration.token
+    expect(AuthService.openSecret(result.accessToken, 'token')).toBe(
+      'new-access-fixture'
+    );
+    expect(AuthService.openSecret(result.refreshToken, 'refreshToken')).toBe(
+      'new-refresh-fixture'
+    );
+    expect(result).toMatchObject({ id: 'internal', expiresIn: 10 });
+  });
+
+  it.each(names)('%s keeps an empty answer empty', async (name) => {
+    await expect(run(name, async () => false)).resolves.toBe(false);
+    await expect(
+      run(name, async () => ({
+        ...refreshed,
+        accessToken: '',
+        refreshToken: '',
+      }))
+    ).resolves.toMatchObject({ accessToken: '', refreshToken: '' });
   });
 });

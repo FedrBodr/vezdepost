@@ -25,7 +25,10 @@ import {
   collectPublicationThreadMediaSourcePaths,
   parsePublicationMediaSources,
 } from './publication.media.sources';
-import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
+import {
+  RefreshIntegrationService,
+  sealRefreshed,
+} from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 import { timer } from '@gitroom/helpers/utils/timer';
 import {
   AuthService,
@@ -53,6 +56,7 @@ import {
 } from '@gitroom/nestjs-libraries/temporal/temporal.heartbeat';
 import {
   BadBody,
+  describeError,
   Disconnect,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 
@@ -703,6 +707,30 @@ export class PostActivity {
     await this._integrationService.processInternalPlug(data);
   }
 
+  // Says nothing about the channel: a wrong key would disconnect them all. The
+  // workflow marks the post as failed without a word, the refresh is expected to
+  // explain itself. An error here would end the workflow and leave the post in
+  // the queue.
+  private async unreadableRefresh(
+    integration: Integration,
+    err: SecretUnreadableError
+  ) {
+    console.error(`${err.message}, channel ${integration.id}`);
+    try {
+      await this._notificationService.inAppNotification(
+        integration.organizationId,
+        `Could not refresh your ${integration.providerIdentifier} channel`,
+        `We could not read the saved access to your ${integration.providerIdentifier} channel ${integration.name}, so some of its posts may fail. The channel stays connected, please contact support.`,
+        true,
+        false,
+        'info'
+      );
+    } catch (e) {
+      console.error('Failed to report an unreadable channel', describeError(e));
+    }
+    return false as const;
+  }
+
   @ActivityMethod()
   async refreshToken(
     integration: Integration
@@ -723,11 +751,10 @@ export class PostActivity {
         await timer(10000);
       }
 
-      return refresh;
+      return sealRefreshed(refresh);
     } catch (err) {
-      // says nothing about the channel: a wrong key would disconnect them all
       if (err instanceof SecretUnreadableError) {
-        throw err;
+        return this.unreadableRefresh(integration, err);
       }
 
       await this._refreshIntegrationService.setBetweenSteps(
@@ -760,11 +787,10 @@ export class PostActivity {
         await timer(10000);
       }
 
-      return refresh;
+      return sealRefreshed(refresh);
     } catch (err) {
-      // says nothing about the channel: a wrong key would disconnect them all
       if (err instanceof SecretUnreadableError) {
-        throw err;
+        return this.unreadableRefresh(integration, err);
       }
 
       await this._refreshIntegrationService.setBetweenSteps(
