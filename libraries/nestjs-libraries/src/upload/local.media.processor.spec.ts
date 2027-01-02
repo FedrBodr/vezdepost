@@ -15,6 +15,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   truncateSync,
   writeFileSync,
 } from 'fs';
@@ -94,6 +95,9 @@ const phoneMov = (name: string, codec: string, ...encode: string[]) => {
 
 const leftovers = () =>
   readdirSync(temp, { recursive: true }).filter((n) => n !== 'postiz-encode');
+// A job reports its result first and removes its directory right after
+const nothingLeft = () =>
+  vi.waitFor(() => expect(leftovers()).toEqual([]), 5_000);
 
 let jobs = 0;
 const submit = (name: string) =>
@@ -214,8 +218,8 @@ describe('LocalMediaProcessor', () => {
 });
 
 describe.skipIf(!hasFfmpeg)('LocalMediaProcessor (real ffmpeg)', () => {
-  beforeEach(() => {
-    expect(leftovers()).toEqual([]);
+  beforeEach(async () => {
+    await nothingLeft();
   });
 
   const expectUprightMp4 = async (name: string) => {
@@ -238,7 +242,7 @@ describe.skipIf(!hasFfmpeg)('LocalMediaProcessor (real ffmpeg)', () => {
     expect(JSON.stringify(info)).not.toContain('55.7558');
     const bytes = readFileSync(output);
     expect(bytes.indexOf('moov')).toBeLessThan(bytes.indexOf('mdat'));
-    expect(leftovers()).toEqual([]);
+    await nothingLeft();
   };
 
   it('turns an upright H.264 MOV into an upright MP4', async () => {
@@ -298,7 +302,7 @@ describe.skipIf(!hasFfmpeg)('LocalMediaProcessor (real ffmpeg)', () => {
     expect((await convert('cut.mov'))?.failure?.code).toBe('INVALID');
     expect((await convert('noise.mov'))?.failure?.code).toBe('INVALID');
     expect(existsSync(join(uploads, 'cut.mp4'))).toBe(false);
-    expect(leftovers()).toEqual([]);
+    await nothingLeft();
   }, 60_000);
 
   it('queues at most ten jobs and gives up one that waited too long', async () => {
@@ -387,46 +391,255 @@ describe.skipIf(!hasFfmpeg)('a MOV with forged headers', () => {
   });
 });
 
+describe('removing files from the local storage', () => {
+  const outside = (name: string) => {
+    const file = join(root, name);
+    mkdirSync(join(file, '..'), { recursive: true });
+    writeFileSync(file, 'x');
+    return file;
+  };
+
+  it('removes an upload by its public URL', async () => {
+    const file = join(uploads, 'mine.mp4');
+    writeFileSync(file, 'x');
+    await expect(
+      new LocalStorage(uploads).removeFile('https://app.test/uploads/mine.mp4')
+    ).resolves.toBe(true);
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it.each([
+    ['an absolute path', 'abs.mp4', () => join(root, 'abs.mp4')],
+    ['dots', 'dots.mp4', () => 'https://app.test/uploads/../dots.mp4'],
+    [
+      'a similar directory',
+      'uploads-old/a.mp4',
+      () => `${uploads}-old/a.mp4`,
+    ],
+    [
+      'a similar URL',
+      'uploads-old/a.mp4',
+      () => 'https://app.test/uploads-old/a.mp4',
+    ],
+  ])('leaves files outside of the uploads alone (%s)', async (_, name, path) => {
+    const file = outside(name);
+    vi.spyOn(console, 'warn').mockImplementationOnce(() => undefined);
+    await expect(
+      new LocalStorage(uploads).removeFile(path())
+    ).resolves.toBe(false);
+    expect(existsSync(file)).toBe(true);
+  });
+
+  it('drops the output of a cancelled job only inside of the uploads', async () => {
+    const kept = outside('linked/a.mp4');
+    const own = join(uploads, 'own.mp4');
+    writeFileSync(own, 'x');
+    symlinkSync(join(root, 'linked'), join(uploads, 'linked'));
+    vi.spyOn(console, 'warn').mockImplementationOnce(() => undefined);
+    for (const name of ['linked/a', 'own']) {
+      await ioRedis.set(
+        `mediaJob:${name}`,
+        JSON.stringify({
+          job: {
+            source: { url: `https://app.test/uploads/${name}.mov` },
+            output: { url: `https://app.test/uploads/${name}.mp4` },
+          },
+          attempts: 1,
+          result: { status: 'completed' },
+        })
+      );
+      await new LocalMediaProcessor().cancel(name);
+    }
+    expect(existsSync(kept)).toBe(true);
+    expect(existsSync(own)).toBe(false);
+  });
+});
+
 describe('cancelling an upload', () => {
-  const setup = async (status: string) => {
+  // loading the service takes seconds on a busy machine, more than a test may
+  beforeAll(async () => {
+    await import('@gitroom/nestjs-libraries/database/prisma/media/media.service');
+  }, 60_000);
+
+  type Row = Record<string, any>;
+  // Answers the queries of the repository from memory, by their real "where"
+  const matches = (row: Row, where: Row): boolean =>
+    Object.entries(where).every(([key, value]) =>
+      key === 'OR'
+        ? value.some((one: Row) => matches(row, one))
+        : typeof value?.contains === 'string'
+        ? !!row[key]?.includes(value.contains)
+        : (row[key] ?? null) === value
+    );
+  const setup = async (status: string, posts: Row[] = []) => {
     const { MediaService } = await import(
       '@gitroom/nestjs-libraries/database/prisma/media/media.service'
     );
-    const name = `cancel-${status}.mp4`;
+    const { MediaRepository } = await import(
+      '@gitroom/nestjs-libraries/database/prisma/media/media.repository'
+    );
+    const name = `cancel-${status}.mov`;
     const file = join(uploads, name);
     writeFileSync(file, 'x');
-    const row: any = {
-      id: `cancel-${status}`,
+    const row: Row = {
+      id: `id-${status}`,
+      organizationId: 'owner',
       name,
       path: `https://app.test/uploads/${name}`,
       status,
+      deletedAt: null,
     };
-    const repository = {
-      getMediaStatus: vi.fn(async (org: string, id: string) =>
-        org === 'owner' && id === row.id && !row.deleted ? { ...row } : null
+    const media = {
+      findFirst: vi.fn(async ({ where }: any) =>
+        matches(row, where) ? { ...row } : null
       ),
-      finishProcessing: vi.fn(async () => (row.status = 'failed')),
-      deleteMedia: vi.fn(async () => (row.deleted = true)),
+      update: vi.fn(async ({ where, data }: any) => {
+        if (!matches(row, where)) {
+          throw new Error('Record to update not found');
+        }
+        return Object.assign(row, data);
+      }),
+      updateMany: vi.fn(async ({ where, data }: any) => {
+        if (!matches(row, where)) {
+          return { count: 0 };
+        }
+        Object.assign(row, data);
+        return { count: 1 };
+      }),
     };
+    const post = {
+      findFirst: vi.fn(
+        async ({ where }: any) => posts.find((p) => matches(p, where)) || null
+      ),
+    };
+    const repository = new MediaRepository(
+      { model: { media } } as any,
+      {
+        model: { $transaction: (run: any) => run({ media, post }) },
+      } as any
+    );
     const service = new MediaService(
-      repository as any,
+      repository,
       ...([null, null, null, null] as [any, any, any, any])
     );
     const cancel = vi.spyOn((service as any).processor, 'cancel');
-    return { service, repository, row, file, cancel };
+    return { service, media, row, file, cancel };
+  };
+  const refused = async (
+    { service, row, file, cancel }: Awaited<ReturnType<typeof setup>>,
+    reason: string
+  ) => {
+    const { status } = row;
+    await expect(service.cancelUpload('owner', row.id)).rejects.toMatchObject({
+      status: 409,
+      response: { reason },
+    });
+    expect(row).toMatchObject({ status, deletedAt: null });
+    expect(existsSync(file)).toBe(true);
+    expect(cancel).not.toHaveBeenCalled();
   };
 
-  it('removes a video that became ready at that very moment', async () => {
-    const { service, row, file } = await setup('ready');
-    await service.cancelUpload('owner', row.id);
-    expect(row.deleted).toBe(true);
+  it('drops a video that is still processed and is in no post', async () => {
+    const { service, row, file, cancel } = await setup('processing', [
+      { organizationId: 'owner', deletedAt: null, image: '[{"id":"other"}]' },
+      { organizationId: 'owner', deletedAt: new Date(), image: 'id-processing' },
+    ]);
+    await expect(service.cancelUpload('owner', row.id)).resolves.toEqual({
+      id: row.id,
+    });
+    expect(row).toMatchObject({
+      status: 'failed',
+      deletedAt: expect.any(Date),
+    });
+    expect(cancel).toHaveBeenCalledWith(row.id);
     expect(existsSync(file)).toBe(false);
+  });
+
+  it.each(['ready', 'failed'])('refuses a media that is %s', async (status) => {
+    await refused(await setup(status), 'finished');
+  });
+
+  it.each([
+    ['the media of a post', { image: '[{"id":"id-processing"}]' }],
+    [
+      'the media of a thread comment, by its file',
+      {
+        parentPostId: 'post',
+        image: '[{"id":"x","path":"/uploads/cancel-processing.mov"}]',
+      },
+    ],
+    ['the settings of a post', { settings: '{"cover":{"id":"id-processing"}}' }],
+    [
+      'the text of a post',
+      { content: '<img src="https://app.test/uploads/cancel-processing.mov">' },
+    ],
+  ])('refuses a media used in %s', async (_, post) => {
+    await refused(
+      await setup('processing', [
+        { organizationId: 'owner', deletedAt: null, ...post },
+      ]),
+      'used'
+    );
+  });
+
+  it('tells a ready media that is in a post from a free one', async () => {
+    // the post knows the file by its new name, after the conversion
+    const image = '[{"id":"x","path":"/uploads/cancel-ready.mp4"}]';
+    await refused(
+      await setup('ready', [
+        { organizationId: 'owner', deletedAt: null, image },
+      ]),
+      'used'
+    );
+  });
+
+  it('names the media, not its file, when the file was not removed', async () => {
+    const { service, row, file } = await setup('processing');
+    row.path = join(root, 'elsewhere.mov');
+    vi.spyOn(console, 'warn').mockImplementationOnce(() => undefined);
+    const error = vi.mocked(console.error);
+    error.mockClear();
+    await service.cancelUpload('owner', row.id);
+    expect(existsSync(file)).toBe(true);
+    expect(error).toHaveBeenCalledOnce();
+    expect(String(error.mock.calls[0])).toContain(row.id);
+    expect(String(error.mock.calls[0])).not.toMatch(/\.mov|elsewhere/);
+  });
+
+  it('refuses when the processing ends right after the status was read', async () => {
+    const found = await setup('processing');
+    found.media.findFirst.mockImplementationOnce(async () => {
+      const before = { ...found.row };
+      found.row.status = 'ready';
+      return before;
+    });
+    await expect(
+      found.service.cancelUpload('owner', found.row.id)
+    ).rejects.toMatchObject({ status: 409, response: { reason: 'finished' } });
+    expect(found.row).toMatchObject({ status: 'ready', deletedAt: null });
+    expect(existsSync(found.file)).toBe(true);
+  });
+
+  it('refuses when a post is created right after the media was held', async () => {
+    const posts: Row[] = [];
+    const found = await setup('processing', posts);
+    const held = found.media.updateMany.getMockImplementation()!;
+    found.media.updateMany.mockImplementationOnce(async (query) => {
+      const result = await held(query);
+      posts.push({
+        organizationId: 'owner',
+        deletedAt: null,
+        image: `[{"id":"${found.row.id}"}]`,
+      });
+      return result;
+    });
+    await refused(found, 'used');
   });
 
   it.each(['processing', 'ready'])(
     'gives another organization neither the status nor the cancel (%s)',
     async (status) => {
-      const { service, repository, row, file, cancel } = await setup(status);
+      const { service, media, row, file, cancel } = await setup(status);
       for (const call of [
         service.getMediaStatus('stranger', row.id),
         service.cancelUpload('stranger', row.id),
@@ -434,9 +647,9 @@ describe('cancelling an upload', () => {
         await expect(call).rejects.toMatchObject({ status: 404 });
       }
       // a plain delete is refused by the "where" of the repository
-      await service.deleteMedia('stranger', row.id);
-      expect(repository.deleteMedia).toHaveBeenCalledWith('stranger', row.id);
-      expect(repository.finishProcessing).not.toHaveBeenCalled();
+      await expect(service.deleteMedia('stranger', row.id)).rejects.toThrow();
+      expect(media.updateMany).not.toHaveBeenCalled();
+      expect(row).toMatchObject({ status, deletedAt: null });
       expect(cancel).not.toHaveBeenCalled();
       expect(existsSync(file)).toBe(true);
     }
@@ -450,7 +663,10 @@ describe('cancelling an upload', () => {
       findFirst: vi.fn(),
       update: vi.fn(),
     };
-    const repository = new MediaRepository({ model: { media } } as any);
+    const repository = new MediaRepository(
+      { model: { media } } as any,
+      null as any
+    );
     repository.getMediaStatus('org', 'm');
     repository.deleteMedia('org', 'm');
     repository.finishProcessing('org', 'm', {});

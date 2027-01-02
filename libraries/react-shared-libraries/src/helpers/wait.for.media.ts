@@ -8,17 +8,20 @@ export type ProcessedMedia = {
   processingError?: string | null;
 };
 
-// Without this the server would go on converting a video nobody waits for, or
-// keep the result of one that was finished at the moment of the cancel
-export const cancelMedia = async (
-  fetch: (url: string, init?: RequestInit) => Promise<Response>,
-  id: string,
-  interval = 2000
+type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+// Repeats the request while the network or the server fails; a 4xx is an answer
+const insist = async (
+  fetch: Fetch,
+  url: string,
+  method: string,
+  interval: number
 ) => {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      if ((await fetch(`/media/${id}/cancel`, { method: 'POST' })).ok) {
-        return;
+      const response = await fetch(url, { method });
+      if (response.ok || response.status < 500) {
+        return response;
       }
     } catch (err) {
       // offline; one more try
@@ -27,11 +30,37 @@ export const cancelMedia = async (
   }
 };
 
+// Takes an upload nobody wants out of the media library
+export const deleteMedia = (fetch: Fetch, id: string, interval = 2000) =>
+  insist(fetch, `/media/${id}`, 'DELETE', interval);
+
+// Without this the server would go on converting a video nobody waits for. One
+// that was finished at the moment of the cancel is deleted, unless a post has it
+export const cancelMedia = async (
+  fetch: Fetch,
+  id: string,
+  interval = 2000
+) => {
+  const response = await insist(
+    fetch,
+    `/media/${id}/cancel`,
+    'POST',
+    interval
+  );
+  if (response?.status !== 409) {
+    return;
+  }
+  const body = await response.json().catch((): null => null);
+  if (body?.reason === 'finished') {
+    await deleteMedia(fetch, id, interval);
+  }
+};
+
 // Polls an uploaded media until the server is done with it. Returns the last
 // known record: it is still "processing" when the wait was given up. Turning
 // isActive off is the user cancelling: the server drops the media as well.
 export const waitForMedia = async <T extends ProcessedMedia>(
-  fetch: (url: string, init?: RequestInit) => Promise<Response>,
+  fetch: Fetch,
   saved: T,
   options: {
     interval?: number;

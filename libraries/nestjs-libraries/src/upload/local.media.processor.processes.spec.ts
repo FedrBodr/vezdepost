@@ -299,7 +299,10 @@ describe.skipIf(!hasFfmpeg)('LocalMediaProcessor in two processes', () => {
         getMediaStatus: () => ({ ...row }),
         finishProcessing: (_org: string, _id: string, { error }: any) =>
           Object.assign(row, { status: error ? 'failed' : 'ready' }),
-        deleteMedia: () => Object.assign(row, { deleted: true }),
+        cancelProcessing: () => {
+          Object.assign(row, { status: 'failed', deleted: true });
+          return 'cancelled';
+        },
       } as any,
       null as any,
       null as any,

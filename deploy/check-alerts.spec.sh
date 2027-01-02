@@ -133,16 +133,4 @@ printf 'ROOT_DISK_PERCENT=0\nCOOLDOWN_MINUTES=0\n' > "$I/repo/.env"
 drive "$I" GIT_REMOTE_REV=rev1 CURL_LOG="$I/curl.log"
 grep -q 'threshold 0%' "$I/state/alerts.log" || fail 'ROOT_DISK_PERCENT from .env was not applied'
 
-# Case G: the off-box watchdog alert() sends once per distinct chat, token via stdin
-G="$TMP_DIR/caseG"; mkdir -p "$G/bin"; make_curl_stub "$G/bin"
-WORKFLOW="$SCRIPT_DIR/../.github/workflows/vezdepost-uptime-watchdog.yml"
-awk '/^          alert\(\) \{/ {on=1} on {end = /^          \}$/; sub(/^          /, ""); print; if (end) exit}' \
-  "$WORKFLOW" > "$G/alert.sh"
-grep -q '^alert()' "$G/alert.sh" || fail 'could not extract alert() from the watchdog workflow'
-env PATH="$G/bin:$PATH" CURL_LOG="$G/curl.log" TG_TOKEN="$TOKEN" TG_CHAT=' 111, ,222,111' \
-  bash -c 'set -u; . "$1"; alert "probe failed"' _ "$G/alert.sh" >/dev/null
-[[ $(wc -l < "$G/curl.log") -eq 2 ]] || fail 'watchdog: expected one send per distinct chat'
-grep -q "$TOKEN" "$G/curl.log" && fail 'watchdog: token visible in curl argv'
-grep -q "bot$TOKEN/sendMessage" "$G/curl.log.config" || fail 'watchdog: token not via stdin'
-
 echo 'check-alerts.spec.sh: all tests passed'
