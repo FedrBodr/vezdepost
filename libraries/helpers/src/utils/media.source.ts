@@ -32,9 +32,11 @@ import {
   resolveLocalUploadFilePath,
 } from './local.upload.path';
 import {
+  OBJECT_MTIME,
   ObjectStorageUnavailableError,
   objectStorageConfig,
   objectStorageKey,
+  reportObjectRead,
   signObjectUrl,
 } from './object.storage';
 
@@ -165,6 +167,10 @@ async function readObject<T>(
     headerTimeoutMs: OBJECT_HEADER_TIMEOUT_MS,
     ...options,
     maxRedirects: 0,
+    onBytes(bytes) {
+      reportObjectRead(bytes);
+      options.onBytes?.(bytes);
+    },
   });
 }
 
@@ -182,6 +188,54 @@ async function objectMetadata(key: string, options: MediaSourceOptions) {
     throw toObjectError(error);
   }
 }
+
+export type StoredObject = { size: number; etag?: string; modified?: Date };
+
+// What is needed to answer a request for the file before any of it is read
+export async function getObjectDetails(
+  key: string,
+  options: MediaSourceOptions = {}
+): Promise<StoredObject> {
+  try {
+    return await readObject('HEAD', key, options, (url, limits) =>
+      withSafeRemoteStream(
+        url,
+        { ...limits, method: 'HEAD', maxBytes: Number.MAX_SAFE_INTEGER },
+        async ({ size, headers }) => {
+          if (!size) throw new InvalidMediaSourceError();
+          const mtime = Number(headers.get(`x-amz-meta-${OBJECT_MTIME}`));
+          const modified = mtime
+            ? new Date(Math.floor(mtime) * 1_000)
+            : new Date(headers.get('last-modified') || NaN);
+          return {
+            size,
+            etag: headers.get('etag') || undefined,
+            modified: isNaN(+modified) ? undefined : modified,
+          };
+        }
+      )
+    );
+  } catch (error) {
+    throw toObjectError(error);
+  }
+}
+
+export const withObjectRange = <T>(
+  key: string,
+  options: MediaSourceOptions & {
+    start: number;
+    end: number;
+    totalSize: number;
+  },
+  consume: (source: MediaSourceStream) => Promise<T>
+): Promise<T> =>
+  withObjectStream(
+    key,
+    options,
+    (url, limits, read) =>
+      withSafeRemoteRange(url, { ...options, ...limits }, read),
+    consume
+  );
 
 async function withObjectStream<T>(
   key: string,
@@ -406,13 +460,7 @@ export async function withMediaSourceRange<T>(
     }
   );
   if (found.key) {
-    return withObjectStream(
-      found.key,
-      options,
-      (url, limits, read) =>
-        withSafeRemoteRange(url, { ...options, ...limits }, read),
-      consume
-    );
+    return withObjectRange(found.key, options, consume);
   }
   const { localPath, details, stream } = found.file;
   try {

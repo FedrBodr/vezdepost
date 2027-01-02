@@ -10,6 +10,8 @@ import {
 } from '@gitroom/helpers/utils/media.source';
 import { replaceObjectWithEmpty } from '@gitroom/helpers/utils/object.storage';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
+// counts what the posts read from the object storage, in every process
+import './object.storage.reads';
 import { parseDataUrl } from '@gitroom/nestjs-libraries/upload/data.url';
 import { QUICKTIME_MIME } from '@gitroom/helpers/utils/quicktime.constants';
 // eslint-disable-next-line @typescript-eslint/no-var-requires

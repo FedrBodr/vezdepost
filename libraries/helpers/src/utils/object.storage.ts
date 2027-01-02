@@ -67,13 +67,26 @@ export function objectStorageConfig(): ObjectStorageConfig | undefined {
   ) as ObjectStorageConfig;
 }
 
+export const isObjectKey = (key: string) => OBJECT_KEY.test(key);
+
+// The time of the file, in seconds, is kept in the metadata of its object: the
+// object itself is as old as its copy
+export const OBJECT_MTIME = 'mtime';
+
+// Everything that is downloaded is paid for, so whoever counts it listens here
+let onRead: ((bytes: number) => void) | undefined;
+export const onObjectRead = (listener: (bytes: number) => void) => {
+  onRead = listener;
+};
+export const reportObjectRead = (bytes: number) => onRead?.(bytes);
+
 // The key of a file is its path inside of the uploads, the same as in its link
 export function objectStorageKey(file: string): string | undefined {
   if (!process.env.UPLOAD_DIRECTORY) return undefined;
   const path = relative(resolve(process.env.UPLOAD_DIRECTORY), file);
   if (isAbsolute(path)) return undefined;
   const key = path.split(sep).join('/');
-  return OBJECT_KEY.test(key) ? key : undefined;
+  return isObjectKey(key) ? key : undefined;
 }
 
 let opened: { settings: string; client: S3Client } | undefined;

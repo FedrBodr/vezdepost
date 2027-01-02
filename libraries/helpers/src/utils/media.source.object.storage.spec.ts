@@ -13,7 +13,7 @@ import {
   withMediaSourceRange,
   withMediaSourceStream,
 } from './media.source';
-import { ObjectStorageUnavailableError } from './object.storage';
+import { ObjectStorageUnavailableError, onObjectRead } from './object.storage';
 import { startObjectStorage } from './object.storage.test.server';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -72,6 +72,25 @@ describe('media source in two places', () => {
       finalUrl: KEY,
       local: false,
     });
+  });
+
+  it('reports what it downloads from the storage, and nothing else', async () => {
+    const counted: number[] = [];
+    onObjectRead((bytes) => counted.push(bytes));
+    const total = () => counted.reduce((sum, bytes) => sum + bytes, 0);
+    storage.put(KEY, 'picture');
+    await authorizeMediaSource(URL_OF_KEY);
+    expect(total()).toBe(0);
+    await readRange(URL_OF_KEY);
+    expect(total()).toBe(3);
+    await readMediaSourceBuffer(URL_OF_KEY);
+    expect(total()).toBe(10);
+    onDisk('from disk');
+    await readMediaSourceBuffer(URL_OF_KEY);
+    await readMediaSourceBuffer('https://cdn.example.test/a.jpg', {
+      fetchImpl: vi.fn().mockResolvedValue(new Response('remote')),
+    });
+    expect(total()).toBe(10);
   });
 
   it('describes a stored file without the link and the headers of the storage', async () => {

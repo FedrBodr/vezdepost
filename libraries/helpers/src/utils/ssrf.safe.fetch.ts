@@ -31,6 +31,8 @@ export type SafeRemoteFetchOptions = {
   maxRedirects?: number;
   fetchImpl?: FetchLike;
   lookup?: SafeDnsLookup;
+  // called with the size of every piece of the body that was downloaded
+  onBytes?: (bytes: number) => void;
 };
 
 export type SafeRemoteStream = {
@@ -370,7 +372,8 @@ async function createBoundedStream(
   opened: OpenRemoteResponse,
   maxBytes: number,
   bodyTimeoutMs: number,
-  idleTimeoutMs: number
+  idleTimeoutMs: number,
+  onBytes?: (bytes: number) => void
 ): Promise<{ stream: Readable; dispose: () => Promise<void> }> {
   const declared = responseSize(opened.response);
   if (declared !== undefined && declared > maxBytes) {
@@ -418,6 +421,7 @@ async function createBoundedStream(
           break;
         }
         total += next.value.byteLength;
+        onBytes?.(next.value.byteLength);
         if (total > maxBytes) {
           throw new Error('Remote media is too large');
         }
@@ -474,7 +478,8 @@ export async function withSafeRemoteStream<T>(
     opened,
     maxBytes,
     bodyTimeoutMs,
-    options.idleTimeoutMs ?? SAFE_REMOTE_FETCH_IDLE_TIMEOUT_MS
+    options.idleTimeoutMs ?? SAFE_REMOTE_FETCH_IDLE_TIMEOUT_MS,
+    options.onBytes
   );
   let bodyTimer: ReturnType<typeof setTimeout> | undefined;
   try {
