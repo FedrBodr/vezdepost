@@ -1,5 +1,6 @@
 import { BadRequestException, HttpException, Injectable } from '@nestjs/common';
 import { MediaRepository } from '@gitroom/nestjs-libraries/database/prisma/media/media.repository';
+import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
 import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
 import { generationError } from '@gitroom/nestjs-libraries/openai/generation.error';
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
@@ -93,7 +94,8 @@ export class MediaService {
     private _openAi: OpenaiService,
     private _subscriptionService: SubscriptionService,
     private _videoManager: VideoManager,
-    private _temporalService: TemporalService
+    private _temporalService: TemporalService,
+    private _organizationRepository: OrganizationRepository
   ) {}
 
   // The uploader changed their mind before the media got anywhere. Unlike a
@@ -337,7 +339,10 @@ export class MediaService {
     ) {
       return null;
     }
-    return found;
+    const organization = await this._organizationRepository.getOrgById(
+      found.org
+    );
+    return organization && !organization.deletedAt ? found : null;
   }
 
   async saveUploadSessionFile(

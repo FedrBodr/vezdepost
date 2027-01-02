@@ -1,4 +1,9 @@
-import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  HttpException,
+  Injectable,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import {
   AppAbility,
@@ -8,6 +13,7 @@ import {
   AbilityPolicy,
   CHECK_POLICIES_KEY,
 } from '@gitroom/backend/services/auth/permissions/permissions.ability';
+import { isBillingEnabled } from '@gitroom/helpers/utils/is.billing.enabled';
 import { Organization } from '@prisma/client';
 import { Request } from 'express';
 import { SubscriptionException } from './permission.exception.class';
@@ -54,6 +60,14 @@ export class PoliciesGuard implements CanActivate {
     );
 
     if (item) {
+      // without billing there is nothing to pay for: it is about the role
+      if (!isBillingEnabled()) {
+        throw new HttpException(
+          'Only an admin of the organization can do this',
+          403
+        );
+      }
+
       throw new SubscriptionException({
         section: item[1],
         action: item[0],

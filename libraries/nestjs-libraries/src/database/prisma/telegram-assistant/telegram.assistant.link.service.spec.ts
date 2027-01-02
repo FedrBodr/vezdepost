@@ -82,6 +82,17 @@ describe('TelegramAssistantLinkService', () => {
     }
   });
 
+  it('links nobody who no longer belongs to the organization', async () => {
+    const { service, repository } = make();
+    const code = new URL(
+      await service.createLinkUrl('user-1', 'org-1')
+    ).searchParams.get('start')!;
+    repository.isActiveMember.mockResolvedValue(false);
+
+    expect(await service.consumeLinkCode(code, 42)).toBeNull();
+    expect(repository.upsertLink).not.toHaveBeenCalled();
+  });
+
   it('links the Telegram user once per code', async () => {
     const { service, repository } = make();
     const code = new URL(

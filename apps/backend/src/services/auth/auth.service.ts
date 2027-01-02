@@ -14,10 +14,20 @@ import { ForgotReturnPasswordDto } from '@gitroom/nestjs-libraries/dtos/auth/for
 import { EmailService } from '@gitroom/nestjs-libraries/services/email.service';
 import { NewsletterService } from '@gitroom/nestjs-libraries/newsletter/newsletter.service';
 import { FirstTouch } from '@gitroom/helpers/utils/first.touch';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { OnboardingStarter } from '@gitroom/nestjs-libraries/temporal/onboarding.starter';
 
 const ACTIVATION_PURPOSE = 'activate';
 const PASSWORD_RESET_PURPOSE = 'password_reset';
+// not shorter than the lifetime of an invite link
+const INVITE_TTL_SECONDS = 60 * 60 * 24 * 2;
+
+type TeamInvite = {
+  email: string;
+  role: 'USER' | 'ADMIN';
+  orgId: string;
+  id: string;
+};
 
 const activationEmailHtml = (jwt: string) =>
   `Чтобы активировать аккаунт, перейдите по <a href="${process.env.FRONTEND_URL}/auth/activate/${jwt}">ссылке</a>.`;
@@ -31,7 +41,7 @@ export class AuthService {
     private _providerManager: AuthProviderManager,
     private _onboardingStarter: OnboardingStarter
   ) {}
-  async canRegister(provider: string) {
+  private async isRegistrationOpen(provider: string) {
     if (
       process.env.DISABLE_REGISTRATION !== 'true' ||
       provider === Provider.GENERIC
@@ -42,12 +52,77 @@ export class AuthService {
     return (await this._organizationService.getCount()) === 0;
   }
 
+  // an invite of the first organization opens registration where it is closed
+  async canRegister(provider: string, invite?: boolean | TeamInvite) {
+    return (
+      (await this.isRegistrationOpen(provider)) ||
+      (!!invite &&
+        typeof invite !== 'boolean' &&
+        (await this._organizationService.canInviteNewUser(
+          invite.id,
+          invite.orgId
+        )))
+    );
+  }
+
+  /** Creates the account, or throws when registration is closed to this person. */
+  private async createAccount(
+    body: Parameters<OrganizationService['createOrgAndUser']>[0],
+    ip: string,
+    userAgent: string,
+    invite?: boolean | TeamInvite,
+    signupSource?: FirstTouch
+  ) {
+    const create = () =>
+      this._organizationService.createOrgAndUser(
+        body,
+        ip,
+        userAgent,
+        signupSource
+      );
+
+    if (await this.isRegistrationOpen(body.provider)) {
+      return create();
+    }
+
+    if (
+      !invite ||
+      typeof invite === 'boolean' ||
+      // an invite sent by email works only for that email
+      typeof (invite.email ?? '') !== 'string' ||
+      (invite.email &&
+        invite.email.toLowerCase() !== body.email?.toLowerCase()) ||
+      !(await this._organizationService.canInviteNewUser(
+        invite.id,
+        invite.orgId
+      ))
+    ) {
+      throw new Error('Registration is disabled');
+    }
+
+    // one invite opens one account, also for simultaneous requests
+    const claim = `invite-registration:${invite.id}`;
+    if (!(await ioRedis.set(claim, '1', 'EX', INVITE_TTL_SECONDS, 'NX'))) {
+      throw new Error('Registration is disabled');
+    }
+
+    try {
+      return await create();
+    } catch (err: any) {
+      // only a taken email proves that nothing was created
+      if (err?.code === 'P2002') {
+        await ioRedis.del(claim).catch(() => 0);
+      }
+      throw err;
+    }
+  }
+
   async routeAuth(
     provider: Provider,
     body: CreateOrgUserDto | LoginUserDto,
     ip: string,
     userAgent: string,
-    addToOrg?: boolean | { orgId: string; role: 'USER' | 'ADMIN'; id: string },
+    addToOrg?: boolean | TeamInvite,
     signupSource?: FirstTouch
   ) {
     if (provider === Provider.LOCAL) {
@@ -63,14 +138,11 @@ export class AuthService {
           throw new Error('Email already exists');
         }
 
-        if (!(await this.canRegister(provider))) {
-          throw new Error('Registration is disabled');
-        }
-
-        const create = await this._organizationService.createOrgAndUser(
+        const create = await this.createAccount(
           body,
           ip,
           userAgent,
+          addToOrg,
           signupSource
         );
 
@@ -116,6 +188,7 @@ export class AuthService {
       body as CreateOrgUserDto,
       ip,
       userAgent,
+      addToOrg,
       signupSource
     );
 
@@ -162,12 +235,7 @@ export class AuthService {
         return false;
       }
 
-      return { email, role, orgId, id } as {
-        email: string;
-        role: 'USER' | 'ADMIN';
-        orgId: string;
-        id: string;
-      };
+      return { email, role, orgId, id } as TeamInvite;
     } catch (err) {
       return false;
     }
@@ -178,6 +246,7 @@ export class AuthService {
     body: CreateOrgUserDto,
     ip: string,
     userAgent: string,
+    addToOrg?: boolean | TeamInvite,
     signupSource?: FirstTouch
   ) {
     const providerInstance = this._providerManager.getProvider(provider);
@@ -195,11 +264,7 @@ export class AuthService {
       return user;
     }
 
-    if (!(await this.canRegister(provider))) {
-      throw new Error('Registration is disabled');
-    }
-
-    const create = await this._organizationService.createOrgAndUser(
+    const create = await this.createAccount(
       {
         company: body.company,
         email: providerUser.email,
@@ -210,6 +275,7 @@ export class AuthService {
       },
       ip,
       userAgent,
+      addToOrg,
       signupSource
     );
 

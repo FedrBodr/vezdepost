@@ -53,6 +53,12 @@ export class PermissionsService {
       !isBillingEnabled()
     ) {
       for (const [action, section] of requestedPermission) {
+        if (
+          section === Sections.ADMIN &&
+          !['ADMIN', 'SUPERADMIN'].includes(permission)
+        ) {
+          continue;
+        }
         can(action, section);
       }
       return build({

@@ -9,6 +9,7 @@ import {
   IntegrationRepository,
   isIntegrationProviderConflictError,
 } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.repository';
+import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import {
   AnalyticsData,
@@ -56,7 +57,8 @@ export class IntegrationService {
     private _notificationService: NotificationService,
     @Inject(forwardRef(() => RefreshIntegrationService))
     private _refreshIntegrationService: RefreshIntegrationService,
-    private _temporalService: TemporalService
+    private _temporalService: TemporalService,
+    private _organizationRepository: OrganizationRepository
   ) {}
 
   async changeActiveCron(orgId: string) {
@@ -128,6 +130,11 @@ export class IntegrationService {
     timezone?: number,
     customInstanceDetails?: string
   ) {
+    const organization = await this._organizationRepository.getOrgById(org);
+    if (!organization || organization.deletedAt) {
+      throw new HttpException('Organization not found', HttpStatus.NOT_FOUND);
+    }
+
     const uploadedPicture = picture
       ? picture?.indexOf('imagedelivery.net') > -1
         ? picture

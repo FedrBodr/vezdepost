@@ -7,6 +7,7 @@ import {
   AuthorizationActions,
   Sections,
 } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
+import { PoliciesGuard } from '@gitroom/backend/services/auth/permissions/permissions.guard';
 import { PublicAuthMiddleware } from '@gitroom/backend/services/auth/public.auth.middleware';
 import { PostActivity } from '@gitroom/orchestrator/activities/post.activity';
 import { GenerateImageTool } from '@gitroom/nestjs-libraries/chat/tools/generate.image.tool';
@@ -187,7 +188,7 @@ const places: [string, () => unknown, unknown, unknown][] = [
           getIntegrationsList: async () => [{}],
           enableChannel: async () => 'enabled',
         } as any,
-        none, none, none, none, none
+        none, none, none, none, none, none
       ).enableChannel('org-1', 1, 'channel'),
     'enabled',
     'throws You have reached the maximum number of channels',
@@ -221,6 +222,27 @@ const places: [string, () => unknown, unknown, unknown][] = [
       ).can(AuthorizationActions.Create, Sections.CHANNEL),
     true,
     false,
+  ],
+  [
+    'permissions.guard: an admin action of a member',
+    () =>
+      new PoliciesGuard(
+        {
+          get: () => [[AuthorizationActions.Create, Sections.ADMIN]],
+        } as any,
+        permissions()
+      ).canActivate({
+        getHandler: () => none,
+        switchToHttp: () => ({
+          getRequest: () => ({
+            path: '/settings/team',
+            query: {},
+            org: { ...org, users: [{ role: 'USER' }] },
+          }),
+        }),
+      } as any),
+    'throws 403',
+    'throws 402',
   ],
   [
     'organization.repository: an invite to a STANDARD team',

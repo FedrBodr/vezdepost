@@ -88,7 +88,12 @@ describe('IntegrationService VK Group persistence', () => {
       integrationManager as never,
       {} as never,
       refreshIntegrationService as never,
-      {} as never
+      {} as never,
+      {
+        getOrgById: vi
+          .fn()
+          .mockResolvedValue({ id: organizationId, deletedAt: null }),
+      } as never
     );
   });
 
@@ -596,6 +601,66 @@ describe('IntegrationService refreshChannelToken', () => {
     }
     expect(refreshIntegrationService.refresh).not.toHaveBeenCalled();
   });
+});
+
+describe('IntegrationService createOrUpdateIntegration', () => {
+  const connect = async (found: unknown) => {
+    const createOrUpdateIntegration = vi
+      .fn()
+      .mockResolvedValue({ id: 'channel-1' });
+    const service = new IntegrationService(
+      { createOrUpdateIntegration } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { getOrgById: vi.fn().mockResolvedValue(found) } as never
+    );
+    const uploadSimple = vi
+      .spyOn((service as any).storage, 'uploadSimple')
+      .mockResolvedValue('https://app.test/uploads/avatar.png');
+    const result = await service
+      .createOrUpdateIntegration(
+        undefined,
+        false,
+        organizationId,
+        'Channel',
+        'https://images.example/avatar.png',
+        'social',
+        'internal-1',
+        'telegram',
+        'token'
+      )
+      .catch((err) => err);
+    return { result, createOrUpdateIntegration, uploadSimple };
+  };
+
+  it('saves the channel of a live organization', async () => {
+    const { result, createOrUpdateIntegration, uploadSimple } = await connect({
+      id: organizationId,
+      deletedAt: null,
+    });
+    expect(result).toEqual({ id: 'channel-1' });
+    expect(uploadSimple).toHaveBeenCalledOnce();
+    expect(createOrUpdateIntegration).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['deleted', { id: organizationId, deletedAt: new Date() }],
+    ['missing', null],
+  ])(
+    'saves neither the channel nor its picture when the organization is %s',
+    async (_name, found) => {
+      const { result, createOrUpdateIntegration, uploadSimple } = await connect(
+        found
+      );
+      expect(result).toBeInstanceOf(HttpException);
+      expect(result.getStatus()).toBe(404);
+      expect(uploadSimple).not.toHaveBeenCalled();
+      expect(createOrUpdateIntegration).not.toHaveBeenCalled();
+    }
+  );
 });
 
 describe('IntegrationService getAllIntegrationsByPopularity', () => {

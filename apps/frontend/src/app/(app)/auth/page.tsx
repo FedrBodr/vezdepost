@@ -18,8 +18,15 @@ export const metadata: Metadata = {
 export default async function Auth(params: {searchParams: Promise<{provider: string}>}) {
   const t = await getT();
   if (process.env.DISABLE_REGISTRATION === 'true') {
+    // a team invite opens registration where it is closed
+    const invite = (await cookies()).get('org')?.value;
     const canRegister = (
-      await (await internalFetch('/auth/can-register')).json()
+      await (
+        await internalFetch(
+          '/auth/can-register',
+          invite ? { headers: { cookie: `org=${encodeURIComponent(invite)}` } } : {}
+        )
+      ).json()
     ).register;
     if (!canRegister && !(await params?.searchParams)?.provider) {
       return (

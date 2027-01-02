@@ -745,7 +745,27 @@ export class OAuthService {
 
   async getOrgByOAuthToken(token: string) {
     const encrypted = AuthService.fixedEncryption(token);
-    return this._oauthRepository.findByAccessToken(encrypted);
+    const authorization = await this._oauthRepository.findByAccessToken(
+      encrypted
+    );
+    if (!authorization) {
+      return null;
+    }
+
+    // An app acts for a person inside an organization: both have to exist, and
+    // the person has to be an active member of it
+    const { deletedAt, organizations, ...user } = authorization.user;
+    if (
+      deletedAt ||
+      authorization.organization.deletedAt ||
+      !organizations.some(
+        (member) => member.organizationId === authorization.organizationId
+      )
+    ) {
+      return null;
+    }
+
+    return { ...authorization, user };
   }
 
   async getUserInfo(authorization?: string) {

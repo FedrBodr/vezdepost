@@ -168,8 +168,17 @@ describe('authorizing a registered client', () => {
   });
 
   it('keeps issued tokens working', async () => {
-    repository.findByAccessToken.mockResolvedValue({ id: 'auth-1' });
-    await expect(service.getOrgByOAuthToken('pos_x')).resolves.toEqual({
+    repository.findByAccessToken.mockResolvedValue({
+      id: 'auth-1',
+      organizationId: 'org-1',
+      organization: { id: 'org-1', deletedAt: null },
+      user: {
+        id: 'user-1',
+        deletedAt: null,
+        organizations: [{ organizationId: 'org-1' }],
+      },
+    });
+    await expect(service.getOrgByOAuthToken('pos_x')).resolves.toMatchObject({
       id: 'auth-1',
     });
   });
