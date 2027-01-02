@@ -153,6 +153,13 @@ describe('production configuration', () => {
     expect(readme).toContain('52-configure-youtube-orgs.sh');
   });
 
+  it('leaves the Meta media address off until it is set in .env', () => {
+    expect(readRootFile('docker-compose.override.yaml')).toContain(
+      "META_MEDIA_ORIGIN: '${META_MEDIA_ORIGIN:-}'"
+    );
+    expect(readRootFile('.env.example')).toContain('META_MEDIA_ORIGIN=""');
+  });
+
   it('requires Pinterest credentials and documents the Trial OAuth setup', () => {
     const override = readRootFile('docker-compose.override.yaml');
     const readme = readRootFile('deploy/README.md');

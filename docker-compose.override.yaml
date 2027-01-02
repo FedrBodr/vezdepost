@@ -110,6 +110,9 @@ services:
       INSTAGRAM_APP_SECRET: '${INSTAGRAM_APP_SECRET:-}'
       THREADS_APP_ID: '${THREADS_APP_ID:-}'
       THREADS_APP_SECRET: '${THREADS_APP_SECRET:-}'
+      # Meta downloads post files by link and does not always reach this host:
+      # the address it gets instead (55-meta-media-host.sh); empty keeps MAIN_URL
+      META_MEDIA_ORIGIN: '${META_MEDIA_ORIGIN:-}'
       REDDIT_CLIENT_ID: '${REDDIT_CLIENT_ID:-}'
       REDDIT_CLIENT_SECRET: '${REDDIT_CLIENT_SECRET:-}'
       TWITCH_CLIENT_ID: '${TWITCH_CLIENT_ID:-}'

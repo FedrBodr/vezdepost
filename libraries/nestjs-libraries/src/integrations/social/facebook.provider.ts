@@ -25,11 +25,22 @@ import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorato
 
 export const META_GRAPH_API_VERSION = 'v25.0';
 
+// Meta downloads our files itself and may not reach FRONTEND_URL
+export const metaMediaOrigin = (): string | undefined => {
+  try {
+    const url = new URL(process.env.META_MEDIA_ORIGIN || '');
+    return url.protocol === 'https:' ? url.origin : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 @Rules(
   "Facebook posts can be text only, or include photos or a video. If it's a story, it must have at least one attachment (photo or video), and each media is published as a separate story. Video posts (not stories) can carry an optional title."
 )
 export class FacebookProvider extends SocialAbstract implements SocialProvider {
   identifier = 'facebook';
+  mediaOrigin = metaMediaOrigin;
   name = 'Facebook Page';
   isBetweenSteps = true;
   scopes = [
