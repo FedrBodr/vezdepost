@@ -125,6 +125,24 @@ describe('AuthService tokens', () => {
     expect(AuthChecker.verifySessionJWT(session as string).id).toBe('user-1');
   });
 
+  it('activation signs the session from the stored account', async () => {
+    const { service, users } = setup({
+      user: { ...dbUser(), activated: false },
+    });
+    users.getUserById.mockResolvedValue({ ...dbUser(), name: 'Stored' });
+    const code = AuthChecker.signPurposeJWT('activate', {
+      id: 'user-1',
+      email: 'user@example.test',
+    });
+
+    const session = await service.activate(code, '');
+    expect(AuthChecker.verifySessionJWT(session as string)).toMatchObject({
+      id: 'user-1',
+      name: 'Stored',
+      activated: true,
+    });
+  });
+
   it('activation accepts only an activation link', async () => {
     const { service, users } = setup({
       user: { ...dbUser(), activated: false },
