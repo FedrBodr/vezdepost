@@ -18,6 +18,8 @@ import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/us
 import { MemoryKeyValueStore } from '@gitroom/nestjs-libraries/integrations/social/telegram.kv.store';
 import { AuthMiddleware } from './auth.middleware';
 import { PublicAuthMiddleware } from './public.auth.middleware';
+import { SettingsController } from '@gitroom/backend/api/routes/settings.controller';
+import { UsersController } from '@gitroom/backend/api/routes/users.controller';
 
 const redis = vi.hoisted(() => new Map<string, string>());
 vi.mock('@gitroom/nestjs-libraries/redis/redis.service', () => ({
@@ -248,6 +250,17 @@ const clipping = new ClippingService(
 );
 const publicApi = new PublicAuthMiddleware(organizations, oauth);
 const session = new AuthMiddleware(organizations, users);
+const profile = new UsersController(
+  none,
+  none,
+  none,
+  organizations,
+  users,
+  none,
+  none,
+  none
+);
+const settings = new SettingsController(organizations);
 
 const encrypt = (value: string) => AuthChecker.fixedEncryption(value);
 const id = (name: string) => `${name}-${randomUUID()}`;
@@ -518,6 +531,116 @@ describe('access of a connected app', () => {
     expect(
       (await callPublicApi(await addToken(user.id, org.id), headers)).status
     ).toBe(403);
+  });
+});
+
+describe('the API key of an organization', () => {
+  const shownKey = async (userId: string, orgId: string, headers: Row = {}) => {
+    const req: any = {
+      headers: {
+        auth: AuthChecker.signSessionJWT({ id: userId }),
+        showorg: orgId,
+        ...headers,
+      },
+      cookies: {},
+      method: 'GET',
+    };
+    await session.use(req, response(), vi.fn());
+    expect(req.org.id).toBe(orgId);
+    return (await profile.getSelf(req.user, req.org, req)).publicApi;
+  };
+  const addTeam = async (owner: Row = {}) => {
+    const { user, org } = await addOwner(owner);
+    const admin = await addUser();
+    await addMember(admin.id, org.id, { role: 'ADMIN' });
+    const member = await addUser();
+    await addMember(member.id, org.id);
+    return { owner: user, admin, member, org };
+  };
+
+  it('is shown to the owner and the admins of a team', async () => {
+    const { owner, admin, member, org } = await addTeam();
+
+    expect(await shownKey(owner.id, org.id)).toBe(org.key);
+    expect(await shownKey(admin.id, org.id)).toBe(org.key);
+    expect(await shownKey(member.id, org.id)).toBe('');
+  });
+
+  it('is shown to the owner only in the team of a super admin', async () => {
+    const { owner, admin, member, org } = await addTeam({ isSuperAdmin: true });
+
+    expect(await shownKey(owner.id, org.id)).toBe(org.key);
+    expect(await shownKey(admin.id, org.id)).toBe('');
+    expect(await shownKey(member.id, org.id)).toBe('');
+  });
+
+  it('is shown to every super admin with a role of an admin', async () => {
+    const { org } = await addTeam({ isSuperAdmin: true });
+    const second = await addUser({ isSuperAdmin: true });
+    await addMember(second.id, org.id, { role: 'ADMIN' });
+
+    expect(await shownKey(second.id, org.id)).toBe(org.key);
+  });
+
+  it('is shown to a super admin who looks at the account of an admin', async () => {
+    const { owner, admin, org } = await addTeam({ isSuperAdmin: true });
+    const membership = await prisma.userOrganization.findFirst({
+      where: { userId: admin.id, organizationId: org.id },
+    });
+
+    expect(
+      await shownKey(owner.id, org.id, { impersonate: membership.id })
+    ).toBe(org.key);
+  });
+
+  it.each(['ADMIN', 'USER'])(
+    'stays with the admins of a team a super admin joined as %s',
+    async (role) => {
+      const { owner, admin, org } = await addTeam();
+      const guest = await addUser({ isSuperAdmin: true });
+      await addMember(guest.id, org.id, { role });
+
+      expect(await shownKey(owner.id, org.id)).toBe(org.key);
+      expect(await shownKey(admin.id, org.id)).toBe(org.key);
+    }
+  );
+
+  it('opens other organizations only for a super admin who owns the team', async () => {
+    const { org: other } = await addOwner();
+    const own = await addOwner({ isSuperAdmin: true });
+    const joined = await addOrg();
+    const guest = await addUser({ isSuperAdmin: true });
+    await addMember(guest.id, joined.id, { role: 'ADMIN' });
+
+    expect(await organizations.canUseSuperAdminApi(own.org.id)).toBe(true);
+    expect(await organizations.canUseSuperAdminApi(joined.id)).toBe(false);
+    expect(
+      (await callPublicApi(joined.key, { 'x-postiz-org': other.id })).status
+    ).toBe(403);
+  });
+
+  it('is replaced without being sent back', async () => {
+    const { owner, org } = await addTeam();
+
+    expect(await profile.rotateApiKey({ id: org.id } as any)).toEqual({
+      id: org.id,
+    });
+    const replaced = await shownKey(owner.id, org.id);
+    expect(replaced).toBeTruthy();
+    expect(replaced).not.toBe(org.key);
+  });
+
+  it('is not a part of the answer about the short links', async () => {
+    const { org } = await addTeam();
+
+    expect(
+      await settings.updateShortlinkPreference({ id: org.id } as any, {
+        shortlink: 'YES',
+      })
+    ).toEqual({ shortlink: 'YES' });
+    expect(
+      await settings.getShortlinkPreference({ id: org.id } as any)
+    ).toEqual({ shortlink: 'YES' });
   });
 });
 
