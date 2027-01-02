@@ -291,7 +291,7 @@ async function withObjectStream<T>(
           const value = headers.get(name);
           if (value) described.set(name, value);
         }
-        const body = Readable.from(watched(stream));
+        const body = Readable.from(watched(stream), { objectMode: false });
         // A reader can be gone by the time the download breaks, when the
         // platform answers early. Without a listener that ends the process.
         body.on('error', () => undefined);

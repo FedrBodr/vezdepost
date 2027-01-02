@@ -123,6 +123,8 @@ describe('media source in two places', () => {
       URL_OF_KEY,
       {},
       async ({ stream, headers, ...source }) => {
+        // a stream of bytes, like the one of a file on the disk
+        expect(stream.readableObjectMode).toBe(false);
         stream.resume();
         return { ...source, headers: Object.fromEntries(headers) };
       }
