@@ -158,6 +158,9 @@ if ! cp -p "$ENV_FILE" "$backup"; then
   exit 1
 fi
 chmod 600 "$backup"
+# an old copy holds an old key: the last three are enough
+find "$REPO_DIR" -maxdepth 1 -name '.env.bak-object-storage-*' | sort -r | tail -n +4 |
+  while IFS= read -r old; do rm -f "$old"; done
 temp_file=$(mktemp "$REPO_DIR/.env.object-storage.XXXXXX")
 trap 'rm -f "$temp_file"' EXIT
 

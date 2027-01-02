@@ -109,6 +109,17 @@ copies=("$CASE/repo"/.env.bak-object-storage-*)
   fail "the copies of .env: ${copies[*]}"
 [[ $(file_mode "${copies[0]}") == 600 ]] || fail 'the copy of .env is not 600'
 
+# Old copies hold old keys: three are enough, and only our own are removed.
+touch "$CASE/repo/.env.bak-youtube-orgs"
+for name in 20260101T000000Z 20260102T000000Z 20260103T000000Z; do
+  echo "$name" > "$CASE/repo/.env.bak-object-storage-$name"
+done
+sleep 1
+run_case $'\n\n\n\n\n' || fail 'third run'
+copies=("$CASE/repo"/.env.bak-object-storage-*)
+[[ ${#copies[@]} == 3 && "$(cat "${copies[0]}")" == "$START_ENV" ]] || fail "the last three copies must stay: ${copies[*]}"
+[[ -f "$CASE/repo/.env.bak-youtube-orgs" ]] || fail 'a copy of another script was removed'
+
 # No space for the copy: nothing is changed and no half of it is left.
 new_case full
 cat > "$TMP_DIR/bin/cp" <<'STUB'

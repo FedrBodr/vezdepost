@@ -268,7 +268,7 @@ describe('ObjectStorageTransfer', () => {
       await transfer().run();
       expect(puts()).toEqual([]);
       // the name, the type, the empty one and the link; not the MOV
-      expect(status()).toMatchObject({ waiting: 0, unknown: 4, alerts: {} });
+      expect(status()).toMatchObject({ waiting: 0, unknown: 4 });
     });
 
     it('takes a file of the last minutes on a later pass', async () => {
@@ -385,6 +385,65 @@ describe('ObjectStorageTransfer', () => {
       expect(status().failingSince).toBeTruthy();
       for (let i = 0; i < 9; i++) await transfer().run();
       expect(status()).toMatchObject({ unchecked: 0, waiting: 81 });
+    });
+
+    it('catches up at once when the storage takes files again', async () => {
+      const days = Array.from({ length: 23 }, (_, i) =>
+        folderOf(Date.now() - (40 + i) * DAY)
+      );
+      for (const day of days) {
+        for (let i = 0; i < 2; i++) onDisk(`${day}/${newName()}`);
+      }
+      // refused two of three, so that no pass gives up
+      let asked = 0;
+      storage.state.intercept = (req, res) =>
+        req.method === 'PUT' && ++asked % 3 !== 0 && !!res.writeHead(403).end();
+      const mover = transfer();
+      await mover.run();
+      expect(status().waiting).toBeGreaterThan(20);
+      // nothing is taken: the next try is in five minutes
+      storage.state.intercept = (req, res) =>
+        req.method === 'PUT' && !!res.writeHead(403).end();
+      await expect(mover.run()).resolves.toEqual({ more: false });
+
+      storage.state.intercept = undefined;
+      let passes = 1;
+      while ((await mover.run()).more && passes < 50) passes++;
+      expect(passes).toBeLessThan(10);
+      expect(status()).toMatchObject({ waiting: 0 });
+      expect(storage.objects.size).toBe(46);
+    });
+
+    it('tells about the files that stay on the disk only, once a day', async () => {
+      const unknown = () =>
+        Object.entries(status().alerts).filter(([id]) =>
+          id.startsWith('unknown:')
+        ) as Array<[string, string]>;
+      onDisk(`${OLD}/report.jpg`);
+      onDisk(`${TODAY}/${newName('html')}`);
+      const mover = transfer();
+      await mover.run();
+      const [[first, text]] = unknown();
+      expect(text).toContain('2');
+      expect(text).not.toMatch(/report|[\da-f]{32}/);
+      await mover.run();
+      expect(unknown()).toEqual([[first, text]]);
+
+      // a new one within the day waits for its turn
+      onDisk(`${TODAY}/second.html`);
+      await mover.run();
+      expect(unknown()).toEqual([[first, text]]);
+      const now = Date.now();
+      vi.spyOn(Date, 'now').mockReturnValue(now + DAY);
+      await mover.run();
+      const [[second, more]] = unknown();
+      expect(second).not.toBe(first);
+      expect(more).toContain('3');
+
+      // the same files the day after that are no news
+      vi.spyOn(Date, 'now').mockReturnValue(now + 2 * DAY);
+      await mover.run();
+      expect(unknown()).toEqual([[second, more]]);
     });
 
     it('does not forget a changed file of today, nor with another mode', async () => {
@@ -637,6 +696,7 @@ describe('ObjectStorageTransfer', () => {
     });
 
     it('stops a pass that has lost it and leaves the lock of the other', async () => {
+      const log = vi.spyOn(console, 'error').mockReturnValue(undefined);
       for (let i = 0; i < 20; i++) onDisk(`${OLD}/${newName()}`);
       storage.state.afterStore = async () => {
         await ioRedis.set(LOCK, 'other', 'PX', 60_000);
@@ -644,6 +704,7 @@ describe('ObjectStorageTransfer', () => {
       };
       await transfer({ lockRenewMs: 20 }).run();
       expect(storage.objects.size).toBeLessThanOrEqual(4);
+      expect(log.mock.calls.flat().join()).toContain('stops');
       expect(await ioRedis.get(LOCK)).toBe('other');
       expect(existsSync(join(config, 'status.json'))).toBe(false);
     });
