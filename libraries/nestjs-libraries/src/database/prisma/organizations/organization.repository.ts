@@ -405,12 +405,28 @@ export class OrganizationRepository {
     });
   }
 
-  async addUserToOrg(
-    userId: string,
-    id: string,
-    orgId: string,
-    role: 'USER' | 'ADMIN'
-  ) {
+  /**
+   * Where registration is closed, only the first organization of the
+   * installation invites people who have no account. A deleted one still counts
+   * as the first, so the right never passes to another team.
+   */
+  async canInviteNewUser(inviteId: string, orgId: string) {
+    const first = await this._organization.model.organization.findFirst({
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        deletedAt: true,
+      },
+    });
+
+    return (
+      first?.id === orgId &&
+      !first.deletedAt &&
+      !(await this.isInviteRejected(inviteId, orgId))
+    );
+  }
+
+  private async isInviteRejected(id: string, orgId: string) {
     const checkIfInviteExists = await this._user.model.user.findFirst({
       where: {
         inviteId: id,
@@ -418,7 +434,7 @@ export class OrganizationRepository {
     });
 
     if (checkIfInviteExists) {
-      return false;
+      return true;
     }
 
     const checkForSubscription =
@@ -433,14 +449,23 @@ export class OrganizationRepository {
       });
 
     if (checkForSubscription?.deletedAt) {
-      return false;
+      return true;
     }
 
-    if (
-      process.env.STRIPE_PUBLISHABLE_KEY &&
+    return (
+      !!process.env.STRIPE_PUBLISHABLE_KEY &&
       checkForSubscription?.subscription?.subscriptionTier ===
         SubscriptionTier.STANDARD
-    ) {
+    );
+  }
+
+  async addUserToOrg(
+    userId: string,
+    id: string,
+    orgId: string,
+    role: 'USER' | 'ADMIN'
+  ) {
+    if (await this.isInviteRejected(id, orgId)) {
       return false;
     }
 
