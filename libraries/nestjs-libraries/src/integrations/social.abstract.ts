@@ -102,18 +102,76 @@ export function truncateForTemporal(value: any, max: number): string {
 // Provider responses and request bodies can carry tokens and secrets: only
 // the field names are kept wherever they are logged
 const SECRET_FIELDS =
-  'access_token|refresh_token|id_token|accessToken|refreshToken|client_secret|code_verifier|token';
+  'access_token|refresh_token|id_token|accessToken|refreshToken|client_secret|code_verifier|token|customInstanceDetails|authorization|password|appSecret|secret|api_key|apiKey';
+
+// "field":"value" at any level of JSON inside JSON: \2 is what stands before a
+// quote of that level, \2\\ is its escape character. The value may be cut in the
+// middle. Another encoder may write \/ or \u0041: a backslash before anything but
+// a quote never ends a value. The last part may be empty, so nothing is retried.
+const SECRET_IN_JSON = new RegExp(
+  `((?<!\\\\)(\\\\*)"(?:${SECRET_FIELDS})\\2"\\s*:\\s*\\2")(?:[^\\\\"]+|\\2\\\\(?:\\2\\\\|\\2"|[^\\\\"])|\\\\+[^\\\\"])*(?:\\2"|\\\\*$|)`,
+  'gi'
+);
+const SECRET_IN_FORM = new RegExp(`\\b((?:${SECRET_FIELDS})=)[^&\\s"\\\\]+`, 'gi');
+const SECRET_FIELD = new RegExp(`^(?:${SECRET_FIELDS})$`, 'i');
 
 export const redactTokens = (text: string) =>
   text
-    .replace(
-      new RegExp(`("(?:${SECRET_FIELDS})"\\s*:\\s*)"[^"]*"`, 'g'),
-      '$1"[redacted]"'
-    )
-    .replace(
-      new RegExp(`\\b((?:${SECRET_FIELDS})=)[^&\\s"]+`, 'g'),
-      '$1[redacted]'
-    );
+    .replace(SECRET_IN_JSON, '$1[redacted]$2"')
+    .replace(SECRET_IN_FORM, '$1[redacted]');
+
+export const describeError = (err: any) => {
+  const text = redactTokens(String(err?.message || err));
+  return err instanceof Error ? `${err.name}: ${text}` : text;
+};
+
+// For what is saved next to a failed post: the channel keeps only what tells it
+// apart, and the strings are cleaned one by one
+export const redactForStorage = (value: any): any => {
+  if (typeof value === 'string') {
+    return redactTokens(value);
+  }
+  if (!value || typeof value !== 'object') {
+    return value;
+  }
+  if (typeof value.toJSON === 'function') {
+    return redactForStorage(value.toJSON());
+  }
+  if (Array.isArray(value)) {
+    return value.map(redactForStorage);
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]: [string, any]) => {
+      if (key === 'integration' && item && typeof item === 'object') {
+        const { id, name, providerIdentifier } = item;
+        return [key, { id, name, providerIdentifier }];
+      }
+      // Temporal keeps the details of a failure twice, here they are encoded
+      if (key === 'applicationFailureInfo' && item) {
+        const { details, ...info } = item;
+        return [key, redactForStorage(info)];
+      }
+      if (item && typeof item === 'string' && SECRET_FIELD.test(key)) {
+        return [key, '[redacted]'];
+      }
+      return [key, redactForStorage(item)];
+    })
+  );
+};
+
+// Cleaned before the last cut, which may leave half of a name. The first one
+// bounds the work: the size of an answer is up to the platform.
+const MAX_CLEANED_FIELD = 64 * 1024;
+const failureField = (value: any) =>
+  truncateForTemporal(
+    redactTokens(
+      (typeof value === 'string'
+        ? value
+        : safeStringify(value ?? '') ?? ''
+      ).slice(0, MAX_CLEANED_FIELD)
+    ),
+    MAX_FAILURE_FIELD
+  );
 
 export class RefreshToken extends ApplicationFailure {
   constructor(identifier: string, json: string, body: BodyInit, message = '') {
@@ -124,8 +182,8 @@ export class RefreshToken extends ApplicationFailure {
       [
         {
           identifier,
-          json: truncateForTemporal(json, MAX_FAILURE_FIELD),
-          body: truncateForTemporal(body, MAX_FAILURE_FIELD),
+          json: failureField(json),
+          body: failureField(body),
         },
       ]
     );
@@ -145,8 +203,8 @@ export class Disconnect extends ApplicationFailure {
       [
         {
           identifier,
-          json: truncateForTemporal(json, MAX_FAILURE_FIELD),
-          body: truncateForTemporal(body, MAX_FAILURE_FIELD),
+          json: failureField(json),
+          body: failureField(body),
         },
       ]
     );
@@ -165,8 +223,8 @@ export class BadBody extends ApplicationFailure {
     super(truncateForTemporal(message, MAX_FAILURE_MESSAGE), 'bad_body', true, [
       {
         identifier,
-        json: truncateForTemporal(json, MAX_FAILURE_FIELD),
-        body: truncateForTemporal(body, MAX_FAILURE_FIELD),
+        json: failureField(json),
+        body: failureField(body),
         ...(status ? { status } : {}),
       },
     ]);

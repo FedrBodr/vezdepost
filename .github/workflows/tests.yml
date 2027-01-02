@@ -12,6 +12,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
+    # integration.secrets.service.spec.ts skips itself without it
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: secrets_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d secrets_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
     steps:
       - uses: actions/checkout@v4
 
@@ -40,7 +56,25 @@ jobs:
       - name: Blog pages and sitemap are rebuilt
         run: node deploy/blog/build.mjs --check
 
+      # vitest does not check types; the spec files are excluded from the builds
+      - name: Types of the backend and the orchestrator
+        run: |
+          (cd apps/backend && pnpm exec tsc -p tsconfig.build.json --noEmit --incremental false)
+          (cd apps/orchestrator && pnpm exec tsc -p tsconfig.build.json --noEmit --incremental false)
+
+      - name: Scripts of the credentials key
+        run: |
+          bash docs/server-scripts/53-configure-integration-key.spec.sh
+          bash docs/server-scripts/54-integration-secrets.spec.sh
+
+      - name: Push the schema to the test database
+        run: pnpm run prisma-db-push
+        env:
+          DATABASE_URL: postgresql://test:test@localhost:5432/secrets_test
+
       - name: Vitest
+        env:
+          SECRETS_TEST_DATABASE_URL: postgresql://test:test@localhost:5432/secrets_test
         run: >-
           pnpm exec vitest run
           --exclude '**/local.media.processor*.spec.ts'

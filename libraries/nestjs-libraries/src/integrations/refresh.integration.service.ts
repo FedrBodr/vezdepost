@@ -8,6 +8,7 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { redactTokens } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { TemporalService } from 'nestjs-temporal-core';
+import { AuthService } from '@gitroom/helpers/auth/auth.service';
 
 @Injectable()
 export class RefreshIntegrationService {
@@ -91,9 +92,13 @@ export class RefreshIntegrationService {
     cause = '',
     options: { scheduled?: boolean } = {}
   ): Promise<AuthTokenDetails | false> {
+    // Outside the provider's catch: unreadable credentials say nothing about the
+    // channel and must not disconnect it
+    const { refreshToken } = AuthService.openIntegration(integration);
+
     let refreshError: any = undefined;
     const refresh: false | AuthTokenDetails = await socialProvider
-      .refreshToken(integration.refreshToken)
+      .refreshToken(refreshToken)
       .catch((err) => {
         refreshError = err;
         return false as const;

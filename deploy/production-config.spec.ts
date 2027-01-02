@@ -68,6 +68,29 @@ describe('production configuration', () => {
     );
   });
 
+  it('requires a key for channel credentials on the hosted server only', () => {
+    expect(readRootFile('docker-compose.override.yaml')).toContain(
+      "INTEGRATION_SECRETS_KEYS: '${INTEGRATION_SECRETS_KEYS:?set in .env}'"
+    );
+    // other installations derive the key from JWT_SECRET until they set one
+    expect(readRootFile('docker-compose.yaml')).toContain(
+      "INTEGRATION_SECRETS_KEYS: '${INTEGRATION_SECRETS_KEYS:-}'"
+    );
+    expect(readRootFile('.env.example')).toContain(
+      'INTEGRATION_SECRETS_KEYS=""'
+    );
+  });
+
+  it('checks the key before the applications take any work', () => {
+    for (const app of ['backend', 'orchestrator']) {
+      const main = readRootFile(`apps/${app}/src/main.ts`);
+      const check = main.indexOf('await checkIntegrationSecrets()');
+
+      expect(check).toBeGreaterThan(-1);
+      expect(check).toBeLessThan(main.indexOf('NestFactory.create('));
+    }
+  });
+
   it('requires personal LinkedIn credentials and documents the OAuth setup', () => {
     const override = readRootFile('docker-compose.override.yaml');
     const readme = readRootFile('deploy/README.md');

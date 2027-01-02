@@ -46,7 +46,11 @@ import {
 import { AnalyticsData } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
-import { RefreshToken } from '@gitroom/nestjs-libraries/integrations/social.abstract';
+import {
+  describeError,
+  RefreshToken,
+} from '@gitroom/nestjs-libraries/integrations/social.abstract';
+import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import {
@@ -163,10 +167,10 @@ export class PostsService {
     try {
       return await integrationProvider.missing(
         getIntegration.internalId,
-        getIntegration.token
+        AuthService.openIntegration(getIntegration).token
       );
     } catch (e) {
-      console.log(e);
+      console.log(describeError(e));
       if (e instanceof RefreshToken) {
         return this.getMissingContent(orgId, postId, true);
       }
@@ -190,15 +194,12 @@ export class PostsService {
     let releaseURL: string | undefined;
     if (post?.releaseId === 'missing') {
       try {
+        const opened = AuthService.openIntegration(post.integration);
         releaseURL = await this._integrationManager
           .getSocialIntegration(post.integration.providerIdentifier)
-          .releaseUrl?.(
-            post.integration.token,
-            String(releaseId),
-            post.integration
-          );
+          .releaseUrl?.(opened.token, String(releaseId), opened);
       } catch (e) {
-        console.log(e);
+        console.log(describeError(e));
       }
     }
 
@@ -224,10 +225,11 @@ export class PostsService {
       post.integration.providerIdentifier
     );
 
+    const opened = AuthService.openIntegration(post.integration);
     const resolved = await integrationProvider.resolveReleaseId?.(
-      post.integration.token,
+      opened.token,
       post.releaseId,
-      post.integration,
+      opened,
       JSON.parse(post.settings || '{}'),
       post.releaseURL
     );
@@ -314,7 +316,7 @@ export class PostsService {
       );
       return { releaseURL, pending, unavailable };
     } catch (e) {
-      console.log(e);
+      console.log(describeError(e));
       if (e instanceof RefreshToken && !forceRefresh) {
         return this.getReleaseURL(orgId, postId, true);
       }
@@ -385,7 +387,7 @@ export class PostsService {
 
       const loadAnalytics = await integrationProvider.postAnalytics(
         getIntegration.internalId,
-        getIntegration.token,
+        AuthService.openIntegration(getIntegration).token,
         releaseId,
         date
       );
@@ -403,7 +405,7 @@ export class PostsService {
       if (e instanceof RefreshToken && !forceRefresh) {
         return this.checkPostAnalytics(orgId, postId, date, true);
       }
-      console.log(e);
+      console.log(describeError(e));
     }
 
     return [];

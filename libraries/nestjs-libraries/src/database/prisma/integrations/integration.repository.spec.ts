@@ -342,3 +342,94 @@ describe('IntegrationRepository customers', () => {
     expect(tx.integration.updateMany).not.toHaveBeenCalled();
   });
 });
+
+describe('IntegrationRepository refuses a credential with the reserved prefix', () => {
+  const refused = {
+    status: 400,
+    message: 'Invalid credentials',
+  };
+  const setup = () => {
+    const model = {
+      upsert: vi.fn().mockResolvedValue({ id: 'int-1' }),
+      updateMany: vi.fn(),
+      update: vi.fn().mockResolvedValue({ id: 'int-1' }),
+      findUnique: vi.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
+    };
+    return {
+      model,
+      repository: new IntegrationRepository(
+        { model: { integration: model } } as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never
+      ),
+    };
+  };
+  const save = (
+    repository: IntegrationRepository,
+    values: { token?: string; refreshToken?: string; details?: string }
+  ) =>
+    repository.createOrUpdateIntegration(
+      undefined,
+      true,
+      'org-1',
+      'Name',
+      undefined,
+      'social',
+      'internal',
+      'lemmy',
+      values.token ?? 'access',
+      values.refreshToken,
+      undefined,
+      undefined,
+      false,
+      undefined,
+      undefined,
+      values.details
+    );
+
+  it.each([
+    { token: 'enc:v1:zz:AAAA' },
+    { refreshToken: 'enc:v1:zz:AAAA' },
+    { details: 'enc:v1:zz:AAAA' },
+  ])('on connect and refresh: %j', async (values) => {
+    const { model, repository } = setup();
+
+    await expect(save(repository, values)).rejects.toMatchObject(refused);
+    expect(model.upsert).not.toHaveBeenCalled();
+    expect(model.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('on page selection', async () => {
+    const { model, repository } = setup();
+
+    await expect(
+      repository.updateIntegration('int-1', {
+        organizationId: 'org-1',
+        internalId: 'page',
+        token: 'enc:v1:zz:AAAA',
+      })
+    ).rejects.toMatchObject(refused);
+    expect(model.update).not.toHaveBeenCalled();
+  });
+
+  it('saves every other value exactly as it came', async () => {
+    const { model, repository } = setup();
+
+    await save(repository, { refreshToken: 'refresh', details: 'details' });
+
+    expect(model.upsert.mock.calls[0][0].create).toMatchObject({
+      token: 'access',
+      refreshToken: 'refresh',
+      customInstanceDetails: 'details',
+    });
+    expect(model.updateMany.mock.calls[0][0].data).toMatchObject({
+      token: 'access',
+      refreshToken: 'refresh',
+    });
+  });
+});
