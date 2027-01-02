@@ -19,8 +19,10 @@ export const customFetch = (
     url: string,
     options: UploadRequestInit = {}
   ) {
+    // The token of the /provider/ pages, which are opened without a cookie
     const loggedAuth =
-      typeof window === 'undefined'
+      typeof window === 'undefined' ||
+      !window.location.pathname.startsWith('/provider/')
         ? undefined
         : new URL(window.location.href).searchParams.get('loggedAuth');
     const newRequestObject = await params?.beforeRequest?.(url, options);
