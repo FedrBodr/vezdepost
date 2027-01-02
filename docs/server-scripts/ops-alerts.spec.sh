@@ -278,6 +278,24 @@ test_transfer_troubles_are_reported_once_and_recovery() {
   [[ ! -e "$CASE/message" ]] || fail 'recovery must be reported only once'
 }
 
+test_transfer_post_without_file_is_one_message() {
+  setup_case transfer-post
+  echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
+  transfer_state move 1 '{"post:one":"Пост ссылается на удалённый файл: one"}'
+  run_alerts || fail 'run failed'
+  assert_contains 'удалённый файл: one' "$(message)" 'the post is reported'
+  transfer_state move 1 '{"post:one":"Пост ссылается на удалённый файл: one","post:two":"Пост ссылается на удалённый файл: two"}'
+  run_alerts || fail 'run failed'
+  assert_contains 'удалённый файл: two' "$(message)" 'the other post is reported'
+  assert_not_contains 'файл: one' "$(message)" 'one message for a post'
+
+  # the post is published or deleted: nothing was broken, nothing is repaired
+  rm -f "$CASE/message"
+  transfer_state move 1 '{}'
+  run_alerts || fail 'run failed'
+  [[ ! -e "$CASE/message" ]] || fail "the end of it is no news: $(message)"
+}
+
 test_transfer_that_has_stopped() {
   setup_case transfer-stopped
   echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
@@ -397,6 +415,7 @@ test_meta_egress_needs_two_bad_runs_in_a_row
 test_meta_egress_check_is_limited_in_time
 test_meta_egress_is_silent_when_not_in_use
 test_transfer_troubles_are_reported_once_and_recovery
+test_transfer_post_without_file_is_one_message
 test_transfer_that_has_stopped
 test_transfer_is_silent_when_off
 test_missing_chat_fails_without_sending

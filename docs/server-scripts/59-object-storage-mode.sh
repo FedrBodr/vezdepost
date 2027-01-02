@@ -62,9 +62,9 @@ try {
   console.log("there has been no pass yet");
 }
 
+const day = /^\d/.test(scope) && scope.replaceAll("-", "/");
+const age = +(/^older-than=(\d+)$/.exec(scope) || [])[1] || 0;
 if (["copy", "move"].includes(mode)) {
-  const day = /^\d/.test(scope) && scope.replaceAll("-", "/");
-  const age = +(/^older-than=(\d+)$/.exec(scope) || [])[1] || 0;
   const list = (path) => { try { return fs.readdirSync(path, { withFileTypes: true }); } catch { return []; } };
   let files = 0, bytes = 0;
   const walk = (path, depth) => {
@@ -94,16 +94,20 @@ if (mode === "move") {
   if (![mark.files, mark.bytes].every((count) => Number.isSafeInteger(count) && count > 0)) refuse("files and bytes must be numbers above zero");
   if (at > Date.now()) refuse("startedAt is in the future");
   if (Date.now() - at > 3 * 864e5) refuse("the copy is older than three days");
+  let status;
+  try { status = JSON.parse(read("status.json")); } catch {}
+  const limit = new Date(Date.now() - age * 864e5).toISOString().slice(0, 10).replaceAll("-", "/");
+  const days = Object.entries(status?.folders || {}).filter(([name]) => day ? name === day : !age || name <= limit);
+  const sum = (count) => days.reduce((all, [, report]) => all + (count(report) || 0), 0);
+  console.log(status
+    ? `would leave the disk: ${sum((r) => r.erasable?.files)} files, ${sum((r) => r.erasable?.bytes)} bytes; kept for the posts of the queue: ${sum((r) => r.held)}. Counted at ${status.passAt}, each one is checked again before it goes`
+    : "would leave the disk: not counted yet, there has been no pass");
   console.log(`the copy of the bucket: ${mark.files} files, ${mark.bytes} bytes, started at ${mark.startedAt}`);
 }
 '
 docker exec postiz node -e "$show" "$CONFIG_DIR" "$UPLOADS_DIR" "$mode" "$scope" < /dev/null
 
 [[ "$mode" != status ]] || exit 0
-if [[ "$mode" == move ]]; then
-  echo '"move" is refused: this version does not remove files from the disk yet. Nothing was changed; "copy" works' >&2
-  exit 6
-fi
 if [[ "$APPLY" != 1 ]]; then
   echo "Nothing was changed. Repeat with APPLY=1 for: $*"
   exit 0

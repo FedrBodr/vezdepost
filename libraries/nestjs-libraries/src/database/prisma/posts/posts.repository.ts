@@ -22,6 +22,17 @@ dayjs.extend(weekOfYear);
 dayjs.extend(isSameOrAfter);
 dayjs.extend(utc);
 
+const WITH_FILES = {
+  id: true,
+  group: true,
+  parentPostId: true,
+  publishDate: true,
+  intervalInDays: true,
+  image: true,
+  settings: true,
+  content: true,
+} as const;
+
 @Injectable()
 export class PostsRepository {
   constructor(
@@ -60,6 +71,27 @@ export class PostsRepository {
         },
         publishDate: true,
       },
+    });
+  }
+
+  // Of all the organizations: what is still going to be published
+  getPostsToPublish() {
+    return this._post.model.post.findMany({
+      where: {
+        deletedAt: null,
+        OR: [{ state: 'QUEUE' }, { intervalInDays: { not: null } }],
+      },
+      select: WITH_FILES,
+    });
+  }
+
+  getPostsOfGroups(groups: string[]) {
+    return this._post.model.post.findMany({
+      where: {
+        deletedAt: null,
+        group: { in: groups },
+      },
+      select: WITH_FILES,
     });
   }
 

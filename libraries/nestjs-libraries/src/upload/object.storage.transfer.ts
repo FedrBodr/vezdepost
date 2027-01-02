@@ -264,6 +264,7 @@ export class ObjectStorageTransfer {
   private _lockRenewMs: number;
   private _redisTimeoutMs: number;
   private _lockWaitMs: number;
+  private _syncMarginMs: number;
   private _pace: (bytes: number) => Promise<void>;
   private _queue?: () => Promise<QueuedPost[]>;
   private _freeBytes: () => Promise<number>;
@@ -278,6 +279,7 @@ export class ObjectStorageTransfer {
     lockRenewMs = 5_000,
     redisTimeoutMs = REDIS_TIMEOUT_MS,
     lockWaitMs = 10 * MINUTE,
+    syncMarginMs = SYNC_MARGIN_MS,
     queue,
     freeBytes = async () => {
       const { bavail, bsize } = await statfs(process.env.UPLOAD_DIRECTORY!);
@@ -290,6 +292,7 @@ export class ObjectStorageTransfer {
     lockRenewMs?: number;
     redisTimeoutMs?: number;
     lockWaitMs?: number;
+    syncMarginMs?: number;
     // without it nothing leaves the disk
     queue?: () => Promise<QueuedPost[]>;
     freeBytes?: () => Promise<number>;
@@ -299,6 +302,7 @@ export class ObjectStorageTransfer {
     this._lockRenewMs = lockRenewMs;
     this._redisTimeoutMs = redisTimeoutMs;
     this._lockWaitMs = lockWaitMs;
+    this._syncMarginMs = syncMarginMs;
     this._queue = queue;
     this._freeBytes = freeBytes;
     this._pace = pacer(bytesPerSecond);
@@ -989,7 +993,7 @@ export class ObjectStorageTransfer {
           age >= pass.erase.keepMs &&
           (!mode.day || mode.day === day) &&
           (!mode.olderThanDays || age >= mode.olderThanDays * DAY) &&
-          object.storedAt + SYNC_MARGIN_MS < pass.erase.syncedAt
+          object.storedAt + this._syncMarginMs < pass.erase.syncedAt
         ) {
           await pass.proceed();
           pass.worked++;

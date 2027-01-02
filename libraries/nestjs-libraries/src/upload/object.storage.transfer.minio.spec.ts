@@ -32,7 +32,7 @@ import {
 } from 'vitest';
 import { describeObject } from '@gitroom/helpers/utils/object.storage';
 import { LocalStorage } from './local.storage';
-import { ObjectStorageTransfer } from './object.storage.transfer';
+import { ObjectStorageTransfer, QueuedPost } from './object.storage.transfer';
 
 // How to start the storage: object.storage.minio.spec.ts in the helpers.
 // OBJECT_STORAGE_TEST_FILES=77000 also copies that many small files and three
@@ -50,11 +50,11 @@ describe.skipIf(!endpoint)('the transfer to a real S3', () => {
 
   const newKey = (day: string) =>
     `${day}/${(++count).toString(16).padStart(32, '0')}.jpg`;
-  const write = (key: string, body: Buffer) => {
+  const write = (key: string, body: Buffer, age = HOUR) => {
     const path = join(uploads, key);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, body);
-    const at = new Date(Date.now() - HOUR);
+    const at = new Date(Date.now() - age);
     utimesSync(path, at, at);
     return path;
   };
@@ -64,11 +64,45 @@ describe.skipIf(!endpoint)('the transfer to a real S3', () => {
       .map((part) => String(part).padStart(2, '0'))
       .join('/');
   };
+  let queue: QueuedPost[];
   const transfer = () =>
     new ObjectStorageTransfer({
       directory: join(root, 'config'),
       bytesPerSecond: 1e12,
+      queue: async () => queue,
+      // the time of an object is the time of the storage
+      syncMarginMs: 0,
     });
+  const wait = (ms: number) =>
+    new Promise((resolve) => setTimeout(resolve, ms));
+  const setMode = async (mode: string) => {
+    if (mode === 'move') {
+      // both times are in whole seconds
+      await wait(2_100);
+      writeFileSync(
+        join(root, 'config/copy-synced.json'),
+        JSON.stringify({
+          startedAt: new Date().toISOString().replace(/\.\d+Z/, 'Z'),
+          files: 1,
+          bytes: 1,
+        })
+      );
+    }
+    writeFileSync(join(root, 'config/mode'), mode);
+  };
+  const onDisk = (key: string) => existsSync(join(uploads, key));
+  const post = (key: string): QueuedPost => ({
+    id: key,
+    publishAt: Date.now() + HOUR,
+    sources: [`https://app.example.test/uploads/${key}`],
+  });
+  const md5Of = async (key: string) => {
+    const md5 = createHash('md5');
+    for await (const chunk of createReadStream(join(uploads, key))) {
+      md5.update(chunk);
+    }
+    return md5.digest('hex');
+  };
   const status = () =>
     JSON.parse(readFileSync(join(root, 'config/status.json'), 'utf8'));
 
@@ -84,6 +118,7 @@ describe.skipIf(!endpoint)('the transfer to a real S3', () => {
     });
   });
   beforeEach(async () => {
+    queue = [];
     bucket = `transfer-${Date.now()}`;
     await client.send(new CreateBucketCommand({ Bucket: bucket }));
     // as the real one; without the versions MinIO obeys If-None-Match strictly
@@ -141,8 +176,34 @@ describe.skipIf(!endpoint)('the transfer to a real S3', () => {
     expect(back).toEqual([]);
   }, 60_000);
 
+  it('never leaves on the disk a file that is removed while it comes back', async () => {
+    const remover = new LocalStorage(uploads);
+    const keys = Array.from({ length: 60 }, () => newKey('2026/07/01'));
+    for (const key of keys) write(key, randomBytes(2_000), 60 * 24 * HOUR);
+    await transfer().run();
+    await setMode('move');
+    await transfer().run();
+    expect(keys.filter(onDisk)).toEqual([]);
+
+    const removed = keys.filter((_key, i) => i % 3);
+    const kept = keys.filter((_key, i) => !(i % 3));
+    for (const [i, key] of removed.entries()) {
+      queue = [post(key)];
+      const passing = transfer().run();
+      // the whole way back takes some ten milliseconds
+      await wait(i % 20);
+      await remover.removeFile(join(uploads, key));
+      await passing;
+      expect(onDisk(key)).toBe(false);
+    }
+    queue = kept.map(post);
+    await transfer().run();
+    expect(keys.filter(onDisk)).toEqual(kept);
+    expect(status()).toMatchObject({ mismatched: 0, queueMissing: {} });
+  }, 120_000);
+
   it.skipIf(!MANY)(
-    'copies all the files, and every sum is right',
+    'copies all the files, frees the disk and brings everything back',
     async () => {
       const sums = new Map<string, string>();
       for (let i = 0; i < MANY; i++) {
@@ -152,7 +213,7 @@ describe.skipIf(!endpoint)('the transfer to a real S3', () => {
           .replaceAll('-', '/');
         const key = newKey(day);
         const body = randomBytes(500 + (i % 3_000));
-        write(key, body);
+        write(key, body, 60 * 24 * HOUR);
         sums.set(key, createHash('md5').update(body).digest('hex'));
       }
       const block = randomBytes(64 * 1024 * 1024);
@@ -165,11 +226,9 @@ describe.skipIf(!endpoint)('the transfer to a real S3', () => {
           writeSync(handle, block);
         }
         closeSync(handle);
-        const at = new Date(Date.now() - HOUR);
+        const at = new Date(Date.now() - 60 * 24 * HOUR);
         utimesSync(path, at, at);
-        const md5 = createHash('md5');
-        for await (const chunk of createReadStream(path)) md5.update(chunk);
-        sums.set(key, md5.digest('hex'));
+        sums.set(key, await md5Of(key));
       }
 
       const startedAt = Date.now();
@@ -203,7 +262,35 @@ describe.skipIf(!endpoint)('the transfer to a real S3', () => {
         mismatched: 0,
         bucket: { files: MANY + 3 },
       });
+
+      const timed = async (name: string, job: () => Promise<unknown>) => {
+        const startedAt = Date.now();
+        const result = await job();
+        console.log(
+          `${name}: ${Math.round((Date.now() - startedAt) / 1000)} s`,
+          result ?? ''
+        );
+      };
+      const keys = [...sums.keys()];
+      const queued = keys.filter((_key, i) => i % 1_000 === 0);
+      queue = queued.map(post);
+      await setMode('move');
+      await timed('erased', async () => {
+        while ((await transfer().run()).more);
+      });
+      expect(keys.filter(onDisk)).toEqual(queued);
+      expect(status()).toMatchObject({ mismatched: 0, alerts: {} });
+
+      await setMode('off');
+      await timed('returned', () => transfer().returnAll(true));
+      const spoiled: string[] = [];
+      for (const key of keys) {
+        if (!onDisk(key) || (await md5Of(key)) !== sums.get(key)) {
+          spoiled.push(key);
+        }
+      }
+      expect(spoiled).toEqual([]);
     },
-    40 * 60_000
+    60 * 60_000
   );
 });

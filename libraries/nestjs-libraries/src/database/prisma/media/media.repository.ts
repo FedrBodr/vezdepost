@@ -142,6 +142,13 @@ export class MediaRepository {
     });
   }
 
+  getMediaPaths(ids: string[]) {
+    return this._media.model.media.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, path: true, thumbnail: true },
+    });
+  }
+
   getMediaById(id: string) {
     return this._media.model.media.findUnique({
       where: {

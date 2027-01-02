@@ -155,7 +155,9 @@ if [[ "$deploying" == false ]] && docker exec postiz true 2>/dev/null; then
     while IFS=$'\t' read -r id text; do
       grep -qxF "$id" "$STATE_DIR/transfer-alerts" || add_line "🚨 $text"
     done < "$STATE_DIR/transfer-now"
-    if [[ ! -s "$STATE_DIR/transfer-now" && -s "$STATE_DIR/transfer-alerts" ]]; then
+    # a post with a removed file is one message, there is nothing to recover
+    if ! grep -qv '^post:' "$STATE_DIR/transfer-now" &&
+      grep -qv '^post:' "$STATE_DIR/transfer-alerts"; then
       add_line '✅ Перенос загрузок: снова в порядке'
     fi
     transfer_flag=set
