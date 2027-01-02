@@ -23,6 +23,7 @@ class Probe extends SocialAbstract {
   identifier = 'probe';
   chunk = () => this.mediaChunk(URL_OF_KEY, 0, 2, this.identifier);
   buffer = () => this.readOrFetch(URL_OF_KEY);
+  size = () => this.mediaSize(URL_OF_KEY, this.identifier);
 }
 
 describe('publishing a file that is only in the object storage', () => {
@@ -68,13 +69,31 @@ describe('publishing a file that is only in the object storage', () => {
     'fails the post when the storage refuses a %s twice',
     async (read) => {
       refuse(5);
+      // the activity ends the post: only it knows what was sent already
       await expect(new Probe()[read]()).rejects.toMatchObject({
-        type: 'bad_body',
-        message: expect.stringMatching(/could not read the media/i),
+        code: 'OBJECT_STORAGE_UNAVAILABLE',
       });
       expect(reads()).toBe(2);
     }
   );
+
+  it('asks for the size once more, and only once', async () => {
+    let refusals = 1;
+    storage.state.intercept = (_req, res) => {
+      if (!refusals) return false;
+      refusals--;
+      res.writeHead(503).end();
+      return true;
+    };
+    await expect(new Probe().size()).resolves.toBe(7);
+    expect(storage.requests).toHaveLength(2);
+    refusals = 5;
+    storage.requests.length = 0;
+    await expect(new Probe().size()).rejects.toMatchObject({
+      code: 'OBJECT_STORAGE_UNAVAILABLE',
+    });
+    expect(storage.requests).toHaveLength(2);
+  });
 
   it('sends it to Telegram as a file, not as a link', async () => {
     vi.stubEnv('TELEGRAM_TOKEN', 'test-token');

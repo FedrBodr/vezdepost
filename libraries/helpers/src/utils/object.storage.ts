@@ -25,9 +25,10 @@ export type ObjectStorageConfig = Record<keyof typeof SETTINGS, string>;
 
 // [large/]YYYY/MM/DD/<name>.<type>, as LocalStorage names the files. The name is
 // 32 random numbers from 0 to 16 in hexadecimal, so it can be longer than 32.
+// The types are all that LocalStorage accepts, as file-type names them.
 // A MOV is not here: it lives on the disk until it is an MP4.
 const OBJECT_KEY =
-  /^(?:large\/)?\d{4}\/\d{2}\/\d{2}\/[\da-f]{32,64}\.(?:jpe?g|png|gif|webp|avif|bmp|tiff?|mp4|mp[123]|m4[ab]|f4[ab]|wav|og[ga])$/;
+  /^(?:large\/)?\d{4}\/\d{2}\/\d{2}\/[\da-f]{32,64}\.(?:jpe?g|png|gif|webp|avif|bmp|tiff?|mp4|mp[123]|m4[abp]|f4[abpv]|wav|og[ga]|spx)$/;
 
 // The storage did not answer, or refused: nothing is known about the file
 export class ObjectStorageUnavailableError extends Error {
@@ -37,6 +38,14 @@ export class ObjectStorageUnavailableError extends Error {
     super(`The file storage is unavailable${reason ? ` (${reason})` : ''}`);
     this.name = 'ObjectStorageUnavailableError';
   }
+}
+
+// Also inside of the error of an HTTP client that was sending the file
+export function isObjectStorageUnavailable(error: any): boolean {
+  for (let depth = 0; error && depth < 5; depth++, error = error.cause) {
+    if (error.code === 'OBJECT_STORAGE_UNAVAILABLE') return true;
+  }
+  return false;
 }
 
 const reported = new Set<string>();
@@ -69,13 +78,15 @@ export function objectStorageConfig(): ObjectStorageConfig | undefined {
   ) as ObjectStorageConfig;
 }
 
+export const isObjectKey = (key: string) => OBJECT_KEY.test(key);
+
 // The key of a file is its path inside of the uploads, the same as in its link
 export function objectStorageKey(file: string): string | undefined {
   if (!process.env.UPLOAD_DIRECTORY) return undefined;
   const path = relative(resolve(process.env.UPLOAD_DIRECTORY), file);
   if (isAbsolute(path)) return undefined;
   const key = path.split(sep).join('/');
-  return OBJECT_KEY.test(key) ? key : undefined;
+  return isObjectKey(key) ? key : undefined;
 }
 
 let opened: { settings: string; client: S3Client } | undefined;

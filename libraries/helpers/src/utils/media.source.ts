@@ -15,6 +15,7 @@ import {
   resolve,
   sep,
 } from 'node:path';
+import { Readable } from 'node:stream';
 import {
   SAFE_REMOTE_DNS_TIMEOUT_MS,
   SAFE_REMOTE_FETCH_MAX_BYTES,
@@ -103,6 +104,17 @@ async function confinedLocalPath(path: string): Promise<string> {
     throw new InvalidMediaSourceError();
   }
   return file;
+}
+
+// Opened here, so that a file that is gone is known before anyone reads it. The
+// path makes it the same as createReadStream(path): form-data takes the name and
+// the length from it.
+async function openLocalStream(
+  localPath: string,
+  range: { start?: number; end?: number } = {}
+) {
+  const stream = (await open(localPath)).createReadStream(range);
+  return Object.assign(stream, { path: localPath });
 }
 
 async function confinedLocalFile(path: string) {
@@ -194,9 +206,22 @@ async function withObjectStream<T>(
   consume: (source: MediaSourceStream) => Promise<T>
 ): Promise<T> {
   let consuming = false;
+  let left = false;
+  let broken: Error | undefined;
+  // whatever the reader makes of a broken download, it is known here
+  const watched = async function* (stream: Readable) {
+    try {
+      yield* stream;
+    } catch (error) {
+      // closed by us, because the reader needs no more of it
+      if (left) return;
+      broken = toObjectError(error);
+      throw broken;
+    }
+  };
   try {
     return await readObject('GET', key, options, (url, limits) =>
-      read(url, limits, ({ stream, size, status, headers }) => {
+      read(url, limits, async ({ stream, size, status, headers }) => {
         if (size === 0) throw new InvalidMediaSourceError();
         consuming = true;
         // the same as from the disk, nothing else of the storage is passed on
@@ -205,18 +230,30 @@ async function withObjectStream<T>(
           const value = headers.get(name);
           if (value) described.set(name, value);
         }
-        return consume({
-          stream,
-          size,
-          finalUrl: key,
-          status,
-          headers: described,
-          local: false,
-        });
+        const body = Readable.from(watched(stream));
+        // A reader can be gone by the time the download breaks, when the
+        // platform answers early. Without a listener that ends the process.
+        body.on('error', () => undefined);
+        try {
+          return await consume({
+            stream: body,
+            size,
+            finalUrl: key,
+            status,
+            headers: described,
+            local: false,
+          });
+        } finally {
+          left = true;
+          body.destroy();
+        }
       })
     );
   } catch (error) {
-    throw consuming ? error : toObjectError(error);
+    if (broken) throw broken;
+    // the deadline of the whole download ends the reader from outside
+    const expired = /^Remote media body/.test(String((error as any)?.message));
+    throw consuming && !expired ? error : toObjectError(error);
   }
 }
 
@@ -323,7 +360,7 @@ export async function withMediaSourceStream<T>(
     source.path,
     async ({ localPath, details }) => {
       if (details.size > maximum) throw new Error('Media source is too large');
-      const stream = (await open(localPath)).createReadStream();
+      const stream = await openLocalStream(localPath);
       return { localPath, details, stream };
     }
   );
@@ -398,7 +435,7 @@ export async function withMediaSourceRange<T>(
       ) {
         throw new Error('Invalid media source range');
       }
-      const stream = (await open(localPath)).createReadStream({
+      const stream = await openLocalStream(localPath, {
         start: options.start,
         end: options.end,
       });
