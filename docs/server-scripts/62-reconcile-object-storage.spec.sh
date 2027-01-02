@@ -21,6 +21,7 @@ export AWS_ACCESS_KEY_ID=minio-user AWS_SECRET_ACCESS_KEY=minio-password
 s3() { aws --no-cli-pager --endpoint-url "$URL" --region ru-central1 s3api "$@"; }
 for _ in $(seq 1 40); do s3 list-buckets > /dev/null 2>&1 && break; sleep 0.25; done
 s3 create-bucket --bucket files > /dev/null
+s3 put-bucket-versioning --bucket files --versioning-configuration Status=Enabled
 
 mkdir -p "$CASE_DIR/bin" "$CASE_DIR/repo" "$CASE_DIR/uploads" "$CASE_DIR/config"
 cat > "$CASE_DIR/bin/docker" <<'STUB'
@@ -87,12 +88,32 @@ for kept in "$(key 1)" "$(key 2)" "$(key 3)" "large/$(key 6)" 2000/01/01/probe '
 done
 assert_contains 'заменить пустым: 0' "$(reconcile)" 'nothing is left'
 
+# 61 brings a file back to the storage only: 62 must leave it alone
+export AWS_SHARED_CREDENTIALS_FILE="$CASE_DIR/credentials" AWS_CONFIG_FILE="$CASE_DIR/aws-config"
+printf '[vpfiles-restore]\naws_access_key_id = minio-user\naws_secret_access_key = minio-password\n' > "$AWS_SHARED_CREDENTIALS_FILE"
+env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY YC_URL="$URL" WORK=files APPLY=1 \
+  bash "$SCRIPT_DIR/61-restore-object.sh" "$(key 4)" > /dev/null || fail '61 failed'
+[[ "$(size "$(key 4)")" == 7 ]] || fail '61 brought the file back'
+out=$(reconcile APPLY=1) || fail "the run after 61 failed: $out"
+assert_contains 'заменить пустым: 0' "$out" 'a restored file is not a deleted one'
+assert_contains 'возвращённых: 1' "$out" 'and it is counted'
+[[ "$(size "$(key 4)")" == 7 ]] || fail 'a restored file must stay'
+
+# not one file of the storage is on this disk: it is another disk
+mv "$CASE_DIR/uploads" "$CASE_DIR/uploads-off"
+mkdir -p "$CASE_DIR/uploads"; touch "$CASE_DIR/uploads/other"
+out=$(reconcile APPLY=1 DISK_FILES=1) && fail 'must refuse another disk'
+assert_contains 'ни одного' "$out" 'says why'
+rm -r "$CASE_DIR/uploads"; mv "$CASE_DIR/uploads-off" "$CASE_DIR/uploads"
+
 # many at once need the exact number
 mkdir -p "$CASE_DIR/many"
 for n in $(seq 1 51); do printf x > "$CASE_DIR/many/$(printf '%032x.png' "$n")"; done
 aws --no-cli-pager --endpoint-url "$URL" --region ru-central1 s3 cp --recursive --quiet "$CASE_DIR/many" s3://files/2027/02/01/
 out=$(reconcile APPLY=1) && fail 'many files need an approval'
 assert_contains 'APPROVE=51' "$out" 'says what to approve'
+[[ "$out" != *2027/02/01* ]] || fail 'the names are not shown'
+[[ $(wc -l < "$CASE_DIR/list") -eq 51 ]] || fail 'the names are in the list'
 reconcile APPLY=1 APPROVE=50 > /dev/null && fail 'another number is not an approval'
 reconcile APPLY=1 APPROVE=51 > /dev/null || fail 'approved run failed'
 [[ "$(size "2027/02/01/$(printf '%032x.png' 51)")" == 0 ]] || fail 'approved files are emptied'

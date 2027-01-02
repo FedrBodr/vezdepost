@@ -112,6 +112,9 @@ export async function flushObjectReads() {
   if (failed.length) throw failed[0].result.reason;
 }
 
+// Waited for a place in vain
+export const countTurnedAway = () => count(`turnedAway:${today()}`, 1);
+
 export const servedKey = (kind: Served, name: string) =>
   `objectStorageServed:${kind}:${name}`;
 const servedLimit = (kind: Served) => {
@@ -163,6 +166,7 @@ type ObjectReads = {
   failures: number;
   refused: number;
   stopped: number;
+  turnedAway: number;
   month: string;
   monthBytes: number;
   monthWarnBytes: number;
@@ -195,6 +199,7 @@ export async function syncObjectReads(file = OBJECT_READS_FILE) {
       failures: await larger(`failures:${day}`, sameDay.failures),
       refused: await larger(`refused:${day}`, sameDay.refused),
       stopped: await larger(`stopped:${day}`, sameDay.stopped),
+      turnedAway: await larger(`turnedAway:${day}`, sameDay.turnedAway),
       month,
       monthBytes: await larger(
         month,

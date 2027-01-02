@@ -26,7 +26,7 @@ export type ObjectStorageConfig = Record<keyof typeof SETTINGS, string>;
 // The types are all that LocalStorage accepts, as file-type names them.
 // A MOV is not here: it lives on the disk until it is an MP4.
 const OBJECT_KEY =
-  /^(?:large\/)?\d{4}\/\d{2}\/\d{2}\/[\da-f]{32,64}\.(?:jpe?g|png|gif|webp|avif|bmp|tiff?|mp4|mp[123]|m4[abp]|f4[abpv]|wav|og[ga]|spx)$/;
+  /^(?:large\/)?20\d{2}\/\d{2}\/\d{2}\/[\da-f]{32,64}\.(?:jpe?g|png|gif|webp|avif|bmp|tiff?|mp4|mp[123]|m4[abp]|f4[abpv]|wav|og[ga]|spx)$/;
 
 // The storage did not answer, or refused: nothing is known about the file
 export class ObjectStorageUnavailableError extends Error {

@@ -104,6 +104,7 @@ describe('object storage key', () => {
       'a name that is not hexadecimal',
       `/uploads/2027/01/02/${'z'.repeat(32)}.jpg`,
     ],
+    ['a year that no upload has', `/uploads/1999/01/02/${name(32)}.jpg`],
     ['a MOV', `/uploads/2027/01/02/${name(32)}.mov`],
     ['an unknown type', `/uploads/2027/01/02/${name(32)}.html`],
     ['no type', `/uploads/2027/01/02/${name(32)}`],

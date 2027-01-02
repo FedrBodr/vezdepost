@@ -31,9 +31,10 @@ for name in ENDPOINT REGION BUCKET ACCESS_KEY SECRET_KEY; do
 done > "$TMP_DIR/env"
 printf '%s\n' "DISK_FILES=$DISK_FILES" "APPLY=${APPLY:-}" "APPROVE=${APPROVE:-}" >> "$TMP_DIR/env"
 
+failed=0
 # The container has the volumes, node and the S3 client
 docker exec -i --env-file "$TMP_DIR/env" -w /app postiz node --input-type=module - \
-  > "$TMP_DIR/out" <<'NODE' || { cat "$TMP_DIR/out" >&2; exit 1; }
+  > "$TMP_DIR/out" <<'NODE' || failed=1
 import { existsSync, lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import s3 from '@aws-sdk/client-s3';
@@ -78,10 +79,15 @@ const client = new s3.S3Client({
 });
 
 try {
+  const isRestored = async (Key) => {
+    const { Metadata } = await client.send(new s3.HeadObjectCommand({ Bucket, Key }));
+    return !!Metadata?.['restored-at'];
+  };
   // large/ never was on the disk, 2000/01/01/ holds tests of the keys
   const ours = /^(?!2000\/01\/01\/)20\d{2}\/\d{2}\/\d{2}\/[\da-f]{32,64}\.[a-z\d]{3,4}$/;
   let stored = 0;
   let other = 0;
+  let restored = 0;
   const missing = [];
   let ContinuationToken;
   do {
@@ -93,14 +99,21 @@ try {
         continue;
       }
       stored++;
-      if (!onDisk(Key)) missing.push(Key);
+      if (onDisk(Key)) continue;
+      // brought back by 61-restore-object.sh, which writes to the storage only
+      if (await isRestored(Key)) restored++;
+      else missing.push(Key);
     }
     ContinuationToken = page.NextContinuationToken;
   } while (ContinuationToken);
 
   console.log(`на диске файлов: ${files}, в хранилище: ${stored}, с другими именами: ${other}`);
   console.log(`заменить пустым: ${missing.length}`);
+  if (restored) console.log(`возвращённых: ${restored}, их не трогаем`);
   for (const key of missing) console.log(`> ${key}`);
+  if (stored && missing.length + restored === stored) {
+    stop('на диске нет ни одного файла из хранилища, это другой диск');
+  }
   if (env.APPLY === '1' && missing.length) {
     if (missing.length > 50 && missing.length > stored * 0.02 && env.APPROVE !== String(missing.length)) {
       stop(`слишком много. Сверьте список, затем APPROVE=${missing.length}`);
@@ -111,7 +124,7 @@ try {
         console.log(`СТОП: файлы начали уходить с диска, заменено ${done}`);
         process.exit(1);
       }
-      if (onDisk(Key)) continue;
+      if (onDisk(Key) || (await isRestored(Key))) continue;
       await client.send(new s3.PutObjectCommand({ Bucket, Key, Body: '', ContentLength: 0 }));
       const { ContentLength } = await client.send(new s3.HeadObjectCommand({ Bucket, Key }));
       if (ContentLength) throw new Error(`объект не стал пустым, заменено ${done}`);
@@ -128,7 +141,8 @@ NODE
 
 # the names are links that open the files, so they go to a file, not to the screen
 sed -n 's/^> //p' "$TMP_DIR/out" > "$LIST"
-grep -v '^> ' "$TMP_DIR/out"
+grep -v '^> ' "$TMP_DIR/out" || true
+[[ $failed -eq 0 ]] || exit 1
 if [[ "${APPLY:-}" == 1 ]]; then
   echo 'теперь можно пересоздать контейнер с переменными'
 else

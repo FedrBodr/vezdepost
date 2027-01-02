@@ -64,6 +64,7 @@ describe('bytes read from the object storage', () => {
       monthLimitBytes: 170 * GB,
       failures: 0,
       stopped: 0,
+      turnedAway: 0,
     });
 
     vi.setSystemTime(new Date('2027-02-01T00:00:01Z'));

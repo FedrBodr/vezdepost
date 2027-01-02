@@ -17,9 +17,12 @@ WATCHDOG_LOG=${WATCHDOG_LOG:-/var/log/vezdepost-orchestrator-watchdog.log}
 LOG=${LOG:-/var/log/vezdepost-ops-alerts.log}
 # written by the backend once a minute (object.storage.reads.ts)
 OBJECT_READS_FILE=${OBJECT_READS_FILE:-/var/lib/docker/volumes/postiz-app_postiz-config/_data/object-storage/reads.json}
+# the transfer of the uploads writes its own next to it
+OBJECT_TRANSFER_FILE=${OBJECT_READS_FILE%/*}/status.json
 OBJECT_READS_DAY_GB=20
 OBJECT_REQUESTS_DAY=30000
 OBJECT_FAILURES=5
+OBJECT_TURNED_AWAY=20
 STUCK_MINUTES=15
 MAX_TEXT=3900
 
@@ -170,6 +173,21 @@ elif [[ ${#storage_missing[@]} -eq 0 ]]; then
   storage_failures=$(storage_read failures)
   storage_refused=$(storage_read refused)
   storage_stopped=$(storage_read stopped)
+  storage_turned=$(storage_read turnedAway)
+  # its reads go past the counter of the backend: {"reads":{...,"month":"2027-01","monthBytes":1}}
+  transfer=$(grep -oE '"reads":\{[^{}]*\}' "$OBJECT_TRANSFER_FILE" 2>/dev/null | head -n 1)
+  if [[ -n "$month_bytes" && "$transfer" =~ \"month\":\"$reads_month\" && "$transfer" =~ \"monthBytes\":([0-9]+) ]]; then
+    month_bytes=$((month_bytes + BASH_REMATCH[1]))
+  fi
+  # the backend writes every minute; twice in a row, because it can be restarting
+  if [[ -n "$(find "$OBJECT_READS_FILE" -mmin -10 2>/dev/null)" ]]; then
+    rm -f "$STATE_DIR/object-storage-silent"
+  elif [[ "$deploying" == false ]] && docker exec postiz true 2>/dev/null; then
+    if [[ -f "$STATE_DIR/object-storage-silent" ]]; then
+      storage_alert silent "🚨 Уже 10 минут счётчик хранилища файлов молчит: тревоги о чтении и отказах не сработают. Файл $OBJECT_READS_FILE"
+    fi
+    touch "$STATE_DIR/object-storage-silent"
+  fi
   if [[ -n "$month_limit" ]]; then
     if [[ $day_bytes -gt $((OBJECT_READS_DAY_GB * gb)) ]]; then
       storage_alert "day $reads_day" "⚠️ $reads_day: за сутки из хранилища файлов прочитано $((day_bytes / gb)) ГБ, обычно меньше $OBJECT_READS_DAY_GB"
@@ -186,6 +204,9 @@ elif [[ ${#storage_missing[@]} -eq 0 ]]; then
       storage_alert "refused $reads_day" "🚨 Хранилище файлов не принимает наш ключ ($reads_day). Возможны три причины: долг на счёте, ключ отозван, изменены права. Старые файлы не открываются, удаление файлов не проходит. Файлы с диска работают как обычно"
     elif [[ $storage_failures -ge $OBJECT_FAILURES ]]; then
       storage_alert "failures $reads_day" "🚨 Хранилище файлов не отвечает: отказов за $reads_day — $storage_failures. Проверьте баланс и доступ. Файлы с диска открываются как обычно"
+    fi
+    if [[ $storage_turned -gt $OBJECT_TURNED_AWAY ]]; then
+      storage_alert "turned $reads_day" "⚠️ $reads_day: запросов к старым файлам, которые не дождались очереди: $storage_turned. Часть картинок и видео не открылась"
     fi
     if [[ $storage_stopped -gt 0 ]]; then
       storage_alert "stopped $reads_day $storage_stopped" "⚠️ Слишком много скачиваний из хранилища файлов: приостановлено на сутки адресов и файлов — $storage_stopped. Остальные ссылки работают"

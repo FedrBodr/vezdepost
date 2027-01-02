@@ -32,10 +32,11 @@ for bucket in work-files vezdepost-files-backups; do
 done
 
 key() { printf '2027/01/02/%032x.jpg' "$1"; }
+sha() { openssl dgst -sha256 -r "$1" | cut -d' ' -f1; }
 put() { # bucket key text [metadata]
   printf '%s' "$3" > "$TMP_DIR/body"
   s3 put-object --bucket "$1" --key "$2" --body "$TMP_DIR/body" --content-type image/jpeg \
-    --metadata "${4:-mtime=1767340800,sha256=abc}" > /dev/null
+    --metadata "${4:-mtime=1767340800,sha256=$(sha "$TMP_DIR/body")}" > /dev/null
 }
 text() { s3 get-object --bucket work-files --key "$1" "$TMP_DIR/got" > /dev/null && cat "$TMP_DIR/got"; }
 meta() { s3 head-object --bucket work-files --key "$1" | jq -r ".Metadata[\"$2\"] // empty"; }
@@ -52,7 +53,8 @@ assert_contains 'APPLY=1' "$out" 'the plan says how to go on'
 out=$(APPLY=1 restore "$(key 1)") || fail "restore failed: $out"
 [[ "$(text "$(key 1)")" == picture ]] || fail 'the last content is back'
 [[ "$(meta "$(key 1)" mtime)" == 1767340800 ]] || fail 'the time of the file is kept'
-[[ "$(meta "$(key 1)" sha256)" == abc ]] || fail 'the sum is kept'
+printf picture > "$TMP_DIR/picture"
+[[ "$(meta "$(key 1)" sha256)" == "$(sha "$TMP_DIR/picture")" ]] || fail 'the sum is kept'
 [[ "$(meta "$(key 1)" restored-at)" =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]] || fail 'the file is marked as restored'
 [[ "$(s3 head-object --bucket work-files --key "$(key 1)" --query ContentType --output text)" == image/jpeg ]] ||
   fail 'the type is kept'
@@ -98,6 +100,29 @@ printf '%s\r\n\n%s\n%s\nlarge/%s' "$(key 5)" "$(key 5)" "$(key 7)" "$(key 6)" > 
 out=$(APPLY=1 restore "$TMP_DIR/list") && fail 'a file that is nowhere is a failure'
 assert_contains "нет нигде: $(key 7)" "$out" 'names the file that is nowhere'
 [[ "$(text "$(key 5)")" == five && "$(text "large/$(key 6)")" == six ]] || fail 'the others are restored'
+
+# a copy that was uploaded in parts has no MD5 in the list: its SHA-256 decides
+head -c 12000000 /dev/zero > "$TMP_DIR/big"
+big() { # key, sha256
+  aws --profile vpfiles-restore --endpoint-url "$YC_URL" --region ru-central1 s3 cp --quiet \
+    --metadata "mtime=1767340800,sha256=$2" "$TMP_DIR/big" "s3://$COPY/$1"
+}
+big "$(key 8)" "$(sha "$TMP_DIR/big")"
+FROM_COPY=1 APPLY=1 restore "$(key 8)" > /dev/null || fail 'restore of a copy in parts failed'
+[[ "$(s3 head-object --bucket work-files --key "$(key 8)" --query ContentLength --output text)" == 12000000 ]] ||
+  fail 'the copy in parts is back'
+big "$(key 9)" 0123
+out=$(FROM_COPY=1 APPLY=1 restore "$(key 9)") && fail 'a wrong sum must be refused'
+assert_contains 'сумма не сошлась' "$out" 'says why'
+
+# a long list needs its number: it could be the list of 62 by mistake
+for n in $(seq 100 150); do key "$n"; echo; done > "$TMP_DIR/list"
+put work-files "$(key 100)" many; put work-files "$(key 100)" ''
+out=$(APPLY=1 restore "$TMP_DIR/list") && fail 'a long list needs an approval'
+assert_contains 'APPROVE=51' "$out" 'says what to approve'
+[[ -z "$(text "$(key 100)")" ]] || fail 'nothing is restored without it'
+APPROVE=51 APPLY=1 restore "$TMP_DIR/list" > /dev/null && fail 'the others are nowhere'
+[[ "$(text "$(key 100)")" == many ]] || fail 'restored with the approval'
 
 # refuses before anything is done
 for bad in '../etc/passwd' '2000/01/01/00000000000000000000000000000000.jpg' '2027/01/02/a b.jpg'; do

@@ -11,7 +11,11 @@
 #   COPY=<bucket with the copies> FROM_COPY=1
 # takes the file from the copies. It then passes through this computer, so run it
 # on a machine in Russia only.
-# REPLACE=1 also replaces a file that is there, when its content is spoiled.
+# REPLACE=1 also replaces a file that is there, when its content is spoiled. It
+# takes the newest version before the current one, so a healthy file would go back
+# to an older content: list the spoiled files only. A file that was restored once is
+# not replaced again.
+# More than 50 files need APPROVE=<their number>.
 #
 # Runs on the owner's computer, never on the server: the keys are the profiles
 # vpfiles-restore and vpcopy-reader of the aws command. Needs aws and jq.
@@ -35,6 +39,11 @@ if [[ -f "$1" ]]; then cat "$1"; else printf '%s\n' "$1"; fi |
 if grep -nvE '^(large/)?20[0-9]{2}/[0-9]{2}/[0-9]{2}/[0-9a-f]{32,64}\.[a-z0-9]{3,4}$' "$TMP_DIR/list" ||
   grep -n '^2000/' "$TMP_DIR/list"; then
   die 'это не пути загруженных файлов, ничего не сделано'
+fi
+
+count=$(grep -c '' "$TMP_DIR/list")
+if [[ "${APPLY:-}" == 1 && $count -gt 50 && "${APPROVE:-}" != "$count" ]]; then
+  die "в списке $count файлов. Проверьте, что это список на возврат, а не на удаление, затем APPROVE=$count"
 fi
 
 s3() { # profile, then the arguments
@@ -105,8 +114,15 @@ while IFS= read -r key <&3; do
       continue
     fi
     copies get-object --bucket "$COPY" --key "$key" --version-id "$version" "$TMP_DIR/body" > "$TMP_DIR/head"
-    sum=$(openssl md5 -r "$TMP_DIR/body" | cut -d' ' -f1)
-    if [[ "$sum" != "$etag" ]]; then
+    # the ETag of a file that was uploaded in parts is not its MD5
+    expected=$(jq -r '.Metadata.sha256 // empty' "$TMP_DIR/head")
+    if [[ -n "$expected" ]]; then
+      sum=$(openssl dgst -sha256 -r "$TMP_DIR/body" | cut -d' ' -f1)
+    else
+      expected=$etag
+      sum=$(openssl md5 -r "$TMP_DIR/body" | cut -d' ' -f1)
+    fi
+    if [[ "$sum" != "$expected" ]]; then
       echo "сумма не сошлась со списком копий: $key"
       failed=$((failed + 1))
       rm -f "$TMP_DIR/body"

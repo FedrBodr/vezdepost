@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { EventEmitter } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { connect } from 'node:net';
 import { IncomingMessage, request } from 'node:http';
@@ -328,6 +329,7 @@ describe('serving uploads from the object storage', () => {
   it.each([
     'other/file.jpg',
     KEY.replace('.jpg', '.html'),
+    KEY.replace('2027', '1999'),
     `2027/01/02/..%2F..%2F..%2F${KEY}`,
     `%2e%2e/${KEY}`,
     `${KEY}/more`,
@@ -675,6 +677,120 @@ describe('serving uploads from the object storage', () => {
     await vi.waitFor(() => expect(delivery.paused).toBe(4));
     for (const { call } of [...one, ...others]) call.destroy();
     await vi.waitFor(() => expect(delivery.paused + delivery.reading).toBe(0));
+  });
+
+  // takes a little of its file every now and then
+  const trickle = async (everyMs: number, address?: string) => {
+    const client = open(address);
+    await client.answered;
+    const sip = setInterval(() => client.response().read(), everyMs);
+    client.call.on('close', () => clearInterval(sip));
+    return client;
+  };
+
+  it('lets go of the slowest client when somebody waits, and only then', async () => {
+    delivery.maxHeld = 3;
+    delivery.pauseMs = 20;
+    delivery.maxIdleMs = 300;
+    const source = endless();
+    const slow = [];
+    for (let index = 0; index < 3; index++) slow.push(await trickle(100));
+    await new Promise((done) => setTimeout(done, 600));
+    expect(source.closed).toBe(0);
+    expect(delivery.paused + delivery.reading).toBe(3);
+
+    const next = open();
+    await expect(next.answered).resolves.toBe(200);
+    await vi.waitFor(() => expect(source.closed).toBe(1));
+    expect(delivery.paused + delivery.reading).toBe(3);
+    for (const { call } of [...slow, next]) call.destroy();
+    await vi.waitFor(() => expect(delivery.paused + delivery.reading).toBe(0));
+  });
+
+  it('takes the place of a client that is slow without a long pause', async () => {
+    delivery.pauseMs = 200;
+    endless();
+    const slow = await Promise.all(
+      Array.from({ length: 20 }, (_, index) =>
+        trickle(50, `192.0.2.${20 + (index % 4)}`)
+      )
+    );
+    const next = open();
+    await expect(next.answered).resolves.toBe(200);
+    for (const { call } of [...slow, next]) call.destroy();
+    await vi.waitFor(() => expect(delivery.paused + delivery.reading).toBe(0));
+  });
+
+  it(
+    'lets a client go on while 20 others read fast and long',
+    { timeout: 20_000 },
+    async () => {
+      delivery.pauseMs = 50;
+      endless();
+      const back = open('192.0.2.30');
+      await back.answered;
+      await vi.waitFor(() => expect(delivery.paused).toBe(1));
+      const fast = Array.from({ length: 20 }, (_, index) =>
+        open(`192.0.2.${31 + (index % 4)}`)
+      );
+      await Promise.all(fast.map(({ answered }) => answered));
+      for (const { response } of fast) response().resume();
+      let received = 0;
+      back.response().on('data', (chunk) => (received += chunk.length));
+      back.response().resume();
+      await vi.waitFor(() => expect(received).toBeGreaterThan(20 * 1024 ** 2), {
+        timeout: 15_000,
+      });
+      expect(delivery.reading).toBeLessThanOrEqual(20);
+      for (const { call } of [back, ...fast]) call.destroy();
+      await vi.waitFor(() =>
+        expect(delivery.paused + delivery.reading).toBe(0)
+      );
+    }
+  );
+
+  it('lets the clients that go on in by their order, before the new ones', async () => {
+    const queue = delivery as any;
+    const order: string[] = [];
+    const wait = (name: string, resumes: boolean) =>
+      queue.inQueue(new EventEmitter(), name, resumes, () => {
+        order.push(name);
+        queue.startReading(name);
+      });
+    delivery.reading = 20;
+    const all = [
+      wait('new', false),
+      wait('first', true),
+      wait('second', true),
+      wait('third', true),
+    ];
+    delivery.reading = 0;
+    queue.admit();
+    await Promise.all(all);
+    expect(order).toEqual(['first', 'second', 'third', 'new']);
+  });
+
+  it('counts those who were turned away, but not those who left', async () => {
+    const counter = reads.objectReadsKey(
+      `turnedAway:${new Date().toISOString().slice(0, 10)}`
+    );
+    const counted = async () => {
+      await reads.flushObjectReads();
+      return Number(await ioRedis.get(counter)) || 0;
+    };
+    delivery.pauseMs = 60_000;
+    delivery.waitMs = 200;
+    endless();
+    const held = await hold(20);
+    const left = open();
+    await vi.waitFor(() => expect(delivery.waiting).toBe(1));
+    left.call.destroy();
+    await vi.waitFor(() => expect(delivery.waiting).toBe(0));
+    expect(await counted()).toBe(0);
+    expect((await get()).status).toBe(503);
+    expect(await counted()).toBe(1);
+    for (const { call } of held) call.destroy();
+    await vi.waitFor(() => expect(delivery.reading).toBe(0));
   });
 
   it('opens no more files for one address than it may', async () => {

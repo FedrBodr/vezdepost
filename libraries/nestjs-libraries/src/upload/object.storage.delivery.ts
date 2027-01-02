@@ -15,6 +15,7 @@ import {
 import { ipv6Hextets } from '@gitroom/helpers/utils/ssrf.safe.fetch';
 import {
   countServed,
+  countTurnedAway,
   flushObjectReads,
   isKnownMissing,
   rememberMissing,
@@ -25,6 +26,8 @@ import {
 // At once, for everybody and for one address
 const MAX_READS = 20;
 const MAX_ADDRESS_READS = 8;
+// after so much a fast client lets a waiting one go on
+const TURN_BYTES = 4 * 1024 * 1024;
 const SYNC_MS = 60_000;
 // how often the limits look at a file that is being read
 const COUNT_BYTES = 16 * 1024 * 1024;
@@ -108,7 +111,19 @@ class ClientGoneError extends Error {
   readonly name = 'ClientGoneError';
 }
 
-type Place = { address: string; paused: boolean };
+type Place = {
+  address: string;
+  paused: boolean;
+  // since it has the place: how much was sent, how long the client took nothing
+  sent: number;
+  idleMs: number;
+  // the same since the file was started
+  allIdleMs: number;
+  // set while the client takes nothing
+  idleSince?: number;
+  letGo?: () => void;
+  leaving?: boolean;
+};
 type Waiting = { address: string; resumes: boolean; admit: () => void };
 
 // Serves an upload that has left the disk. Nothing of the storage is visible
@@ -120,6 +135,8 @@ export class ObjectStorageDelivery implements OnModuleInit, OnModuleDestroy {
   silenceMs = 30_000;
   waitMs = 120_000;
   pauseMs = 1_000;
+  // who took nothing for so long in all may be let go when somebody waits
+  maxIdleMs = 10_000;
   // Started and not finished: read now or paused. Each of them keeps a connection
   // to the storage and some 2 MB, so there is an end to it.
   maxHeld = 100;
@@ -128,6 +145,8 @@ export class ObjectStorageDelivery implements OnModuleInit, OnModuleDestroy {
   maxWaiting = 300;
   maxAddressOpen = 60;
   private queue: Waiting[] = [];
+  private idle = new Set<Place>();
+  private leaving = 0;
   private addresses = new Map<
     string,
     { reading: number; held: number; open: number }
@@ -168,7 +187,10 @@ export class ObjectStorageDelivery implements OnModuleInit, OnModuleDestroy {
       if (await isKnownMissing(key)) return this.refuse(res, 404);
 
       place = await this.takePlace(res, address);
-      if (!place) return this.refuse(res, 503, 5);
+      if (!place) {
+        if (!res.destroyed) countTurnedAway();
+        return this.refuse(res, 503, 5);
+      }
       if (await countServed('requests', address, 1)) {
         return this.refuse(
           res,
@@ -246,8 +268,30 @@ export class ObjectStorageDelivery implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  // Resolves to false when the client left or has waited for too long
-  // `start` counts the place at the very moment it is given
+  // All files that may be open are open and somebody waits: the clients that took
+  // nothing for the longest time make room. A browser asks for the rest of a video
+  // again by itself.
+  private relieve() {
+    if (this.reading + this.paused < this.maxHeld) return;
+    const waiting = this.queue.filter(
+      ({ address, resumes }) =>
+        !resumes && this.usage(address).held < this.maxAddressHeld
+    ).length;
+    const now = Date.now();
+    const idleMs = (place: Place) => place.allIdleMs + now - place.idleSince!;
+    const places = [...this.idle]
+      .filter((place) => idleMs(place) >= this.maxIdleMs)
+      .sort((one, other) => idleMs(other) - idleMs(one))
+      .slice(0, Math.max(0, waiting - this.leaving));
+    for (const place of places) {
+      this.idle.delete(place);
+      this.leaving++;
+      place.letGo!();
+    }
+  }
+
+  // Resolves to false when the client left, or has waited for too long for a file
+  // that was not started. `start` counts the place at the very moment it is given
   private inQueue(
     res: Response,
     address: string,
@@ -272,11 +316,13 @@ export class ObjectStorageDelivery implements OnModuleInit, OnModuleDestroy {
         this.queue.splice(this.queue.indexOf(waiting), 1);
         settle(false);
       };
-      const timer = setTimeout(leave, this.waitMs);
+      const timer = resumes ? undefined : setTimeout(leave, this.waitMs);
       res.once('close', leave);
       // a file that was started goes before the new ones
-      if (resumes) this.queue.unshift(waiting);
+      const firstNew = this.queue.findIndex((other) => !other.resumes);
+      if (resumes && firstNew >= 0) this.queue.splice(firstNew, 0, waiting);
       else this.queue.push(waiting);
+      this.relieve();
     });
   }
 
@@ -309,10 +355,12 @@ export class ObjectStorageDelivery implements OnModuleInit, OnModuleDestroy {
       this.forget(address);
       return undefined;
     }
-    return { address, paused: false };
+    return { address, paused: false, sent: 0, idleMs: 0, allIdleMs: 0 };
   }
 
   private leavePlace(place: Place) {
+    this.idle.delete(place);
+    if (place.leaving) this.leaving--;
     if (place.paused) this.paused--;
     else this.stopReading(place.address);
     const usage = this.usage(place.address);
@@ -400,6 +448,8 @@ export class ObjectStorageDelivery implements OnModuleInit, OnModuleDestroy {
                 throw new Error('The daily limit is reached');
               }
               if (!res.write(chunk)) await this.until(res, 'drain', place);
+              place.sent += chunk.length;
+              if (place.sent >= TURN_BYTES) await this.giveTurn(res, place);
             }
             res.end();
             await this.until(res, 'finish', place);
@@ -430,38 +480,82 @@ export class ObjectStorageDelivery implements OnModuleInit, OnModuleDestroy {
     place: Place
   ): Promise<void> {
     if (event === 'finish' && res.writableFinished) return;
-    const pause = setTimeout(() => {
-      place.paused = true;
-      this.paused++;
-      this.stopReading(place.address);
-      this.admit();
-    }, this.pauseMs);
+    // the short waits add up: a client that takes little by little is slow too
+    const pause = setTimeout(
+      () => this.pause(place),
+      Math.max(0, this.pauseMs - place.idleMs)
+    );
+    const relieve = setTimeout(
+      () => this.relieve(),
+      Math.max(0, this.maxIdleMs - place.allIdleMs)
+    );
     let silence: ReturnType<typeof setTimeout> | undefined;
     let done: () => void;
     let gone: () => void;
+    const since = Date.now();
+    place.idleSince = since;
     try {
       await new Promise<void>((resolve, reject) => {
         done = resolve;
         gone = () => reject(new ClientGoneError());
+        place.letGo = () => {
+          place.leaving = true;
+          gone();
+        };
         silence = setTimeout(gone, this.silenceMs);
+        this.idle.add(place);
         res.once(event, done);
         res.once('close', gone);
       });
     } finally {
+      this.idle.delete(place);
+      place.idleMs += Date.now() - since;
+      place.allIdleMs += Date.now() - since;
       clearTimeout(pause);
+      clearTimeout(relieve);
       clearTimeout(silence);
       res.off(event, done!);
       res.off('close', gone!);
     }
-    if (!place.paused) return;
+    if (place.paused) await this.goOn(res, place);
+  }
+
+  private pause(place: Place) {
+    place.paused = true;
+    this.paused++;
+    this.stopReading(place.address);
+    this.admit();
+  }
+
+  private async goOn(res: Response, place: Place) {
     const resume = () => {
       this.startReading(place.address);
       place.paused = false;
       this.paused--;
+      place.sent = 0;
+      place.idleMs = 0;
     };
     if (this.canRead(place.address)) resume();
     else if (!(await this.inQueue(res, place.address, true, resume))) {
       throw new ClientGoneError();
     }
+  }
+
+  // Long and fast downloads must not keep a client waiting that came back: they
+  // take turns
+  private async giveTurn(res: Response, place: Place) {
+    place.sent = 0;
+    place.idleMs = 0;
+    if (!this.queue.some(({ resumes }) => resumes)) return;
+    place.paused = true;
+    this.paused++;
+    this.stopReading(place.address);
+    const turn = this.inQueue(res, place.address, true, () => {
+      this.startReading(place.address);
+      place.paused = false;
+      this.paused--;
+    });
+    this.admit();
+    if (!(await turn)) throw new ClientGoneError();
   }
 }

@@ -319,8 +319,8 @@ ENV
 # day GB, month GB, failures, stopped, [day]; REFUSED is how many were 401 or 403, REQUESTS how many were made
 storage_reads() {
   local gb=$((1024 * 1024 * 1024)) day=${5:-2027-01-02}
-  printf '{"updatedAt":"%sT10:00:00.000Z","day":"%s","dayBytes":%s,"dayRequests":%s,"failures":%s,"refused":%s,"stopped":%s,"month":"%s","monthBytes":%s,"monthWarnBytes":%s,"monthLimitBytes":%s}' \
-    "$day" "$day" $(($1 * gb)) "${REQUESTS:-30000}" "$3" "${REFUSED:-0}" "$4" "${day%-*}" $(($2 * gb)) $((100 * gb)) $((170 * gb)) > "$CASE/reads.json"
+  printf '{"updatedAt":"%sT10:00:00.000Z","day":"%s","dayBytes":%s,"dayRequests":%s,"failures":%s,"refused":%s,"stopped":%s,"turnedAway":%s,"month":"%s","monthBytes":%s,"monthWarnBytes":%s,"monthLimitBytes":%s}' \
+    "$day" "$day" $(($1 * gb)) "${REQUESTS:-30000}" "$3" "${REFUSED:-0}" "$4" "${AWAY:-0}" "${day%-*}" $(($2 * gb)) $((100 * gb)) $((170 * gb)) > "$CASE/reads.json"
 }
 
 # runs once more and prints what was sent this time
@@ -385,6 +385,54 @@ test_storage_requests_reported_once_a_day() {
   [[ -z "$(next_message)" ]] || fail 'reported once a day'
 }
 
+test_storage_turned_away_reported() {
+  storage_case storage-turned
+  AWAY=20 storage_reads 1 1 0 0
+  [[ -z "$(next_message)" ]] || fail 'a few are not worth a message'
+  AWAY=21 storage_reads 1 1 0 0
+  assert_contains 'не дождались очереди: 21' "$(next_message)" 'turned away'
+  AWAY=90 storage_reads 1 1 0 0
+  [[ -z "$(next_message)" ]] || fail 'reported once a day'
+}
+
+test_storage_reads_of_the_transfer_are_added() {
+  storage_case storage-transfer
+  local gb=$((1024 * 1024 * 1024))
+  transfer_reads() {
+    printf '{"passAt":"now","alerts":{"x":"monthBytes\":1"},"reads":{"day":"%s-05","dayBytes":1,"month":"%s","monthBytes":%s},"waiting":0}' \
+      "$1" "$1" $(($2 * gb)) > "$CASE/status.json"
+  }
+  storage_reads 1 60 0 0
+  transfer_reads 2026-12 60
+  [[ -z "$(next_message)" ]] || fail 'the month before is not added'
+  transfer_reads 2027-01 41
+  assert_contains 'прочитано 101 ГБ, бесплатны 100' "$(next_message)" 'both are added'
+  storage_reads 1 100 0 0
+  transfer_reads 2027-01 71
+  assert_contains '171 ГБ при пороге 170' "$(next_message)" 'for the threshold too'
+  echo '{"reads":' > "$CASE/status.json"
+  run_alerts || fail 'a broken file of the transfer'
+}
+
+test_storage_silent_counter_reported() {
+  storage_case storage-stale
+  storage_reads 1 1 0 0
+  touch -t 202701020000 "$CASE/reads.json"
+  [[ -z "$(next_message)" ]] || fail 'the first time can be a restart'
+  assert_contains 'счётчик хранилища файлов молчит' "$(next_message)" 'a silent counter'
+  [[ -z "$(next_message)" ]] || fail 'reported once'
+  storage_reads 1 1 0 0
+  [[ -z "$(next_message)" ]] || fail 'silent when it counts again'
+  rm "$CASE/reads.json"
+  next_message > /dev/null
+  assert_contains 'счётчик хранилища файлов молчит' "$(next_message)" 'no file at all'
+
+  storage_case storage-stale-down
+  POSTIZ_UP=0 run_alerts || fail 'run failed'
+  POSTIZ_UP=0 run_alerts || fail 'run failed'
+  assert_not_contains 'счётчик' "$(message)" 'nobody counts while the container is down'
+}
+
 test_storage_failures_and_stops_reported() {
   storage_case storage-failures
   storage_reads 1 1 5 0
@@ -419,6 +467,9 @@ test_storage_is_silent_when_unused_or_fine
 test_storage_partial_settings_reported_once
 test_storage_reads_reported_once_per_day_and_month
 test_storage_requests_reported_once_a_day
+test_storage_turned_away_reported
+test_storage_reads_of_the_transfer_are_added
+test_storage_silent_counter_reported
 test_storage_failures_and_stops_reported
 test_storage_refused_key_reported_from_the_first_time
 test_storage_alert_survives_a_failed_delivery
