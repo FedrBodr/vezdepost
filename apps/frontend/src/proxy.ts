@@ -319,6 +319,11 @@ async function routeRequest(request: NextRequest) {
     );
   }
 
+  // A link from the mail sets a password whether or not somebody is signed in
+  if (/^\/auth\/forgot(\/[^/]*)?$/.test(nextUrl.pathname) && authCookie) {
+    return topResponse;
+  }
+
   // If the url is /auth and the cookie exists, redirect to /
   if (nextUrl.pathname.startsWith('/auth') && authCookie) {
     return NextResponse.redirect(new URL(`/${url}`, nextUrl.href));

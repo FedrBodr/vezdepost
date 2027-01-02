@@ -1,6 +1,5 @@
 import { HttpException, Injectable, NestMiddleware } from '@nestjs/common';
 import { Request, Response, NextFunction } from 'express';
-import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { User } from '@prisma/client';
 import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
@@ -87,21 +86,14 @@ export class AuthMiddleware implements NestMiddleware {
       // Only session tokens are accepted (unsubscribe, reset and other
       // purpose tokens are signed with other keys). Never trust
       // authorization-relevant claims (isSuperAdmin, activated) from the
-      // token body — always re-resolve the user from the database by id.
-      const payload = AuthService.verifySessionJWT(auth as string);
+      // token body — the user always comes from the database.
       const orgHeader = req.cookies.showorg || req.headers.showorg;
 
-      if (!payload?.id) {
-        throw new HttpForbiddenException();
-      }
-
-      let user = (await this._userService.getUserById(payload.id)) as User | null;
+      let user = (await this._userService.getUserBySession(
+        auth as string
+      )) as User | null;
 
       if (!user) {
-        throw new HttpForbiddenException();
-      }
-
-      if (!user.activated) {
         throw new HttpForbiddenException();
       }
 

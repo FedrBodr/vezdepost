@@ -6,10 +6,14 @@ import {
   HttpForbiddenException,
 } from '@gitroom/nestjs-libraries/services/exception.filter';
 import { signOnboardingUnsubscribeToken } from '@gitroom/nestjs-libraries/onboarding/onboarding.token';
+import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
 import { AuthMiddleware } from './auth.middleware';
 
 vi.mock('@gitroom/nestjs-libraries/sentry/initialize.sentry', () => ({
   setSentryUserContext: vi.fn(),
+}));
+vi.mock('@gitroom/nestjs-libraries/redis/redis.service', () => ({
+  ioRedis: { get: vi.fn(), set: vi.fn(), del: vi.fn() },
 }));
 vi.mock('@gitroom/nestjs-libraries/chat/mastra.service', () => ({
   MastraService: class {},
@@ -24,7 +28,15 @@ const dbUser = {
 };
 
 const setup = () => {
-  const users = { getUserById: vi.fn(async () => ({ ...dbUser })) };
+  const repository = { getUserById: async () => ({ ...dbUser }) };
+  const users = new UsersService(
+    repository as any,
+    {} as any,
+    {} as any,
+    {} as any,
+    {} as any,
+    {} as any
+  );
   const orgs = {
     getOrgsByUserId: vi.fn(async () => [
       { id: 'org-1', apiKey: 'key', users: [{ disabled: false }] },
@@ -32,7 +44,7 @@ const setup = () => {
     updateApiKey: vi.fn(),
     getUserOrg: vi.fn(),
   };
-  const middleware = new AuthMiddleware(orgs as any, users as any);
+  const middleware = new AuthMiddleware(orgs as any, users);
   return { middleware, users };
 };
 

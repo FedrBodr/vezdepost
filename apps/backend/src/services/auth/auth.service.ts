@@ -334,7 +334,7 @@ export class AuthService {
 
     const resetValues = AuthChecker.signPurposeJWT(
       PASSWORD_RESET_PURPOSE,
-      { id: user.id },
+      { id: user.id, sessionsValidAfter: user.sessionsValidAfter },
       '20m'
     );
 
@@ -345,13 +345,13 @@ export class AuthService {
     );
   }
 
-  forgotReturn(body: ForgotReturnPasswordDto) {
-    let user: { id?: string };
+  async forgotReturn(body: ForgotReturnPasswordDto, session?: string) {
+    let user: { id?: string; sessionsValidAfter?: string | null };
     try {
-      user = AuthChecker.verifyPurposeJWT<{ id: string }>(
-        PASSWORD_RESET_PURPOSE,
-        body.token
-      );
+      user = AuthChecker.verifyPurposeJWT<{
+        id: string;
+        sessionsValidAfter?: string | null;
+      }>(PASSWORD_RESET_PURPOSE, body.token);
     } catch {
       return false;
     }
@@ -359,7 +359,31 @@ export class AuthService {
       return false;
     }
 
-    return this._userService.updatePassword(user.id, body.password);
+    // asked before the change: a new password ends this session too
+    const signedIn = session
+      ? await this._userService.getUserBySession(session)
+      : null;
+
+    const changed = await this._userService.updatePassword(
+      user.id,
+      body.password,
+      user.sessionsValidAfter ? new Date(user.sessionsValidAfter) : null
+    );
+    if (!changed) {
+      return false;
+    }
+
+    if (!signedIn) {
+      return {};
+    }
+    if (signedIn.id !== user.id) {
+      return { account: 'other' as const };
+    }
+
+    const current = await this._userService.getUserById(user.id);
+    return current
+      ? { account: 'current' as const, jwt: await this.jwt(current) }
+      : {};
   }
 
   // Activation links sent before the purpose-bound tokens were legacy session

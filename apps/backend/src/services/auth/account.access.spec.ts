@@ -479,6 +479,21 @@ describe('access of a connected app', () => {
     expect(await appAccess(token)).toEqual(refused);
   });
 
+  it('and of the API key does not depend on the sessions', async () => {
+    const { user, org } = await addOwner();
+    const token = await addToken(user.id, org.id);
+    expect(await signedIn(user)).toBe(true);
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { sessionsValidAfter: new Date() },
+    });
+    expect(await signedIn(user)).toBe(false);
+    expect(await appAccess(token)).toEqual(allowed);
+    expect((await callPublicApi(org.key)).status).toBe(200);
+    expect(await callMcp('/mcp', org.key)).toBe(200);
+  });
+
   it('follows the membership of each organization separately', async () => {
     const { org: team } = await addOwner();
     const { user, org: own } = await addOwner();
