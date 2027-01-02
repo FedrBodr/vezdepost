@@ -397,10 +397,11 @@ export class AuthService {
         return false;
       }
       await this._userService.activateUser(user.id);
-      user.activated = true;
       this._track('register', user.email, tracking).catch((err) => {});
       await NewsletterService.register(user.email);
-      return this.jwt(user as any);
+      // the session is signed from the stored account, like after a sign-in
+      const activated = await this._userService.getUserById(user.id);
+      return activated ? this.jwt(activated) : false;
     }
 
     return false;
