@@ -748,7 +748,9 @@ describe('PostsService.updateMedia', () => {
         type: 'image',
       }),
     ]);
-    expect(localRead).toHaveBeenCalledWith('/uploads/2026/08/20/photo.png');
+    expect(localRead).toHaveBeenCalledWith('/uploads/2026/08/20/photo.png', {
+      bodyTimeoutMs: safeRemoteFetch.SAFE_REMOTE_IMAGE_FETCH_BODY_TIMEOUT_MS,
+    });
     expect(remoteFetch).not.toHaveBeenCalled();
   });
 

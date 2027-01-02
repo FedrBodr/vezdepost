@@ -59,6 +59,7 @@ import {
   fetchRemoteBuffer,
 } from '@gitroom/helpers/utils/ssrf.safe.fetch';
 import { readOrFetch } from '@gitroom/helpers/utils/read.or.fetch';
+import { ObjectStorageUnavailableError } from '@gitroom/helpers/utils/object.storage';
 import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
 import { analyzePlatformContentV2 } from '@gitroom/helpers/utils/platform.content.analysis';
@@ -617,25 +618,35 @@ export class PostsService {
           };
         }
       );
-      const getImageList = await Promise.all(
+      // everything is read before the first JPEG is stored: when a file can't be
+      // read, the caller repeats the call and nothing is left behind
+      const pngs = await Promise.all(
         resolvedMedia.map(async (media) => {
-          if (!convertToJPEG) {
-            return media;
-          }
-
-          if (media.type === 'image' && hasExtension(media.path, 'png')) {
-            imageUpdateNeeded = true;
+          if (
+            convertToJPEG &&
+            media.type === 'image' &&
+            hasExtension(media.path, 'png')
+          ) {
             const isRemote = /^https?:\/\//i.test(media.path);
             const localFile = isRemote
               ? resolveAppOwnedLocalUploadFilePath(media.path)
               : resolveLocalUploadFilePath(media.path);
-            const imageBuffer = localFile
-              ? await readOrFetch(localFile)
-              : await fetchRemoteBuffer(media.url, {
+            return localFile
+              ? readOrFetch(localFile, {
+                  bodyTimeoutMs: SAFE_REMOTE_IMAGE_FETCH_BODY_TIMEOUT_MS,
+                })
+              : fetchRemoteBuffer(media.url, {
                   maxBytes: SAFE_REMOTE_IMAGE_FETCH_MAX_BYTES,
                   bodyTimeoutMs: SAFE_REMOTE_IMAGE_FETCH_BODY_TIMEOUT_MS,
                 });
-
+          }
+        })
+      );
+      const getImageList = await Promise.all(
+        resolvedMedia.map(async (media, index) => {
+          const imageBuffer = pngs[index];
+          if (imageBuffer) {
+            imageUpdateNeeded = true;
             const buffer = await sharp(imageBuffer)
               .jpeg({ quality: 100 })
               .toBuffer();
@@ -697,7 +708,10 @@ export class PostsService {
 
       return getImageList;
     } catch (err: any) {
-      if (err instanceof BadRequestException) {
+      if (
+        err instanceof BadRequestException ||
+        err instanceof ObjectStorageUnavailableError
+      ) {
         throw err;
       }
       throw new Error('Unable to prepare media safely.');

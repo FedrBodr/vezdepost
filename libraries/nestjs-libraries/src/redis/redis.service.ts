@@ -40,6 +40,20 @@ class MockRedis {
     return 'OK';
   }
 
+  async incrby(key: string, by: number) {
+    const value = Number(this.read(key) || 0) + Number(by);
+    this.data.set(key, String(value));
+    return value;
+  }
+
+  async ttl(key: string) {
+    if (!this.has(key)) {
+      return -2;
+    }
+    const at = this.expiresAt.get(key);
+    return at === undefined ? -1 : Math.round((at - Date.now()) / 1000);
+  }
+
   async del(key: string) {
     this.data.delete(key);
     this.expiresAt.delete(key);

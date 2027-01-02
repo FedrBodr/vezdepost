@@ -6,13 +6,21 @@ import { pipeline } from 'stream/promises';
 import {
   readMediaSourceBuffer,
   removeLocalUploadFile,
+  uploadObjectKey,
 } from '@gitroom/helpers/utils/media.source';
+import {
+  ObjectStorageUnavailableError,
+  replaceObjectWithEmpty,
+} from '@gitroom/helpers/utils/object.storage';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
+// also counts what the posts read from the object storage, in every process
+import { inTime } from './object.storage.reads';
 import { parseDataUrl } from '@gitroom/nestjs-libraries/upload/data.url';
 import { QUICKTIME_MIME } from '@gitroom/helpers/utils/quicktime.constants';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { fileTypeFromBuffer } = require('file-type');
 
-const LOCAL_STORAGE_ALLOWED_MIME = new Set<string>([
+export const LOCAL_STORAGE_ALLOWED_MIME = new Set<string>([
   'image/jpeg',
   'image/png',
   'image/gif',
@@ -26,6 +34,27 @@ const LOCAL_STORAGE_ALLOWED_MIME = new Set<string>([
   'audio/wav',
   'audio/ogg',
 ]);
+
+// Set for a day when a file is deleted: whoever copies files to the object
+// storage must not bring this one back. Without the file on the disk nothing
+// else tells a deleted file from a moved one.
+const REMOVED_OBJECT_SECONDS = 24 * 60 * 60;
+export const removedObjectKey = (key: string) => `objectStorageRemoved:${key}`;
+
+async function markRemoved(key: string) {
+  try {
+    await inTime(
+      ioRedis.set(
+        removedObjectKey(key),
+        Date.now(),
+        'EX',
+        REMOVED_OBJECT_SECONDS
+      )
+    );
+  } catch {
+    throw new ObjectStorageUnavailableError('the mark was not saved');
+  }
+}
 
 export class LocalStorage implements IUploadProvider {
   constructor(private uploadDirectory: string) {}
@@ -124,7 +153,7 @@ export class LocalStorage implements IUploadProvider {
         await pipeline(stream, createWriteStream(filePath));
       } catch (err) {
         // Don't leave a truncated file behind (size cap hit, remote closed, ...)
-        await this.removeFile(resolve(filePath)).catch(() => {});
+        await removeLocalUploadFile(resolve(filePath)).catch(() => {});
         throw err;
       }
 
@@ -140,8 +169,23 @@ export class LocalStorage implements IUploadProvider {
     }
   }
 
-  // Accepts either the public URL or the filesystem path
+  // Accepts either the public URL or the filesystem path. True means that the
+  // file does not open and will not come back; a storage that did not answer is
+  // an error, and the call can be repeated.
   async removeFile(filePath: string): Promise<boolean> {
+    if (!(await removeLocalUploadFile(filePath))) {
+      return false;
+    }
+
+    const key = uploadObjectKey(filePath);
+    if (!key) {
+      return true;
+    }
+
+    await markRemoved(key);
+    // also when there is no object: an empty one keeps out a late copy
+    await replaceObjectWithEmpty(key);
+    // the file could have been returned to the disk in between
     return removeLocalUploadFile(filePath);
   }
 }

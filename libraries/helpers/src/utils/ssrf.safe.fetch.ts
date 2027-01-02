@@ -31,6 +31,8 @@ export type SafeRemoteFetchOptions = {
   maxRedirects?: number;
   fetchImpl?: FetchLike;
   lookup?: SafeDnsLookup;
+  // called with the size of every piece of the body that was downloaded
+  onBytes?: (bytes: number) => void;
 };
 
 export type SafeRemoteStream = {
@@ -41,6 +43,12 @@ export type SafeRemoteStream = {
   status: number;
   headers: Headers;
 };
+
+export class RemoteMediaStatusError extends Error {
+  constructor(readonly status: number) {
+    super(`Remote media request failed with ${status}`);
+  }
+}
 
 export function isBlockedIPv4(ip: string): boolean {
   const [a, b] = ip.split('.').map(Number);
@@ -59,7 +67,7 @@ export function isBlockedIPv4(ip: string): boolean {
   );
 }
 
-function ipv6Hextets(ip: string): number[] | undefined {
+export function ipv6Hextets(ip: string): number[] | undefined {
   let normalized = ip.toLowerCase().split('%', 1)[0];
   if (normalized.includes('.')) {
     const separator = normalized.lastIndexOf(':');
@@ -364,7 +372,8 @@ async function createBoundedStream(
   opened: OpenRemoteResponse,
   maxBytes: number,
   bodyTimeoutMs: number,
-  idleTimeoutMs: number
+  idleTimeoutMs: number,
+  onBytes?: (bytes: number) => void
 ): Promise<{ stream: Readable; dispose: () => Promise<void> }> {
   const declared = responseSize(opened.response);
   if (declared !== undefined && declared > maxBytes) {
@@ -412,6 +421,7 @@ async function createBoundedStream(
           break;
         }
         total += next.value.byteLength;
+        onBytes?.(next.value.byteLength);
         if (total > maxBytes) {
           throw new Error('Remote media is too large');
         }
@@ -454,9 +464,7 @@ export async function withSafeRemoteStream<T>(
   const acceptedStatuses = options.acceptedStatuses ?? [200];
   if (!acceptedStatuses.includes(opened.response.status)) {
     await disposeOpenResponse(opened);
-    throw new Error(
-      `Remote media request failed with ${opened.response.status}`
-    );
+    throw new RemoteMediaStatusError(opened.response.status);
   }
   try {
     options.validateResponse?.(opened.response);
@@ -470,7 +478,8 @@ export async function withSafeRemoteStream<T>(
     opened,
     maxBytes,
     bodyTimeoutMs,
-    options.idleTimeoutMs ?? SAFE_REMOTE_FETCH_IDLE_TIMEOUT_MS
+    options.idleTimeoutMs ?? SAFE_REMOTE_FETCH_IDLE_TIMEOUT_MS,
+    options.onBytes
   );
   let bodyTimer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -504,9 +513,7 @@ export async function fetchRemoteMetadata(
   const opened = await openRemoteResponse(url, { ...options, method: 'HEAD' });
   try {
     if (opened.response.status !== 200) {
-      throw new Error(
-        `Remote media request failed with ${opened.response.status}`
-      );
+      throw new RemoteMediaStatusError(opened.response.status);
     }
     const size = responseSize(opened.response);
     if (
