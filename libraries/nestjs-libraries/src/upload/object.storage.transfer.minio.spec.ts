@@ -110,7 +110,7 @@ describe.skipIf(!endpoint)('the transfer to a real S3', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     rmSync(root, { recursive: true, force: true });
-  });
+  }, 120_000);
   afterAll(() => client.destroy());
 
   // If-None-Match alone does not hold here: without the mark of removeFile

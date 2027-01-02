@@ -478,6 +478,37 @@ describe('ObjectStorageTransfer', () => {
     });
   });
 
+  describe.each([
+    ['hangs', () => new Promise<never>(() => undefined)],
+    ['fails', () => Promise.reject(new Error('redis://secret@host'))],
+  ])('Redis that %s', (_name, broken) => {
+    const limited = () => transfer({ redisTimeoutMs: 50 });
+    beforeEach(() => mode('copy'));
+
+    it('does not hold a pass that has not begun', async () => {
+      onDisk(`${OLD}/${newName()}`);
+      vi.spyOn(ioRedis, 'set').mockImplementation(broken as any);
+      await expect(limited().run()).rejects.toThrow('Redis');
+      expect(storage.requests).toEqual([]);
+    });
+
+    it.each(['scan', 'get'] as const)(
+      'stops a pass in the middle, on "%s"',
+      async (command) => {
+        const key = onDisk(`${OLD}/${newName()}`, 'picture');
+        vi.spyOn(ioRedis, command).mockImplementation(broken as any);
+        await expect(limited().run()).resolves.toEqual({ more: false });
+        expect(puts()).toEqual([]);
+        expect(existsSync(file(key))).toBe(true);
+        expect(status().failingSince).toBeTruthy();
+        expect(JSON.stringify(status())).not.toContain('secret');
+        vi.restoreAllMocks();
+        await transfer().run();
+        expect(stored(key)).toBe('picture');
+      }
+    );
+  });
+
   // removeFile is the only one that decides that a file is gone
   describe('a file removed meanwhile', () => {
     let remover: LocalStorage;
@@ -548,9 +579,7 @@ describe('ObjectStorageTransfer', () => {
           }
           return get(name);
         }) as any);
-        await transfer()
-          .run()
-          .catch(() => undefined);
+        await transfer().run();
         vi.restoreAllMocks();
         storage.state.beforeStore = undefined;
         expect(stored(key)).toBe(ignores ? 'picture' : '');

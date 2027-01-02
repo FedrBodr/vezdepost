@@ -36,6 +36,8 @@ const GIB = 1024 ** 3;
 const DIRECTORY = '/config/object-storage';
 const LOCK = 'objectStorageTransferLock';
 const LOCK_TTL_MS = 30_000;
+// Our Redis client waits for a lost connection forever
+const REDIS_TIMEOUT_MS = 5_000;
 // A file that is still being written is left for later
 const QUIET_MS = 10 * MINUTE;
 const PARALLEL_FILES = 4;
@@ -75,7 +77,7 @@ export function parseTransferMode(text: string): TransferMode {
   if (!kind) return { kind: 'off', invalid: true };
   return {
     kind: kind as TransferMode['kind'],
-    ...(day ? { day: day.replaceAll('-', '/') } : {}),
+    ...(day ? { day: day.replace(/-/g, '/') } : {}),
     ...(age ? { olderThanDays: +age } : {}),
   };
 }
@@ -124,6 +126,8 @@ type DiskFile = { name: string; key: string; size: number; mtimeMs: number };
 // The mode has been changed, or somebody else has the lock
 class PassStopped extends Error {}
 
+class RedisUnavailableError extends Error {}
+
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const pacer = (bytesPerSecond: number) => {
@@ -162,6 +166,7 @@ export class ObjectStorageTransfer {
   private _directory: string;
   private _sliceMs: number;
   private _lockRenewMs: number;
+  private _redisTimeoutMs: number;
   private _pace: (bytes: number) => Promise<void>;
   // the days where everything was in place, by what was on the disk
   private _settled = new Map<string, string>();
@@ -172,10 +177,12 @@ export class ObjectStorageTransfer {
     bytesPerSecond = BYTES_PER_SECOND,
     sliceMs = SLICE_MS,
     lockRenewMs = 5_000,
+    redisTimeoutMs = REDIS_TIMEOUT_MS,
   } = {}) {
     this._directory = directory;
     this._sliceMs = sliceMs;
     this._lockRenewMs = lockRenewMs;
+    this._redisTimeoutMs = redisTimeoutMs;
     this._pace = pacer(bytesPerSecond);
   }
 
@@ -190,7 +197,9 @@ export class ObjectStorageTransfer {
     }
 
     const token = `transfer:${makeId(10)}`;
-    if (!(await ioRedis.set(LOCK, token, 'PX', LOCK_TTL_MS, 'NX'))) {
+    if (
+      !(await this.redis(ioRedis.set(LOCK, token, 'PX', LOCK_TTL_MS, 'NX')))
+    ) {
       return { more: false };
     }
     const controller = new AbortController();
@@ -201,7 +210,9 @@ export class ObjectStorageTransfer {
       if (startedAt - renewedAt > LOCK_TTL_MS) controller.abort();
       try {
         if (
-          (await ioRedis.eval(RENEW_OWN, 1, LOCK, token, LOCK_TTL_MS)) === 1
+          (await this.redis(
+            ioRedis.eval(RENEW_OWN, 1, LOCK, token, LOCK_TTL_MS)
+          )) === 1
         ) {
           renewedAt = startedAt;
         } else {
@@ -216,7 +227,26 @@ export class ObjectStorageTransfer {
     } finally {
       clearInterval(timer);
       // an unreleased lock expires by itself
-      await ioRedis.eval(DELETE_OWN, 1, LOCK, token).catch(() => undefined);
+      await this.redis(ioRedis.eval(DELETE_OWN, 1, LOCK, token)).catch(
+        () => undefined
+      );
+    }
+  }
+
+  // Without an answer nobody knows what is removed, so the pass has to stop
+  private async redis<T>(answer: Promise<T>): Promise<T> {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        answer,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(reject, this._redisTimeoutMs);
+        }),
+      ]);
+    } catch {
+      throw new RedisUnavailableError('Redis does not answer');
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -260,7 +290,10 @@ export class ObjectStorageTransfer {
       if (signal.aborted) return { more: false };
       if (error instanceof PassStopped) {
         more = true;
-      } else if (error instanceof ObjectStorageUnavailableError) {
+      } else if (
+        error instanceof ObjectStorageUnavailableError ||
+        error instanceof RedisUnavailableError
+      ) {
         console.error(`Uploads are not copied: ${error.message}`);
         status.failingSince ||= new Date(startedAt).toISOString();
       } else {
@@ -279,12 +312,8 @@ export class ObjectStorageTransfer {
     const keys = new Set<string>();
     let cursor = '0';
     do {
-      const [next, page] = await ioRedis.scan(
-        cursor,
-        'MATCH',
-        `${prefix}*`,
-        'COUNT',
-        1000
+      const [next, page] = await this.redis(
+        ioRedis.scan(cursor, 'MATCH', `${prefix}*`, 'COUNT', 1000)
       );
       cursor = next;
       page.forEach((name) => keys.add(name.slice(prefix.length)));
@@ -293,10 +322,10 @@ export class ObjectStorageTransfer {
     for (const key of this._removalsChecked.keys()) {
       if (!keys.has(key)) this._removalsChecked.delete(key);
     }
-    for (const key of keys) {
+    await this.inParallel([...keys], async (key) => {
       const removedAt = await this.removedAt(key);
       const checkedAt = this._removalsChecked.get(key);
-      if (!removedAt || checkedAt! - removedAt > REMOVAL_SETTLES_MS) continue;
+      if (!removedAt || checkedAt! - removedAt > REMOVAL_SETTLES_MS) return;
       await proceed();
       const now = Date.now();
       const object = await describeObject(key);
@@ -306,11 +335,11 @@ export class ObjectStorageTransfer {
         object.storedAt + MINUTE >= removedAt;
       if (object?.size && !restored) await replaceObjectWithEmpty(key);
       this._removalsChecked.set(key, now);
-    }
+    });
   }
 
   private async removedAt(key: string): Promise<number | undefined> {
-    const at = await ioRedis.get(removedObjectKey(key));
+    const at = await this.redis(ioRedis.get(removedObjectKey(key)));
     return at ? Number(at) || Date.now() : undefined;
   }
 
@@ -633,7 +662,7 @@ export class ObjectStorageTransfer {
       unavailable:
         status.failingSince &&
         now - Date.parse(status.failingSince) > ALERT_UNAVAILABLE_MS &&
-        'Хранилище загрузок не отвечает больше 30 минут, новые файлы ждут на диске',
+        'Перенос загрузок не работает больше 30 минут: не отвечает хранилище или Redis. Новые файлы ждут на диске',
     };
     if (mode.kind !== 'off') {
       Object.assign(alerts, {

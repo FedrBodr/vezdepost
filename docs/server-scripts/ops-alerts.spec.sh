@@ -33,7 +33,9 @@ setup_case() {
 printf '%s\n' "$*" >> "$CASE/docker.calls"
 case "$1 $2" in
   'exec postiz')
-    [[ "${POSTIZ_UP:-1}" == 1 ]] ;;
+    [[ "${POSTIZ_UP:-1}" == 1 ]] || exit 1
+    # the state of the transfer is read by the node of the container
+    [[ "$3" != node ]] || { shift 2; exec "$@"; } ;;
   'exec postiz-postgres')
     exit 0 ;;
   'exec -i')
@@ -88,7 +90,7 @@ STUB
 run_alerts() {
   PATH="$CASE/bin:$PATH" CASE="$CASE" REPO_DIR="$CASE/repo" \
     STATE_DIR="$CASE/state" WATCHDOG_LOG="$CASE/watchdog.log" \
-    LOG="$CASE/alerts.log" bash "$SCRIPT"
+    LOG="$CASE/alerts.log" TRANSFER_DIR="$CASE/transfer" bash "$SCRIPT"
 }
 
 message() { cat "$CASE/message" 2>/dev/null || true; }
@@ -238,6 +240,83 @@ test_meta_egress_is_silent_when_not_in_use() {
   [[ ! -e "$CASE/meta.calls" ]] || fail 'a deploy or a stopped container must not count as a failure'
 }
 
+# transfer_state <mode> <minutes since the pass> <alerts as JSON>
+transfer_state() {
+  mkdir -p "$CASE/transfer"
+  echo "$1" > "$CASE/transfer/mode"
+  touch -t 202610110000 "$CASE/transfer/mode"
+  node -e 'console.log(JSON.stringify({ passAt: new Date(Date.now() - process.argv[1] * 6e4), alerts: JSON.parse(process.argv[2]) }))' \
+    "$2" "$3" > "$CASE/transfer/status.json"
+}
+
+test_transfer_troubles_are_reported_once_and_recovery() {
+  setup_case transfer
+  echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
+  transfer_state copy 1 '{"waiting":"Загрузки ждут: 3"}'
+
+  if CURL_REPLY='{"ok":false}' run_alerts; then fail 'failed delivery must exit non-zero'; fi
+  rm -f "$CASE/message"
+  run_alerts || fail 'run failed'
+  assert_contains 'Загрузки ждут: 3' "$(message)" 'an undelivered alert is repeated'
+
+  rm -f "$CASE/message"
+  transfer_state copy 1 '{"waiting":"Загрузки ждут: 4"}'
+  run_alerts || fail 'next run failed'
+  [[ ! -e "$CASE/message" ]] || fail 'the same trouble must be reported only once'
+
+  transfer_state copy 1 '{"waiting":"Загрузки ждут: 4","mismatched":"Не совпадают: 1"}'
+  run_alerts || fail 'run with a second trouble failed'
+  assert_contains 'Не совпадают: 1' "$(message)" 'a new trouble is reported'
+  assert_not_contains 'Загрузки ждут' "$(message)" 'the old one is not repeated'
+
+  rm -f "$CASE/message"
+  transfer_state copy 1 '{}'
+  run_alerts || fail 'recovery run failed'
+  assert_contains 'Перенос загрузок: снова в порядке' "$(message)" 'recovery reported'
+  rm -f "$CASE/message"
+  run_alerts || fail 'quiet run failed'
+  [[ ! -e "$CASE/message" ]] || fail 'recovery must be reported only once'
+}
+
+test_transfer_that_has_stopped() {
+  setup_case transfer-stopped
+  echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
+  transfer_state copy 29 '{}'
+  run_alerts || fail 'run failed'
+  [[ ! -e "$CASE/message" ]] || fail '29 minutes without a pass is not an alert'
+
+  transfer_state copy 31 '{}'
+  DEPLOYING=1 run_alerts || fail 'deploy run failed'
+  [[ ! -e "$CASE/message" ]] || fail 'a deploy stops the transfer, that is not an alert'
+  run_alerts || fail 'run failed'
+  assert_contains 'прохода не было больше 30 минут' "$(message)" 'a stopped transfer'
+
+  # never ran at all
+  rm -f "$CASE/transfer/status.json" "$CASE/state/transfer-alerts" "$CASE/message"
+  run_alerts || fail 'run without a pass failed'
+  assert_contains 'прохода не было больше 30 минут' "$(message)" 'no pass since the mode was set'
+
+  rm -f "$CASE/state/transfer-alerts" "$CASE/message"
+  touch "$CASE/transfer/mode"
+  run_alerts || fail 'run failed'
+  [[ ! -e "$CASE/message" ]] || fail 'the mode has just been set'
+}
+
+test_transfer_is_silent_when_off() {
+  setup_case transfer-off
+  echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
+  run_alerts || fail 'run without the transfer failed'
+  transfer_state off 500 '{}'
+  run_alerts || fail 'run with the mode off failed'
+  echo '{"passAt":' > "$CASE/transfer/status.json"
+  run_alerts || fail 'run with damaged notes failed'
+  [[ ! -e "$CASE/message" ]] || fail "nothing to tell: $(message)"
+
+  transfer_state cpoy 500 '{"mode":"Непонятное значение"}'
+  run_alerts || fail 'run with a wrong mode failed'
+  assert_contains 'Непонятное значение' "$(message)" 'a wrong mode is reported'
+}
+
 test_missing_chat_fails_without_sending() {
   setup_case no-chat
   : > "$CASE/fixtures/chat"
@@ -317,5 +396,8 @@ test_meta_egress_reported_after_two_bad_runs_and_recovery
 test_meta_egress_needs_two_bad_runs_in_a_row
 test_meta_egress_check_is_limited_in_time
 test_meta_egress_is_silent_when_not_in_use
+test_transfer_troubles_are_reported_once_and_recovery
+test_transfer_that_has_stopped
+test_transfer_is_silent_when_off
 test_missing_chat_fails_without_sending
 echo 'ops-alerts.spec.sh: all tests passed'
