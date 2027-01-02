@@ -112,6 +112,8 @@ describe('styles', () => {
       expect(source, file).not.toContain(
         'wallet-adapter-react-ui/styles.css'
       );
+      // the build would download the font and fail without Google
+      expect(source, file).not.toContain('next/font/google');
     }
   });
 

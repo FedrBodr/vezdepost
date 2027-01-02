@@ -188,10 +188,8 @@ export async function proxy(request: NextRequest) {
 
 async function routeRequest(request: NextRequest) {
   const nextUrl = request.nextUrl;
-  const authCookie =
-    request.cookies.get('auth') ||
-    request.headers.get('auth') ||
-    nextUrl.searchParams.get('loggedAuth');
+  // loggedAuth belongs to the /provider/ pages, which are let through below
+  const authCookie = request.cookies.get('auth') || request.headers.get('auth');
   const mobileEnabled = process.env.MOBILE_ROUTE_ENABLED === 'true';
   const source = request.cookies.get(languageSourceCookieName)?.value;
   const { language: lng, source: lngSource } = resolveProxyLanguage(

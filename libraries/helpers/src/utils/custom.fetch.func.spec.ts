@@ -110,4 +110,17 @@ describe('customFetch', () => {
     });
     expect(await request('/posts', { alwaysAnswer: true })).toBe(answer);
   });
+
+  it.each([
+    ['/provider/x?loggedAuth=token', 'token'],
+    ['/provider/x', undefined],
+    ['/providers?loggedAuth=token', undefined],
+    ['/launches?loggedAuth=token', undefined],
+    ['/modal/dark/all?loggedAuth=token', undefined],
+  ])('on %s sends the auth header %s', async (path, auth) => {
+    fetchMock.mockResolvedValue({ status: 200 });
+    vi.stubGlobal('window', { location: new URL(path, 'https://app') });
+    await customFetch({ baseUrl: 'https://api' })('/user/self');
+    expect(fetchMock.mock.calls[0][1].headers.auth).toBe(auth);
+  });
 });

@@ -9,8 +9,8 @@ const { named, wrapper } = vi.hoisted(() => ({
     <i data-testid={name} data-compact={String(!!props.compact)} />,
   wrapper: ({ children }: any) => <>{children}</>,
 }));
-vi.mock('next/font/google', () => ({
-  Plus_Jakarta_Sans: () => ({ className: '' }),
+vi.mock('next/font/local', () => ({
+  default: () => ({ className: '' }),
 }));
 vi.mock('next/dynamic', () => ({ default: () => named('mode') }));
 vi.mock('next/navigation', () => ({
