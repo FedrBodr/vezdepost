@@ -147,6 +147,21 @@ Cookie без отметки осталась с прежних времён. `e
   (вместе с `DATAFAST_WEBSITE_ID`), `DUB_REFER_DOMAIN`. Пусто — скрипта нет.
 - Спека: `docs/superpowers/specs/2027-01-01-billing-switch-design.md`.
 
+### Имя и ссылки Postiz (WOK-1192)
+
+- Пользователь видит Vezdepost. `foreign.brand.spec.ts` разбирает код интерфейса и сервера и
+  падает на любом новом тексте с Postiz, Gitroom или их адресами. Исключения с причинами — в нём же.
+- Документация API пока чужая, под честной подписью. Её адрес и предупреждение живут в одном
+  файле `components/public-api/postiz.docs.tsx`.
+- Партнёрки Postiz, входа кошельком и ссылок на их расширение Chrome нет в интерфейсе. Удалены сами вызовы, а не спрятаны за настройкой.
+- Сводка: `digestEmailWorkflowVezdepostV1`. Кому и что слать, решает
+  `NotificationService.sendDigestEmail`, поэтому смена текста не требует новой версии. Старый
+  `digestEmailWorkflow` не удалять: его экземпляры ждут сигнала бессрочно.
+- **При слиянии апстрима:** тест покажет новые места списком. Вызов сводки оставить нашим, а не
+  `digestEmailWorkflowV2`. В `reviewAskSettings()` адрес отзыва сделать пустым: он ведёт на страницу
+  Postiz в Trustpilot, без адреса выключены и плашка, и блок в письме.
+- Спека: `docs/superpowers/specs/2027-01-02-postiz-links-design.md`.
+
 ### Видео с iPhone: MOV → MP4 (WOK-903)
 
 `/media/upload-simple` (`/m`) и `/media/upload-server` (обычный редактор,

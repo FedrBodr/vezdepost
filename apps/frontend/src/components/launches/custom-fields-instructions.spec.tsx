@@ -180,6 +180,58 @@ describe('custom-field connection errors', () => {
   });
 });
 
+describe('a channel that needs the browser extension', () => {
+  beforeEach(() => vi.stubGlobal('React', React));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    cleanup();
+    providerMocks.openModal.mockReset();
+    providerMocks.analyticsFailed.mockReset();
+  });
+
+  it('says the extension is missing and offers no extension of Postiz', async () => {
+    providerMocks.fetch.mockReset().mockResolvedValue({
+      ok: true,
+      json: async () => ({ url: 'connection-state' }),
+    });
+    render(
+      <AddProviderComponent
+        invite={false}
+        social={[
+          {
+            identifier: 'skool',
+            name: 'Skool',
+            isExternal: false,
+            isWeb3: false,
+            isChromeExtension: true,
+          },
+        ]}
+        article={[]}
+      />
+    );
+    fireEvent.click(screen.getByText('Skool'));
+    await waitFor(() =>
+      expect(providerMocks.openModal).toHaveBeenCalledTimes(1)
+    );
+    render(providerMocks.openModal.mock.calls[0][0].children);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'I understand, continue' })
+    );
+    await waitFor(() =>
+      expect(providerMocks.openModal).toHaveBeenCalledTimes(2)
+    );
+    cleanup();
+
+    render(providerMocks.openModal.mock.calls[1][0].children);
+    expect(
+      screen.getByText(/The browser extension is not installed/)
+    ).not.toBeNull();
+    expect(
+      screen.getAllByRole('button').map((button) => button.textContent)
+    ).toEqual(['Cancel']);
+  });
+});
+
 describe('VK Group continue flow', () => {
   it('starts VK Group OAuth directly without opening custom fields', async () => {
     providerMocks.fetch.mockResolvedValue({

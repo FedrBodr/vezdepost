@@ -28,7 +28,8 @@ function createActivity() {
     emailService as any,
     {} as any,
     usersService as any,
-    streakService as any
+    streakService as any,
+    {} as any
   );
 
   return { activity, emailService, usersService, streakService };

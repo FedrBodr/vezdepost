@@ -8,6 +8,12 @@ import { organizationId } from '@gitroom/nestjs-libraries/temporal/temporal.sear
 
 export type NotificationType = 'success' | 'fail' | 'info';
 
+export type DigestEmail = {
+  organizationId: string;
+  userId: string;
+  items: { title?: string; message: string; type: NotificationType }[];
+};
+
 @Injectable()
 export class NotificationService {
   constructor(
@@ -55,8 +61,8 @@ export class NotificationService {
       try {
         await this._temporalService.client
           .getRawClient()
-          ?.workflow.signalWithStart('digestEmailWorkflow', {
-            workflowId: 'digest_email_workflow_' + orgId,
+          ?.workflow.signalWithStart('digestEmailWorkflowVezdepostV1', {
+            workflowId: 'digest_email_workflow_vezdepost_v1_' + orgId,
             signal: 'email',
             signalArgs: [
               [
@@ -83,6 +89,36 @@ export class NotificationService {
     }
 
     await this.sendEmailsToOrg(orgId, subject, message, type);
+  }
+
+  // One member per call, so a retry does not email the others again
+  async sendDigestEmail({ organizationId, userId, items }: DigestEmail) {
+    const team = await this._organizationRepository.getTeam(organizationId);
+    const member = team?.users.find(
+      ({ user, disabled }) => user.id === userId && !disabled
+    );
+    if (!member) {
+      return;
+    }
+
+    const toSend = items.filter(
+      ({ type }) =>
+        type === 'info' ||
+        (type === 'fail' && member.user.sendFailureEmails) ||
+        (type === 'success' && member.user.sendSuccessEmails)
+    );
+    if (!toSend.length) {
+      return;
+    }
+
+    await this._emailService.sendEmail(
+      member.user.email,
+      toSend.length === 1
+        ? toSend[0].title
+        : '[Vezdepost] Your latest notifications',
+      toSend.map(({ message }) => message).join('<br/>'),
+      'bottom'
+    );
   }
 
   async sendEmailsToOrg(

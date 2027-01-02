@@ -20,14 +20,12 @@ export const isLoginMethodAvailable = (
     genericOauth,
     appleClientId,
     neynarClientId,
-    billingEnabled,
   }: Pick<
     ReturnType<typeof useVariables>,
     | 'isGeneral'
     | 'genericOauth'
     | 'appleClientId'
     | 'neynarClientId'
-    | 'billingEnabled'
   >
 ) => {
   const services = isGeneral && !(page === 'login' && genericOauth);
@@ -45,7 +43,8 @@ export const isLoginMethodAvailable = (
     case 'FARCASTER':
       return services && !!neynarClientId;
     case 'WALLET':
-      return services && billingEnabled;
+      // no page has its button
+      return false;
   }
 };
 

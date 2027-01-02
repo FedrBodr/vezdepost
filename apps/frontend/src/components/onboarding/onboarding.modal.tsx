@@ -24,6 +24,10 @@ import {
 } from '@gitroom/frontend/components/public-api/public.component';
 import { McpClientIcon } from '@gitroom/frontend/components/public-api/mcp.client.icons';
 import {
+  PostizDocsLink,
+  PostizDocsNote,
+} from '@gitroom/frontend/components/public-api/postiz.docs';
+import {
   OnboardingChannelHint,
   OnboardingDoneStep,
 } from '@gitroom/frontend/components/onboarding/onboarding.guides';
@@ -342,15 +346,9 @@ const OnboardingStep2: FC<{ onBack: () => void; onNext: () => void }> = ({
             )}
           </div>
         </div>
-        <a
-          className="cursor-pointer px-[24px] h-[44px] bg-[#612BD3] hover:bg-[#5520CB] text-white transition-colors rounded-[8px] text-[14px] font-[600] flex items-center gap-[8px] shrink-0"
-          href="https://docs.postiz.com/public-api/introduction"
-          target="_blank"
-        >
-          <McpClientIcon client={apiTab} size={18} />
-          {t('read_the_api_docs', 'Read the API docs')}
-        </a>
+        <PostizDocsLink page="api" />
       </div>
+      <PostizDocsNote page="api" />
       <div className="bg-newBgColorInnerInner rounded-[12px] border border-newBorder overflow-hidden">
         <div className="bg-newBgColorInner px-[20px] py-[14px] border-b border-newBorder">
           <div className="text-[15px] font-[600]">

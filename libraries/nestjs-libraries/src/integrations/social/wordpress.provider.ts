@@ -18,7 +18,7 @@ import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorato
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 import { string } from 'yup';
 
-const WORDPRESS_USER_AGENT = 'Postiz/1.0 (+https://postiz.com)';
+const WORDPRESS_USER_AGENT = `Vezdepost/1.0 (+${process.env.FRONTEND_URL})`;
 
 @Rules(
   'WordPress publishes the content as an article: pictures go inside the content as <img src="..."> where they should appear, the src must be a picture from the media library (upload it with uploadFromUrlTool first), attachments are not published, the cover picture is the main_image setting'

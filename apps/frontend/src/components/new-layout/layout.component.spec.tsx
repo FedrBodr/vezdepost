@@ -99,10 +99,6 @@ vi.mock('@gitroom/frontend/components/layout/language.component', () => ({
   LanguageComponent: named('language'),
 }));
 vi.mock(
-  '@gitroom/frontend/components/layout/chrome.extension.component',
-  () => ({ ChromeExtensionComponent: named('extension') })
-);
-vi.mock(
   '@gitroom/frontend/components/notifications/notification.component',
   () => ({ default: named('notifications') })
 );
@@ -185,9 +181,7 @@ describe('the top bar on a phone', () => {
 
   it('leaves only what fits in the first line', async () => {
     await open();
-    for (const name of ['extension', 'feedback']) {
-      expect(hiddenOnPhone(screen.getByTestId(name))).toBe(true);
-    }
+    expect(hiddenOnPhone(screen.getByTestId('feedback'))).toBe(true);
     for (const name of [
       'title',
       'streak',
