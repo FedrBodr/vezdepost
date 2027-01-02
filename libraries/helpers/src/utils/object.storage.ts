@@ -161,10 +161,12 @@ const withinTime = (ms: number, signal?: AbortSignal) =>
 
 export type ListedObject = { key: string; size: number; storedAt: number };
 
-// The objects whose keys begin with the prefix, up to a thousand at a time
+// The objects whose keys begin with the prefix, in the order of the keys, up to a
+// thousand at a time
 export async function* listObjects(
   prefix: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  startAfter?: string
 ): AsyncGenerator<ListedObject[]> {
   const { client, bucket } = objectStorage();
   let ContinuationToken: string | undefined;
@@ -174,6 +176,7 @@ export async function* listObjects(
         new ListObjectsV2Command({
           Bucket: bucket,
           Prefix: prefix,
+          StartAfter: startAfter,
           ContinuationToken,
         }),
         { abortSignal: withinTime(WRITE_TIMEOUT_MS, signal) }

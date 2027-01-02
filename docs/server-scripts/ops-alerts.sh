@@ -140,9 +140,9 @@ if [[ "$deploying" == false ]] && docker exec postiz true 2>/dev/null; then
   if timeout -k 5 30 docker exec postiz node -e '
     const fs = require("node:fs");
     const [, dir] = process.argv;
-    const read = (name) => { try { return fs.readFileSync(`${dir}/${name}`, "utf8"); } catch { return ""; } };
+    const read = (name) => { try { return fs.readFileSync(`${dir}/${name}`, "utf8"); } catch {} };
     const mode = read("mode");
-    if (!mode) process.exit(0);
+    if (mode === undefined) process.exit(0);
     let status = {};
     try { status = JSON.parse(read("status.json")) || {}; } catch {}
     const alerts = { ...status.alerts };
@@ -151,6 +151,19 @@ if [[ "$deploying" == false ]] && docker exec postiz true 2>/dev/null; then
       alerts.stopped = "Перенос загрузок включён, но прохода не было больше 30 минут";
     for (const [id, text] of Object.entries(alerts)) console.log(`${id}\t${text}`);
   ' "$TRANSFER_DIR" > "$STATE_DIR/transfer-now" 2>> "$LOG" < /dev/null; then
+    rm -f "$STATE_DIR/transfer-unchecked"
+    transfer_flag=set
+  elif [[ -f "$STATE_DIR/transfer-unchecked" ]]; then
+    # twice in a row; what was reported before is kept
+    touch "$STATE_DIR/transfer-alerts"
+    { grep -vxF unchecked "$STATE_DIR/transfer-alerts"
+      printf 'unchecked\tПеренос загрузок не удалось проверить два раза подряд, см. журнал ops-alerts\n'
+    } > "$STATE_DIR/transfer-now"
+    transfer_flag=set
+  else
+    touch "$STATE_DIR/transfer-unchecked"
+  fi
+  if [[ "$transfer_flag" == set ]]; then
     touch "$STATE_DIR/transfer-alerts"
     while IFS=$'\t' read -r id text; do
       grep -qxF "$id" "$STATE_DIR/transfer-alerts" || add_line "🚨 $text"
@@ -160,7 +173,6 @@ if [[ "$deploying" == false ]] && docker exec postiz true 2>/dev/null; then
       grep -qv '^post:' "$STATE_DIR/transfer-alerts"; then
       add_line '✅ Перенос загрузок: снова в порядке'
     fi
-    transfer_flag=set
   fi
 fi
 

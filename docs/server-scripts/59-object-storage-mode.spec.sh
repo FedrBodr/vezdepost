@@ -23,7 +23,9 @@ container=$1
 shift
 case "$container" in
   postiz) exec "$@" ;;
-  temporal-admin-tools) exit "${TEMPORAL_STATUS:-0}" ;;
+  temporal-admin-tools)
+    [[ -z "${TEMPORAL_SAYS:-}" ]] || echo "$TEMPORAL_SAYS" >&2
+    exit "${TEMPORAL_STATUS:-0}" ;;
 esac
 STUB
 chmod +x "$TMP_DIR/bin/docker"
@@ -111,6 +113,11 @@ if grep -q terminate "$CASE/docker.calls"; then fail 'a dry run stopped the work
 APPLY=1 run_case stop-workflow || fail "stop: $(cat "$CASE/output")"
 [[ $(mode) == off ]] || fail 'the transfer is still on'
 grep -q 'temporal workflow terminate --workflow-id object-storage ' "$CASE/docker.calls" || fail 'not terminated'
-if TEMPORAL_STATUS=1 APPLY=1 run_case stop-workflow; then fail 'a failed stop looks like a success'; fi
+if TEMPORAL_SAYS='Error: connection refused' TEMPORAL_STATUS=1 APPLY=1 run_case stop-workflow; then fail 'a failed stop looks like a success'; fi
+grep -q 'connection refused' "$CASE/output" || fail 'the reason is not shown'
+for says in 'Error: failed to terminate workflow: workflow execution already completed' 'Error: failed to terminate workflow: workflow not found for ID: object-storage'; do
+  TEMPORAL_SAYS=$says TEMPORAL_STATUS=1 APPLY=1 run_case stop-workflow || fail "a repeated stop is a failure: $says"
+done
+[[ -z "$(find "$CASE/config" -name '.mode*')" ]] || fail 'a draft of the mode is left'
 
 echo '59-object-storage-mode.spec.sh: all tests passed'

@@ -50,9 +50,16 @@ const BYTES_PER_SECOND = 4 * 1024 * 1024;
 // A pass ends after this long and the next one goes on from there, so that the
 // new files never wait for the end of a look at every day
 const SLICE_MS = 4 * MINUTE;
-// The storage is down: no sense in trying the other thousands of files
-const FAILURES_IN_A_ROW = 8;
-// No sending lasts that long: 1 GiB gets 36 minutes
+// Nobody can upload more, and the time of a sending has to have a limit
+const MAX_FILE_BYTES = GIB;
+// Something is wrong with the day, the others may be fine
+const FAILURES_IN_A_DAY = 8;
+// Nothing was accepted from three days in a row: the storage is to blame. The
+// last two days can fail forever, and the next one is still tried.
+const FAILURES_IN_A_ROW = 3 * FAILURES_IN_A_DAY;
+// The days with waiting files that one pass tries again
+const RETRIED_DAYS = 5;
+// No sending lasts that long: MAX_FILE_BYTES get 36 minutes
 const REMOVAL_SETTLES_MS = HOUR;
 const sendingTimeoutMs = (size: number) => 2 * MINUTE + Math.ceil(size / 512);
 
@@ -145,6 +152,7 @@ type FolderReport = {
   // old enough to be in the storage, and not there yet
   waiting: number;
   oldestAt?: number;
+  triedAt?: number;
   // not the same as in the storage; the names never leave the server
   mismatched: string[];
   // changed on the way, it stays here until somebody has looked at the file
@@ -171,6 +179,9 @@ type Status = {
     finishedAt?: string;
     // the days still to be looked at, with the number of their files
     left: Array<[string, number]>;
+    // how far the list of the bucket is read, and what was in it
+    after?: string;
+    seen: { files: number; bytes: number; largeBytes: number };
     // what it began with: when it changes, more files may leave the disk
     syncedAt?: number;
     littleSpace?: boolean;
@@ -208,6 +219,8 @@ type Pass = {
   // the time is up and something has been done
   isOver: () => boolean;
   worked: number;
+  // files that were not taken since the last one that was
+  failures: number;
   // the keys that posts need on the disk; undefined when the queue is not known
   queued?: Set<string>;
   // only in the mode "move", with a copy of the bucket and a known queue
@@ -234,6 +247,58 @@ const pacer = (bytesPerSecond: number) => {
     if (freeAt - now > 20) await wait(freeAt - now);
   };
 };
+
+// One list of the whole bucket for all the days: the keys and the days have the
+// same order. The next pass goes on after the last finished day.
+class BucketWalk {
+  private _objects: AsyncGenerator<ListedObject>;
+  private _next?: ListedObject;
+
+  constructor(private _full: NonNullable<Status['full']>, signal: AbortSignal) {
+    this._objects = (async function* () {
+      for await (const page of listObjects('', signal, _full.after)) {
+        yield* page;
+      }
+    })();
+  }
+
+  private async until(last?: string) {
+    const objects: ListedObject[] = [];
+    for (;;) {
+      this._next ??= (await this._objects.next()).value;
+      if (!this._next || (last && this._next.key > last)) return objects;
+      objects.push(this._next);
+      this._next = undefined;
+    }
+  }
+
+  private count(objects: ListedObject[]) {
+    const { seen } = this._full;
+    for (const { key, size } of objects) {
+      if (size) seen.files++;
+      seen.bytes += size;
+      if (key.startsWith('large/')) seen.largeBytes += size;
+    }
+  }
+
+  /** The objects of the day; they count once the day is done. */
+  async of(day: string) {
+    // above every name of the day and below the next day
+    const last = `${day}/~`;
+    const objects = await this.until(last);
+    return {
+      objects: objects.filter(({ key }) => key.startsWith(`${day}/`)),
+      done: () => {
+        this.count(objects);
+        this._full.after = last;
+      },
+    };
+  }
+
+  async finish() {
+    this.count(await this.until());
+  }
+}
 
 const folderOf = (at: number) => {
   const date = new Date(at);
@@ -340,7 +405,9 @@ export class ObjectStorageTransfer {
     const timer = setInterval(async () => {
       const startedAt = Date.now();
       // Redis is out of reach for so long that somebody else may have the lock
-      if (startedAt - renewedAt > LOCK_TTL_MS) controller.abort();
+      if (startedAt - renewedAt > LOCK_TTL_MS - this._lockRenewMs) {
+        controller.abort();
+      }
       try {
         if (
           (await this.redis(
@@ -396,11 +463,11 @@ export class ObjectStorageTransfer {
     const startedAt = Date.now();
     const mode = parseTransferMode(modeText);
     const status = await this.readStatus();
+    // a file waits since the transfer is on, whatever else changes in the mode
+    if (!status.mode || status.mode === 'off') status.modeSince = startedAt;
     if (status.modeText !== modeText) {
       status.modeText = modeText;
-      status.modeSince = startedAt;
       delete status.full;
-      status.folders = {};
       this._settled.clear();
     }
     status.mode = mode.kind;
@@ -411,6 +478,7 @@ export class ObjectStorageTransfer {
       startedAt,
       signal,
       worked: 0,
+      failures: 0,
       proceed: async () => {
         if (signal.aborted || (await this.readModeText()) !== modeText) {
           throw new PassStopped();
@@ -818,33 +886,35 @@ export class ObjectStorageTransfer {
 
   /** True when there is work left for the next pass. */
   private async copyAll(pass: Pass): Promise<boolean> {
-    const { mode, status, startedAt } = pass;
-    const visit = async (day: string, full: boolean) => {
+    const { mode, status, startedAt, signal } = pass;
+    // one day is copied only in the mode "copy", "move" narrows the erasing
+    const onlyDay = mode.kind === 'copy' ? mode.day : undefined;
+    for (const [day, report] of Object.entries(status.folders)) {
+      if (onlyDay && day !== onlyDay) {
+        report.waiting = 0;
+        delete report.oldestAt;
+      }
+    }
+    const visit = async (day: string, list?: BucketWalk) => {
       const { report, complete } = await this.copyDay(
         day,
-        full,
         status.folders[day],
-        pass
+        pass,
+        list
       );
       if (report) status.folders[day] = report;
       else delete status.folders[day];
       return complete;
     };
-    // one day is copied only in the mode "copy", "move" narrows the erasing
-    const onlyDay = mode.kind === 'copy' ? mode.day : undefined;
-
-    const soon = new Set([
-      folderOf(startedAt),
-      folderOf(startedAt - DAY),
-      ...Object.keys(status.folders).filter(
-        (day) => status.folders[day].waiting
-      ),
-    ]);
-    for (const day of soon) {
-      if (pass.isOver()) return true;
-      if ((!onlyDay || day === onlyDay) && !(await visit(day, false))) {
-        return true;
+    const giveUp = () => {
+      if (pass.failures >= FAILURES_IN_A_ROW) {
+        throw new ObjectStorageUnavailableError('nothing is accepted');
       }
+    };
+
+    for (const day of [folderOf(startedAt), folderOf(startedAt - DAY)]) {
+      if (pass.isOver()) return true;
+      if ((!onlyDay || day === onlyDay) && !(await visit(day))) return true;
     }
 
     const syncedAt = pass.erase?.syncedAt;
@@ -855,24 +925,46 @@ export class ObjectStorageTransfer {
       (syncedAt && syncedAt !== status.full.syncedAt) ||
       (littleSpace && !status.full.littleSpace)
     ) {
+      const days = await this.listDays();
       const left: Array<[string, number]> = [];
-      for (const day of onlyDay ? [onlyDay] : await this.listDays()) {
+      for (const day of onlyDay ? [onlyDay] : days) {
         left.push([day, (await readEntries(this.pathOf(day))).length]);
       }
-      status.full = { startedAt, left, syncedAt, littleSpace };
+      status.full = {
+        startedAt,
+        left,
+        seen: { files: 0, bytes: 0, largeBytes: 0 },
+        syncedAt,
+        littleSpace,
+      };
       for (const day of Object.keys(status.folders)) {
-        if (!left.some(([name]) => name === day)) delete status.folders[day];
+        if (!days.includes(day)) delete status.folders[day];
       }
     }
     const { full } = status;
-    while (full.left.length) {
-      if (pass.isOver()) return true;
-      if (!(await visit(full.left[0][0], true))) return true;
-      full.left.shift();
-    }
     if (!full.finishedAt) {
-      status.bucket = await this.measureBucket(pass.signal);
-      full.finishedAt = new Date().toISOString();
+      const walk = new BucketWalk(full, signal);
+      while (full.left.length) {
+        if (pass.isOver()) return true;
+        if (!(await visit(full.left[0][0], walk))) return true;
+        full.left.shift();
+        giveUp();
+      }
+      await walk.finish();
+      const at = new Date().toISOString();
+      status.bucket = { ...full.seen, at };
+      full.finishedAt = at;
+    }
+
+    // the one that was tried longest ago first
+    const waiting = Object.entries(status.folders)
+      .filter(([, report]) => report.waiting && report.triedAt !== startedAt)
+      .sort(([, a], [, b]) => (a.triedAt ?? 0) - (b.triedAt ?? 0))
+      .slice(0, RETRIED_DAYS);
+    for (const [day] of waiting) {
+      if (pass.isOver()) return true;
+      if (!(await visit(day))) return true;
+      giveUp();
     }
     return false;
   }
@@ -900,9 +992,9 @@ export class ObjectStorageTransfer {
   // time was up before the last file
   private async copyDay(
     day: string,
-    full: boolean,
     before: FolderReport | undefined,
-    pass: Pass
+    pass: Pass,
+    walk?: BucketWalk
   ): Promise<{ report?: FolderReport; complete: boolean }> {
     const { mode, signal } = pass;
     const report: FolderReport = {
@@ -913,7 +1005,9 @@ export class ObjectStorageTransfer {
       unknown: 0,
       erasable: { files: 0, bytes: 0 },
       held: 0,
+      triedAt: pass.startedAt,
     };
+    const now = Date.now();
     const files: DiskFile[] = [];
     for (const entry of await readEntries(this.pathOf(day))) {
       const key = objectStorageKey(this.pathOf(`${day}/${entry.name}`));
@@ -928,27 +1022,19 @@ export class ObjectStorageTransfer {
       if (!details) continue;
       const { size, mtimeMs } = details;
       // an empty object would mean that the file is removed
-      if (!key || !details.isFile() || !size) {
+      if (
+        !key ||
+        !details.isFile() ||
+        !size ||
+        size > MAX_FILE_BYTES ||
+        mtimeMs > now + MINUTE
+      ) {
         report.unknown++;
       } else {
         files.push({ name: entry.name, key, size, mtimeMs });
       }
     }
 
-    const signature = createHash('sha256')
-      .update(JSON.stringify(files.map((file) => Object.values(file))))
-      .digest('hex');
-    // without space the files leave the disk every hour, not once a day
-    if (
-      !full &&
-      pass.erase?.keepMs !== KEEP_WITHOUT_SPACE_MS &&
-      this._settled.get(day) === signature
-    ) {
-      return { report: before, complete: true };
-    }
-    this._settled.delete(day);
-
-    const now = Date.now();
     const due = files.filter(
       ({ mtimeMs }) =>
         now - mtimeMs >= QUIET_MS &&
@@ -956,20 +1042,51 @@ export class ObjectStorageTransfer {
           !mode.olderThanDays ||
           now - mtimeMs >= mode.olderThanDays * DAY)
     );
+    const signature = createHash('sha256')
+      .update(JSON.stringify(due.map((file) => Object.values(file))))
+      .digest('hex');
+    // without space the files leave the disk every hour, not once a day
+    if (
+      !walk &&
+      pass.erase?.keepMs !== KEEP_WITHOUT_SPACE_MS &&
+      this._settled.get(day) === signature
+    ) {
+      return { report: before, complete: true };
+    }
+    this._settled.delete(day);
+
+    // until the file is gone or somebody has looked at it
+    const changed = new Set(
+      files
+        .map(({ name }) => name)
+        .filter((name) => before?.changed.includes(name))
+    );
     const objects = new Map<string, ListedObject>();
-    if (due.length) {
+    const listed = await walk?.of(day);
+    listed?.objects.forEach((object) => objects.set(object.key, object));
+    if (!walk && due.length) {
       for await (const page of listObjects(`${day}/`, signal)) {
         page.forEach((object) => objects.set(object.key, object));
       }
     }
 
-    let settled = due.length === files.length;
+    let settled = true;
     let complete = true;
     let failures = 0;
+    const waits = (file: DiskFile) => {
+      settled = false;
+      report.waiting++;
+      report.oldestAt = Math.min(report.oldestAt ?? Infinity, file.mtimeMs);
+    };
+    const taken = () => {
+      failures = 0;
+      pass.failures = 0;
+    };
     const failed = (error: any) => {
       if (signal.aborted) throw new PassStopped();
       if (error instanceof ObjectStorageUnavailableError) {
-        if (++failures >= FAILURES_IN_A_ROW) throw error;
+        failures++;
+        pass.failures++;
       } else if (!error?.syscall) {
         throw error;
       }
@@ -980,10 +1097,7 @@ export class ObjectStorageTransfer {
         return;
       }
       const object = objects.get(file.key);
-      if (before?.changed.includes(file.name)) {
-        report.changed.push(file.name);
-        return;
-      }
+      if (changed.has(file.name)) return;
       if (object?.size === file.size) {
         const age = now - file.mtimeMs;
         const held = !!pass.queued?.has(file.key);
@@ -993,14 +1107,15 @@ export class ObjectStorageTransfer {
           age >= pass.erase.keepMs &&
           (!mode.day || mode.day === day) &&
           (!mode.olderThanDays || age >= mode.olderThanDays * DAY) &&
-          object.storedAt + this._syncMarginMs < pass.erase.syncedAt
+          object.storedAt + this._syncMarginMs < pass.erase.syncedAt &&
+          failures < FAILURES_IN_A_DAY
         ) {
           await pass.proceed();
           pass.worked++;
           try {
             const outcome = await this.eraseFile(file, pass);
-            failures = 0;
-            if (outcome === 'changed') report.changed.push(file.name);
+            taken();
+            if (outcome === 'changed') changed.add(file.name);
             if (outcome !== 'kept') return;
           } catch (error) {
             if (error instanceof PassStopped) throw error;
@@ -1017,9 +1132,9 @@ export class ObjectStorageTransfer {
         }
         return;
       }
-      settled = false;
       const removedAt = await this.removedAt(file.key);
       if (removedAt || object?.size === 0) {
+        settled = false;
         // removeFile may be in the middle of it, or be called again
         if (!removedAt || now - removedAt > REMOVAL_SETTLES_MS) {
           report.halfRemoved.push(file.name);
@@ -1027,32 +1142,30 @@ export class ObjectStorageTransfer {
         return;
       }
       if (object) {
+        settled = false;
         report.mismatched.push(file.name);
         return;
       }
 
+      if (failures >= FAILURES_IN_A_DAY) return waits(file);
       await pass.proceed();
       pass.worked++;
       try {
         const sent = await this.copyFile(file, signal);
-        failures = 0;
-        if (sent === 'changed') report.changed.push(file.name);
+        taken();
+        if (sent === 'changed') changed.add(file.name);
         if (sent !== 'taken') return;
       } catch (error) {
         if (isMissing(error)) return;
         failed(error);
       }
-      report.waiting++;
-      report.oldestAt = Math.min(report.oldestAt ?? Infinity, file.mtimeMs);
+      waits(file);
     });
+    report.changed = [...changed];
 
-    if (!complete) {
-      // not seen this time, and still waiting for somebody to look at them
-      report.changed = [
-        ...new Set([...report.changed, ...(before?.changed ?? [])]),
-      ];
-    } else if (settled) {
-      this._settled.set(day, signature);
+    if (complete) {
+      listed?.done();
+      if (settled) this._settled.set(day, signature);
     }
     return {
       report:
@@ -1188,18 +1301,6 @@ export class ObjectStorageTransfer {
     }
   }
 
-  private async measureBucket(signal: AbortSignal) {
-    const bucket = { files: 0, bytes: 0, largeBytes: 0 };
-    for await (const page of listObjects('', signal)) {
-      for (const { key, size } of page) {
-        if (size) bucket.files++;
-        bucket.bytes += size;
-        if (key.startsWith('large/')) bucket.largeBytes += size;
-      }
-    }
-    return { ...bucket, at: new Date().toISOString() };
-  }
-
   private async readStatus(): Promise<Status> {
     try {
       const status = JSON.parse(
@@ -1244,7 +1345,7 @@ export class ObjectStorageTransfer {
       unavailable:
         status.failingSince &&
         now - Date.parse(status.failingSince) > ALERT_UNAVAILABLE_MS &&
-        'Перенос загрузок не работает больше 30 минут: не отвечает хранилище или Redis. Новые файлы ждут на диске',
+        'Перенос загрузок не работает больше 30 минут: хранилище или Redis не отвечает либо отказывает. Новые файлы ждут на диске',
     };
     if (mode.kind !== 'off') {
       Object.assign(alerts, {

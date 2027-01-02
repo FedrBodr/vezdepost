@@ -67,9 +67,9 @@ ask() {
   fi
 }
 
-scheme='https'
-[[ "${ALLOW_HTTP:-0}" != 1 ]] || scheme='https?' # for the spec only
-ask OBJECT_STORAGE_ENDPOINT 'Address of the storage, for example https://storage.yandexcloud.net' "^$scheme://[A-Za-z0-9.-]+(:[0-9]+)?$"
+# without encryption only to this very machine, for the spec
+address='^(https://[A-Za-z0-9.-]+|http://127\.0\.0\.1)(:[0-9]+)?$'
+ask OBJECT_STORAGE_ENDPOINT 'Address of the storage, for example https://storage.yandexcloud.net' "$address"
 endpoint=$answer
 ask OBJECT_STORAGE_REGION 'Region, for example ru-central1' '^[A-Za-z0-9-]+$'
 region=$answer
@@ -136,6 +136,8 @@ const steps = {
     } catch (error) {
       const code = error.$metadata?.httpStatusCode;
       console.log(`  FAILED: ${name}: ${code ? `${code} ${error.name}` : error.code || error.message}`);
+      // leave no content behind, if the key can do that much
+      await client.send(new s3.PutObjectCommand({ Bucket, Key, Body: "", ContentLength: 0 })).catch(() => {});
       process.exit(1);
     }
   }
@@ -149,7 +151,13 @@ if ! printf '%s\n' "$endpoint" "$region" "$bucket" "$access_key" "$secret_key" |
 fi
 
 umask 077
-cp -p "$ENV_FILE" "$ENV_FILE.bak-object-storage"
+backup="$ENV_FILE.bak-object-storage-$(date -u +%Y%m%dT%H%M%SZ)"
+if ! cp -p "$ENV_FILE" "$backup"; then
+  rm -f "$backup"
+  echo 'Could not keep a copy of .env; nothing was changed' >&2
+  exit 1
+fi
+chmod 600 "$backup"
 temp_file=$(mktemp "$REPO_DIR/.env.object-storage.XXXXXX")
 trap 'rm -f "$temp_file"' EXIT
 
@@ -183,5 +191,5 @@ if [[ "$in_container" != "$bucket" ]]; then
 fi
 trap - EXIT
 
-echo "The uploads are also looked for in the bucket $bucket; previous .env kept as .env.bak-object-storage"
+echo "The uploads are also looked for in the bucket $bucket; previous .env kept as ${backup##*/}"
 echo 'Nothing is copied yet: 59-object-storage-mode.sh turns the transfer on'

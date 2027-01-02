@@ -10,6 +10,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  truncateSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -84,8 +85,17 @@ describe('ObjectStorageTransfer', () => {
   const stored = (key: string) => storage.objects.get(key)?.body.toString();
   const puts = () => storage.requests.filter(({ method }) => method === 'PUT');
   const clearMarks = async () => {
-    const [, keys] = await ioRedis.scan(0, 'MATCH', removedObjectKey('*'));
-    for (const key of [...keys, LOCK]) await ioRedis.del(key);
+    await ioRedis.del(LOCK);
+    let cursor = '0';
+    do {
+      const [next, keys] = await ioRedis.scan(
+        cursor,
+        'MATCH',
+        removedObjectKey('*')
+      );
+      for (const key of keys) await ioRedis.del(key);
+      cursor = next;
+    } while (cursor !== '0');
   };
 
   beforeEach(async () => {
@@ -243,6 +253,8 @@ describe('ObjectStorageTransfer', () => {
         alerts: {},
       });
       expect(status().full.finishedAt).toBeTruthy();
+      mode('copy\n');
+      await transfer().run();
       expect(status().bucket).toMatchObject({ files: 1, bytes: 7 });
     });
 
@@ -286,8 +298,10 @@ describe('ObjectStorageTransfer', () => {
       onDisk(`${TODAY}/${newName()}`);
       const mover = transfer();
       await mover.run();
-      await mover.run();
       const before = storage.requests.length;
+      await mover.run();
+      // a file that is too fresh to be sent is no news yet
+      onDisk(`${TODAY}/${newName()}`, 'fresh', 60_000);
       await mover.run();
       expect(storage.requests.length).toBe(before);
       const key = onDisk(`${TODAY}/${newName()}`);
@@ -299,9 +313,123 @@ describe('ObjectStorageTransfer', () => {
       storage.state.pageSize = 2;
       for (let i = 0; i < 7; i++) onDisk(`${OLD}/${newName()}`);
       await transfer().run();
+      mode('copy\n');
       await transfer().run();
       expect(puts()).toHaveLength(7);
       expect(status().bucket.files).toBe(7);
+    });
+
+    it('looks at all the days with one list of the bucket', async () => {
+      const days = Array.from({ length: 12 }, (_, i) =>
+        folderOf(Date.now() - (40 + i) * DAY)
+      );
+      const keys = days.map((day) => onDisk(`${day}/${newName()}`));
+      // also what is not on the disk any more, before, between and after
+      const others = [
+        `2020/01/01/${newName()}`,
+        `${days[5]}/${newName()}`,
+        `large/${OLD}/${newName('mp4')}`,
+      ];
+      others.forEach((key) => storage.put(key, 'other'));
+      storage.state.pageSize = 4;
+      const lists = () =>
+        storage.requests.filter(({ url }) => url.searchParams.has('list-type'));
+      await transfer().run();
+      expect(keys.every((key) => storage.objects.has(key))).toBe(true);
+      expect(lists().length).toBeLessThanOrEqual(4);
+      // counted on the way, as it was before this pass has sent anything
+      expect(status().bucket).toMatchObject({
+        files: 3,
+        bytes: 15,
+        largeBytes: 5,
+      });
+
+      // and the same in many passes, each goes on with the list
+      mode('copy\n');
+      storage.requests.length = 0;
+      let passes = 0;
+      do {
+        passes++;
+        rmSync(file(keys[0]), { force: true });
+        keys[0] = onDisk(`${days[0]}/${newName()}`);
+      } while ((await transfer({ sliceMs: 0 }).run()).more && passes < 50);
+      expect(status().bucket.files).toBeGreaterThanOrEqual(15);
+      expect(status().bucket.files).toBeLessThanOrEqual(15 + passes);
+    });
+
+    it('goes past a day whose files are refused', async () => {
+      const bad = folderOf(Date.now() - 70 * DAY);
+      const worse = folderOf(Date.now() - 69 * DAY);
+      for (let i = 0; i < 30; i++) onDisk(`${bad}/${newName()}`);
+      onDisk(`${worse}/${newName()}`);
+      const good = onDisk(`${OLD}/${newName()}`);
+      storage.state.intercept = (req, res) => {
+        if (
+          req.method !== 'PUT' ||
+          ![bad, worse].some((day) => req.url!.includes(day))
+        ) {
+          return false;
+        }
+        res.writeHead(403).end();
+        return true;
+      };
+      await transfer().run();
+      expect(storage.objects.has(good)).toBe(true);
+      // not one by one: eight refusals are enough to leave the day
+      expect(puts().length).toBeLessThan(30);
+      expect(status()).toMatchObject({ waiting: 31, unchecked: 0 });
+      storage.state.intercept = undefined;
+      await transfer().run();
+      expect(status()).toMatchObject({ waiting: 0, unchecked: 0 });
+    });
+
+    it('comes to every day even when everything is refused', async () => {
+      const days = Array.from({ length: 8 }, (_, i) =>
+        folderOf(Date.now() - (40 + i) * DAY)
+      );
+      for (const day of [TODAY, ...days]) {
+        for (let i = 0; i < 9; i++) onDisk(`${day}/${newName()}`);
+      }
+      storage.state.intercept = (req, res) =>
+        req.method === 'PUT' && !!res.writeHead(403).end();
+      const before = puts().length;
+      await transfer().run();
+      expect(puts().length - before).toBeLessThan(50);
+      expect(status().failingSince).toBeTruthy();
+      for (let i = 0; i < 9; i++) await transfer().run();
+      expect(status()).toMatchObject({ unchecked: 0, waiting: 81 });
+    });
+
+    it('does not forget a changed file of today, nor with another mode', async () => {
+      const key = onDisk(`${TODAY}/${newName()}`, 'picture');
+      storage.state.beforeStore = () => appendFileSync(file(key), 'more');
+      await transfer().run();
+      expect(status()).toMatchObject({ mismatched: 1 });
+      storage.state.beforeStore = undefined;
+      // the same size again, and old enough to be looked at
+      onDisk(key, 'pictura');
+      await transfer().run();
+      expect(status()).toMatchObject({ mismatched: 1 });
+      mode(`copy\n${OLD.replaceAll('/', '-')}`);
+      await transfer().run();
+      mode('copy\nolder-than=30');
+      await transfer().run();
+      expect(status()).toMatchObject({ mismatched: 1 });
+      rmSync(file(key));
+      mode('copy');
+      await transfer().run();
+      expect(status()).toMatchObject({ mismatched: 0 });
+    });
+
+    it('takes no file above 1 GiB and none from the future', async () => {
+      const big = onDisk(`${OLD}/${newName('mp4')}`);
+      truncateSync(file(big), GIB + 1);
+      const at = new Date(Date.now() - HOUR);
+      utimesSync(file(big), at, at);
+      onDisk(`${OLD}/${newName()}`, 'later', -HOUR);
+      await transfer().run();
+      expect(puts()).toEqual([]);
+      expect(status()).toMatchObject({ unknown: 2, waiting: 0 });
     });
 
     it('reports a file that has changed while it was sent', async () => {
@@ -410,6 +538,16 @@ describe('ObjectStorageTransfer', () => {
       vi.spyOn(Date, 'now').mockReturnValue(now + 2 * HOUR + 60_000);
       await transfer().run();
       expect(status().alerts.waiting).toMatch(/1/);
+      // the other word in the file does not begin the wait again
+      mode('move');
+      await transfer().run();
+      expect(status().alerts.waiting).toMatch(/1/);
+      mode('off');
+      await transfer().run();
+      expect(status().alerts).toEqual({});
+      mode('copy');
+      await transfer().run();
+      expect(status().alerts.waiting).toBeUndefined();
     });
 
     it('does not send faster than it may', async () => {

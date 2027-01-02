@@ -118,11 +118,17 @@ new_mode=$mode
 # The transfer reads the file before every upload: it must never see a half
 # shellcheck disable=SC2016
 printf '%s\n' "$new_mode" ${scope:+"$scope"} | docker exec -i postiz sh -c \
-  'mkdir -p "$1" && cat > "$1/.mode.new" && mv "$1/.mode.new" "$1/mode"' sh "$CONFIG_DIR"
+  'mkdir -p "$1" && new=$(mktemp "$1/.mode.XXXXXX") && cat > "$new" && chmod 644 "$new" && mv "$new" "$1/mode"' sh "$CONFIG_DIR"
 echo "The mode is now: $new_mode${scope:+, only $scope}"
 
 if [[ "$mode" == stop-workflow ]]; then
-  docker exec temporal-admin-tools temporal workflow terminate \
-    --workflow-id object-storage --reason 'an older image' --address temporal:7233 < /dev/null
-  echo 'The process of the transfer is ended'
+  if answer=$(docker exec temporal-admin-tools temporal workflow terminate \
+    --workflow-id object-storage --reason 'an older image' --address temporal:7233 2>&1 < /dev/null); then
+    echo 'The process of the transfer is ended'
+  elif [[ "$answer" == *'not found'* || "$answer" == *'already completed'* ]]; then
+    echo 'There is no process of the transfer to end'
+  else
+    printf '%s\n' "$answer" >&2
+    exit 1
+  fi
 fi

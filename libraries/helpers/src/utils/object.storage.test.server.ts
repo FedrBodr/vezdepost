@@ -86,7 +86,10 @@ export async function startObjectStorage() {
 
     if (url.searchParams.get('list-type') === '2') {
       const prefix = url.searchParams.get('prefix') || '';
-      const after = url.searchParams.get('continuation-token') || '';
+      const after =
+        url.searchParams.get('continuation-token') ||
+        url.searchParams.get('start-after') ||
+        '';
       const found = [...objects.keys()]
         .filter((name) => name.startsWith(prefix) && name > after)
         .sort();
