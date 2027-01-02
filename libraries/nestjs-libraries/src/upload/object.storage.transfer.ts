@@ -162,8 +162,8 @@ type FolderReport = {
   changed: string[];
   // empty in the storage, which means removed, and still on the disk
   halfRemoved: string[];
-  // neither an upload nor a MOV
-  unknown: number;
+  // what the transfer does not take: neither an upload nor a MOV, or too big
+  unknown: string[];
   // in the storage and older than three days: what "move" takes off the disk
   erasable: { files: number; bytes: number };
   // the same, but a post of the queue needs them here
@@ -197,6 +197,8 @@ type Status = {
   mismatched?: number;
   halfRemoved?: number;
   unknown?: number;
+  // the files the owner was told about, at most once a day
+  unknownTold?: { at: number; names: string[]; text: string };
   // the last valid mark of the copy of the bucket
   syncedAt?: string;
   littleSpaceSince?: number;
@@ -224,6 +226,7 @@ type Pass = {
   // the time is up and something has been done
   isOver: () => boolean;
   worked: number;
+  taken: number;
   // files that were not taken since the last one that was
   failures: number;
   // the keys that posts need on the disk; undefined when the queue is not known
@@ -406,12 +409,17 @@ export class ObjectStorageTransfer {
     job: (signal: AbortSignal) => Promise<T>
   ): Promise<T> {
     const controller = new AbortController();
+    const stop = (reason: string) => {
+      if (controller.signal.aborted) return;
+      console.error(`The transfer of the uploads stops: ${reason}`);
+      controller.abort();
+    };
     let renewedAt = Date.now();
     const timer = setInterval(async () => {
       const startedAt = Date.now();
       // Redis is out of reach for so long that somebody else may have the lock
       if (startedAt - renewedAt > LOCK_TTL_MS - this._lockRenewMs) {
-        controller.abort();
+        stop('Redis does not answer');
       }
       try {
         if (
@@ -421,7 +429,7 @@ export class ObjectStorageTransfer {
         ) {
           renewedAt = startedAt;
         } else {
-          controller.abort();
+          stop('another one has its lock');
         }
       } catch {
         // the next attempt is soon
@@ -483,6 +491,7 @@ export class ObjectStorageTransfer {
       startedAt,
       signal,
       worked: 0,
+      taken: 0,
       failures: 0,
       proceed: async () => {
         if (signal.aborted || (await this.readModeText()) !== modeText) {
@@ -1004,14 +1013,15 @@ export class ObjectStorageTransfer {
     // the one that was tried longest ago first
     const waiting = Object.entries(status.folders)
       .filter(([, report]) => report.waiting && report.triedAt !== startedAt)
-      .sort(([, a], [, b]) => (a.triedAt ?? 0) - (b.triedAt ?? 0))
-      .slice(0, RETRIED_DAYS);
-    for (const [day] of waiting) {
+      .sort(([, a], [, b]) => (a.triedAt ?? 0) - (b.triedAt ?? 0));
+    const taken = pass.taken;
+    for (const [day] of waiting.slice(0, RETRIED_DAYS)) {
       if (pass.isOver()) return true;
       if (!(await visit(day))) return true;
       giveUp();
     }
-    return false;
+    // the storage takes files again: the other days need not wait for a pause
+    return waiting.length > RETRIED_DAYS && pass.taken > taken;
   }
 
   private pathOf(key: string) {
@@ -1047,7 +1057,7 @@ export class ObjectStorageTransfer {
       mismatched: [],
       changed: [],
       halfRemoved: [],
-      unknown: 0,
+      unknown: [],
       erasable: { files: 0, bytes: 0 },
       held: 0,
       triedAt: pass.startedAt,
@@ -1074,7 +1084,7 @@ export class ObjectStorageTransfer {
         size > MAX_FILE_BYTES ||
         mtimeMs > now + MINUTE
       ) {
-        report.unknown++;
+        report.unknown.push(entry.name);
       } else {
         files.push({ name: entry.name, key, size, mtimeMs });
       }
@@ -1127,6 +1137,7 @@ export class ObjectStorageTransfer {
     const taken = () => {
       failures = 0;
       pass.failures = 0;
+      pass.taken++;
     };
     const failed = (error: any) => {
       if (signal.aborted) throw new PassStopped();
@@ -1223,7 +1234,7 @@ export class ObjectStorageTransfer {
     return {
       report:
         report.waiting ||
-        report.unknown ||
+        report.unknown.length ||
         report.mismatched.length ||
         report.changed.length ||
         report.halfRemoved.length ||
@@ -1385,7 +1396,7 @@ export class ObjectStorageTransfer {
 
     status.passAt = new Date(now).toISOString();
     status.waiting = sum(({ waiting }) => waiting);
-    status.unknown = sum(({ unknown }) => unknown);
+    status.unknown = sum(({ unknown }) => unknown.length);
     status.mismatched = sum(
       ({ mismatched, changed }) => mismatched.length + changed.length
     );
@@ -1467,11 +1478,34 @@ export class ObjectStorageTransfer {
           )} ГБ, это 80 % предела`,
       });
     }
+    if (mode.kind !== 'off') {
+      this.tellAboutUnknown(status, now);
+      if (status.unknown && status.unknownTold) {
+        alerts[`unknown:${status.unknownTold.at}`] = status.unknownTold.text;
+      }
+    }
     status.alerts = Object.fromEntries(
       Object.entries(alerts).filter(([, text]) => text)
     ) as Record<string, string>;
 
     await this.writeNote('status.json', status);
+  }
+
+  // These files stay on the disk and nowhere else. A new one is worth a message,
+  // but not more than one a day; the number is right once every day was seen.
+  private tellAboutUnknown(status: Status, now: number) {
+    const told = status.unknownTold;
+    if (!status.full?.finishedAt || (told && now - told.at < DAY)) return;
+    const names = Object.entries(status.folders).flatMap(([day, report]) =>
+      report.unknown.map((name) => `${day}/${name}`)
+    );
+    const known = new Set(told?.names);
+    if (names.every((name) => known.has(name))) return;
+    status.unknownTold = {
+      at: now,
+      names,
+      text: `Файлы, которые перенос не берёт, есть только на диске: ${names.length}. Имена в status.json`,
+    };
   }
 
   // A reader never sees a half of it

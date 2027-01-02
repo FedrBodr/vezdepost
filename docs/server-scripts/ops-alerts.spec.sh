@@ -291,6 +291,11 @@ test_transfer_post_without_file_is_one_message() {
 
   # the post is published or deleted: nothing was broken, nothing is repaired
   rm -f "$CASE/message"
+  transfer_state move 1 '{"unknown:1":"Остаются только на диске: 2"}'
+  run_alerts || fail 'run failed'
+  assert_contains 'только на диске: 2' "$(message)" 'the files without a copy are reported'
+  assert_not_contains 'снова в порядке' "$(message)" 'nothing is repaired'
+  rm -f "$CASE/message"
   transfer_state move 1 '{}'
   run_alerts || fail 'run failed'
   [[ ! -e "$CASE/message" ]] || fail "the end of it is no news: $(message)"

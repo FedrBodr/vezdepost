@@ -251,6 +251,9 @@ describe.skipIf(!endpoint)('the transfer to a real S3', () => {
         ContinuationToken = page.NextContinuationToken;
       } while (ContinuationToken);
       console.log(
+        `waiting ${status().waiting}, unchecked ${status().unchecked}`
+      );
+      console.log(
         `${stored.size} objects, ${passes} passes, ${seconds} s, ${Math.round(
           process.memoryUsage().rss / 1024 ** 2
         )} MB of memory`
