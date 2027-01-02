@@ -428,8 +428,13 @@ export class OrganizationRepository {
         },
         select: {
           subscription: true,
+          deletedAt: true,
         },
       });
+
+    if (checkForSubscription?.deletedAt) {
+      return false;
+    }
 
     if (
       process.env.STRIPE_PUBLISHABLE_KEY &&
@@ -611,6 +616,7 @@ export class OrganizationRepository {
       },
       data: {
         deletedAt: new Date(),
+        apiKey: null,
       },
     });
   }

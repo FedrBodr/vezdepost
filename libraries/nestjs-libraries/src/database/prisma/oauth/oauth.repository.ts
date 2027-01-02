@@ -258,6 +258,15 @@ export class OAuthRepository {
             id: true,
             email: true,
             activated: true,
+            deletedAt: true,
+            organizations: {
+              where: {
+                disabled: false,
+              },
+              select: {
+                organizationId: true,
+              },
+            },
           },
         },
       },
@@ -310,6 +319,30 @@ export class OAuthRepository {
     return this._oauthAuth.model.oAuthAuthorization.updateMany({
       where: {
         oauthAppId,
+        revokedAt: null,
+      },
+      data: {
+        revokedAt: new Date(),
+      },
+    });
+  }
+
+  revokeAllForUser(userId: string) {
+    return this._oauthAuth.model.oAuthAuthorization.updateMany({
+      where: {
+        userId,
+        revokedAt: null,
+      },
+      data: {
+        revokedAt: new Date(),
+      },
+    });
+  }
+
+  revokeAllForOrganization(organizationId: string) {
+    return this._oauthAuth.model.oAuthAuthorization.updateMany({
+      where: {
+        organizationId,
         revokedAt: null,
       },
       data: {
