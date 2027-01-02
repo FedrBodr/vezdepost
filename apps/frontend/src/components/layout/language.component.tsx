@@ -13,7 +13,10 @@ import { Text } from '@mantine/core';
 import React, { useCallback } from 'react';
 import countries from 'i18n-iso-countries';
 import countriesEn from 'i18n-iso-countries/langs/en.json';
-import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import {
+  useT,
+  useTranslationSettings,
+} from '@gitroom/react/translation/get.transation.service.client';
 import clsx from 'clsx';
 
 countries.registerLocale(countriesEn);
@@ -130,7 +133,8 @@ export const ChangeLanguageComponent = () => {
 };
 export const LanguageComponent = () => {
   const modal = useModals();
-  const currentLanguage = i18next.resolvedLanguage || fallbackLng;
+  const currentLanguage =
+    useTranslationSettings().resolvedLanguage || fallbackLng;
   const t = useT();
   const openModal = () => {
     modal.openModal({

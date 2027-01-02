@@ -127,6 +127,20 @@ describe('MobileQueueScreen', () => {
     expect(screen.getByText(/20\.10 \d\d:\d\d/)).toBeTruthy();
   });
 
+  it('keeps the lines of a post apart', () => {
+    queue.data = {
+      posts: [
+        {
+          ...item,
+          content:
+            '<h1>Заголовок</h1><p>Первый<br>второй</p><ul><li><p>раз</p></li><li><p>два</p></li></ul>',
+        },
+      ],
+    };
+    render(<MobileQueueScreen />);
+    expect(screen.getByText('Заголовок Первый второй раз два')).toBeTruthy();
+  });
+
   it('links an upcoming post to its preview', () => {
     render(<MobileQueueScreen />);
     const link = screen.getByRole('link', { name: 'Открыть' });

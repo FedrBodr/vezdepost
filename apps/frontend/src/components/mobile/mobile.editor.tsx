@@ -1,6 +1,14 @@
 'use client';
 
-import React, { FC, useCallback, useEffect, useMemo, useState } from 'react';
+import React, {
+  FC,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import clsx from 'clsx';
 import { useEditor, EditorContent, type Editor } from '@tiptap/react';
 import { generateHTML, type Extensions } from '@tiptap/core';
@@ -11,6 +19,7 @@ import HardBreak from '@tiptap/extension-hard-break';
 import { History } from '@tiptap/extension-history';
 import { Placeholder } from '@tiptap/extensions';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { useKeyboardInset } from '@gitroom/frontend/components/mobile/use.keyboard.inset';
 import {
   PlainTextPasteExtension,
   plainTextToParagraphs,
@@ -46,7 +55,9 @@ export const MOBILE_EDITOR_CAPABILITY: SemanticEditorCapability = {
  */
 const mobilePolicy = getEditorCreationPolicy(MOBILE_EDITOR_CAPABILITY);
 
-export const createMobileEditorExtensions = (placeholder = ''): Extensions => [
+export const createMobileEditorExtensions = (
+  placeholder: string | (() => string) = ''
+): Extensions => [
   Document,
   Paragraph,
   Text,
@@ -86,31 +97,24 @@ export const editorValue = (editor: Editor) => ({
   text: editor.getText({ blockSeparator: '\n' }).replace(/\n+/g, '\n'),
 });
 
-/**
- * Height the on-screen keyboard takes from the bottom of the layout viewport,
- * so the panel can sit right on top of it. 0 when no keyboard is shown.
- */
-const useKeyboardInset = () => {
-  const [inset, setInset] = useState(0);
-  useEffect(() => {
-    const viewport = typeof window !== 'undefined' ? window.visualViewport : null;
-    if (!viewport) {
-      return;
-    }
-    const update = () => {
-      const covered = window.innerHeight - viewport.height - viewport.offsetTop;
-      // Small differences are browser chrome, not a keyboard.
-      setInset(covered > 80 ? covered : 0);
-    };
-    update();
-    viewport.addEventListener('resize', update);
-    viewport.addEventListener('scroll', update);
-    return () => {
-      viewport.removeEventListener('resize', update);
-      viewport.removeEventListener('scroll', update);
-    };
-  }, []);
-  return inset;
+// A phone on its side: with the panel there would be no room for the text.
+const MIN_HEIGHT_FOR_PANEL = 300;
+
+const withoutScheme = (url: string) =>
+  url.replace(/^https?:\/\//, '').replace(/\/$/, '');
+
+/** http(s) with a domain zone: "abc", "localhost" and "a@b.ru" are not sites. */
+const isSiteAddress = (url: string) => {
+  try {
+    const { protocol, hostname, username } = new URL(url);
+    return (
+      /^https?:$/.test(protocol) &&
+      !username &&
+      /\.([a-z]{2,}|xn--[a-z0-9-]+)\.?$/.test(hostname)
+    );
+  } catch {
+    return false;
+  }
 };
 
 const PanelButton: FC<{
@@ -220,7 +224,11 @@ const LinkSheet: FC<{
 export const MobileEditor: FC<{
   html: string;
   onChange: (value: { html: string; text: string }) => void;
-}> = ({ html, onChange }) => {
+  /** Height of what already sits on the keyboard; the panel goes above it. */
+  dockOffset?: number;
+  /** The address of a link is being typed: it is not in the text yet. */
+  onLinkSheet?: (open: boolean) => void;
+}> = ({ html, onChange, dockOffset = 0, onLinkSheet }) => {
   const t = useT();
   const inset = useKeyboardInset();
   const [focused, setFocused] = useState(false);
@@ -232,16 +240,25 @@ export const MobileEditor: FC<{
   const [linkInvalid, setLinkInvalid] = useState(false);
 
   const placeholder = t('mobile_text_placeholder', 'Post text');
+  // Read on every draw: the language can change while the editor is open.
+  const placeholderText = useRef(placeholder);
+  useLayoutEffect(() => {
+    placeholderText.current = placeholder;
+  }, [placeholder]);
   const extensions = useMemo(
-    () => createMobileEditorExtensions(placeholder),
-    [placeholder]
+    () => createMobileEditorExtensions(() => placeholderText.current),
+    []
   );
+  // The editor reads it on every scroll to the line being typed.
+  const scrollRoom = useRef({ top: 5, right: 5, bottom: 5, left: 5 });
   const editor = useEditor({
     extensions,
     content: html,
     immediatelyRender: false,
     shouldRerenderOnTransaction: true,
     editorProps: {
+      scrollThreshold: scrollRoom.current,
+      scrollMargin: scrollRoom.current,
       attributes: {
         role: 'textbox',
         'aria-multiline': 'true',
@@ -250,7 +267,18 @@ export const MobileEditor: FC<{
           'min-h-[120px] w-full rounded-[12px] bg-newBgColorInner p-[12px] text-[16px] text-newTextColor outline-none',
       },
     },
-    onUpdate: ({ editor: current }) => onChange(editorValue(current)),
+    onUpdate: ({ editor: current, transaction }) => {
+      // The text can change under the open address field.
+      setLinkRange((range) => {
+        if (!range) {
+          return range;
+        }
+        const from = transaction.mapping.map(range.from, 1);
+        const to = transaction.mapping.map(range.to, -1);
+        return { ...range, from, to: Math.max(from, to) };
+      });
+      onChange(editorValue(current));
+    },
     onFocus: () => setFocused(true),
     onBlur: () => setFocused(false),
   });
@@ -258,6 +286,8 @@ export const MobileEditor: FC<{
   useEffect(() => {
     if (editor && html !== editorValue(editor).html) {
       editor.commands.setContent(html, { emitUpdate: false });
+      // Another text: there is nothing left to put the link on.
+      setLinkRange(null);
     }
   }, [editor, html]);
 
@@ -288,25 +318,38 @@ export const MobileEditor: FC<{
       // sheet open instead of leaving an empty or unsafe link behind.
       if (
         url &&
-        !editor
-          .can()
-          .chain()
-          .setTextSelection(linkRange)
-          .setLink({ href: url })
-          .run()
+        (!isSiteAddress(url) ||
+          !editor
+            .can()
+            .chain()
+            .setTextSelection(linkRange)
+            .setLink({ href: url })
+            .run())
       ) {
         setLinkInvalid(true);
         return;
       }
+      const { from, to, href } = linkRange;
+      const text = editor.state.doc.textBetween(from, to);
+      // A link that shows its own address must not show the old one.
+      const showsAddress =
+        !!href &&
+        href !== url &&
+        withoutScheme(text) === withoutScheme(href);
+      const marks = showsAddress
+        ? (editor.state.doc.nodeAt(from)?.marks || [])
+            .filter(({ type }) => type.name !== 'link')
+            .map((mark) => mark.toJSON())
+        : [];
       const chain = editor.chain().focus().setTextSelection(linkRange);
       if (!url) {
         chain.unsetLink().run();
-      } else if (linkRange.from === linkRange.to) {
+      } else if (from === to || showsAddress) {
         chain
           .insertContent({
             type: 'text',
             text: url,
-            marks: [{ type: 'link', attrs: { href: url } }],
+            marks: [...marks, { type: 'link', attrs: { href: url } }],
           })
           .run();
       } else {
@@ -340,18 +383,42 @@ export const MobileEditor: FC<{
     [editor]
   );
 
-  const docked = focused && inset > 0;
+  // The address field takes the focus from the text but stays in its place.
+  const linkOpen = !!linkRange;
+  const visible = inset === null ? 0 : window.visualViewport!.height;
+  const docked =
+    inset !== null &&
+    (linkOpen || (focused && visible >= MIN_HEIGHT_FOR_PANEL));
+
+  const dock = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // The line being typed stays above everything that sits on the keyboard,
+    // but never leaves through the top when there is no room for both.
+    const covered = dockOffset + (docked ? dock.current?.offsetHeight || 0 : 0);
+    scrollRoom.current.bottom =
+      inset === null
+        ? covered + 5
+        : Math.min(covered + 5, Math.max(visible - 50, 5));
+    if (docked) {
+      editor?.commands.scrollIntoView();
+    }
+  }, [docked, dockOffset, editor, inset, linkInvalid, linkOpen, visible]);
+
+  useEffect(() => {
+    onLinkSheet?.(linkOpen);
+  }, [linkOpen, onLinkSheet]);
 
   return (
     <div className="flex flex-col gap-[8px]">
       <EditorContent editor={editor} />
       <div
+        ref={dock}
         className={clsx(
           'flex flex-col gap-[8px]',
           docked &&
             'fixed start-0 end-0 z-[50] bg-newBgColor px-[16px] py-[8px] border-t border-newBgLineColor'
         )}
-        style={docked ? { bottom: inset } : undefined}
+        style={docked ? { bottom: inset + dockOffset } : undefined}
       >
         {linkRange ? (
           <LinkSheet

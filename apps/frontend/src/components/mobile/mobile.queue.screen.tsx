@@ -17,12 +17,14 @@ import {
 
 const stripHtml = (html: string) =>
   html
-    .replace(/<\/p>\s*<p>/g, ' ')
+    // the end of a line, of a heading or of a list item
+    .replace(/<\/(p|h[1-6]|li|blockquote|pre|div)>|<br\s*\/?>/g, ' ')
     .replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
+    .replace(/\s+/g, ' ')
     .trim();
 
 const excerpt = (html: string) => {

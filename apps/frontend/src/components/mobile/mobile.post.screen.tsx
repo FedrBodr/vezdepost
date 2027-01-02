@@ -11,6 +11,7 @@ import React, {
 import Link from 'next/link';
 import clsx from 'clsx';
 import { useSearchParams } from 'next/navigation';
+import dayjs from 'dayjs';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useIntegrationList } from '@gitroom/frontend/components/launches/helpers/use.integration.list';
 import {
@@ -18,7 +19,11 @@ import {
   isActive,
   MobileChannelStrip,
 } from '@gitroom/frontend/components/mobile/mobile.channel.strip';
-import { useMobileComposer } from '@gitroom/frontend/components/mobile/mobile.composer';
+import {
+  Result,
+  useMobileComposer,
+} from '@gitroom/frontend/components/mobile/mobile.composer';
+import { useKeyboardInset } from '@gitroom/frontend/components/mobile/use.keyboard.inset';
 import { decodeSharePayload } from '@gitroom/frontend/components/mobile/share.payload';
 import {
   draftProblem,
@@ -27,6 +32,39 @@ import {
 import { MobileEditor } from '@gitroom/frontend/components/mobile/mobile.editor';
 import { MobileMediaStrip } from '@gitroom/frontend/components/mobile/mobile.media.strip';
 import { MobilePreview } from '@gitroom/frontend/components/mobile/mobile.preview';
+
+const useResultText = () => {
+  const t = useT();
+  return ({ published, schedule }: Result) => {
+    const channels = published.map(({ name }) => name).join(', ');
+    // names go to the screen as text, React escapes them
+    const interpolation = { escapeValue: false };
+    switch (schedule.type) {
+      case 'now':
+        return t(
+          'mobile_result_now',
+          'Sending: {{channels}}. The result is on the "Posts" tab',
+          { channels, interpolation }
+        );
+      case 'queue':
+        return t(
+          'mobile_result_queue',
+          'Added to the queue: {{channels}}. The time is on the "Posts" tab',
+          { channels, interpolation }
+        );
+      case 'date':
+        return t(
+          'mobile_result_date',
+          'Scheduled for {{date}}: {{channels}}',
+          {
+            date: dayjs(schedule.date).format('DD.MM HH:mm'),
+            channels,
+            interpolation,
+          }
+        );
+    }
+  };
+};
 
 export const MobilePostScreen: FC = () => {
   const t = useT();
@@ -60,6 +98,14 @@ export const MobilePostScreen: FC = () => {
   const [preview, setPreview] = useState(false);
   const editorRef = useRef<HTMLDivElement>(null);
   const [editorHeight, setEditorHeight] = useState(0);
+  const resultText = useResultText();
+  const keyboard = useKeyboardInset();
+  const docked = keyboard !== null;
+  const [bar, setBar] = useState<HTMLDivElement | null>(null);
+  const [barHeight, setBarHeight] = useState(0);
+  const [linkSheet, setLinkSheet] = useState(false);
+  // The preview hides the field and shows the post as it will go out.
+  const linkOpen = linkSheet && !preview;
   const [shareNotice, setShareNotice] = useState<string | null>(null);
   const initialised = useRef(false);
 
@@ -118,6 +164,16 @@ export const MobilePostScreen: FC = () => {
     });
   }, [channels.length, activeIds, setDraft]);
 
+  // The formatting panel sits on the publish button, whatever the button says.
+  useEffect(() => {
+    if (!bar || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(() => setBarHeight(bar.offsetHeight));
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [bar]);
+
   // The post is out: back from the preview to an empty text.
   useEffect(() => {
     if (result && !result.failed.length) {
@@ -143,6 +199,8 @@ export const MobilePostScreen: FC = () => {
 
   const problem = uploading
     ? t('mobile_wait_for_files', 'Wait for the files to upload')
+    : linkOpen
+    ? t('mobile_finish_link', 'Press "Done" at the link first')
     : draftProblem(draft);
 
   if (isLoading) {
@@ -250,6 +308,8 @@ export const MobilePostScreen: FC = () => {
       <div ref={editorRef} className={clsx(preview && 'hidden')}>
         <MobileEditor
           html={draft.html || ''}
+          dockOffset={barHeight}
+          onLinkSheet={setLinkSheet}
           onChange={({ html, text }) =>
             setDraft((current) => ({ ...current, html, text }))
           }
@@ -326,24 +386,34 @@ export const MobilePostScreen: FC = () => {
         </div>
       )}
 
+      {/* Keeps the place of the button, which leaves the flow on the keyboard. */}
+      {docked && <div style={{ height: barHeight }} />}
       <div
+        ref={setBar}
         data-testid="publish-bar"
-        className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-[40] flex flex-col gap-[8px] -mx-[16px] px-[16px] py-[8px] bg-newBgColor"
+        className={clsx(
+          'z-[40] flex flex-col gap-[8px] px-[16px] py-[8px] bg-newBgColor',
+          docked
+            ? 'fixed start-0 end-0'
+            : 'sticky bottom-[calc(56px+env(safe-area-inset-bottom))] -mx-[16px]'
+        )}
+        style={docked ? { bottom: keyboard } : undefined}
       >
-        {problem && (uploading || !result) && (
+        {problem && (uploading || linkOpen || !result) && (
           <div className="text-[13px] text-textItemBlur">{problem}</div>
         )}
         {serverError && (
           <div className="text-[14px] text-amber-400">{serverError}</div>
         )}
         {result && (
-          <div className="flex flex-col gap-[4px] text-[14px]">
+          <div
+            className={clsx(
+              'flex flex-col gap-[4px] text-[14px]',
+              docked && 'max-h-[80px] overflow-y-auto'
+            )}
+          >
             {result.published.length > 0 && (
-              <div>
-                {`${t('mobile_result_published', '✅ Sent: ')}${result.published
-                  .map((p) => p.name)
-                  .join(', ')}`}
-              </div>
+              <div>{resultText(result)}</div>
             )}
             {result.failed.map((f) => (
               <div key={f.id} className="text-amber-400">
@@ -354,8 +424,11 @@ export const MobilePostScreen: FC = () => {
         )}
         <button
           type="button"
+          // The keyboard must not close, and the button move, under the finger.
+          onPointerDown={(event) => event.preventDefault()}
+          onMouseDown={(event) => event.preventDefault()}
           onClick={() => void send()}
-          disabled={!canSend}
+          disabled={!canSend || linkOpen}
           className="h-[52px] rounded-[12px] bg-btnPrimary text-btnText text-[16px] font-[600] disabled:opacity-50"
         >
           {sending

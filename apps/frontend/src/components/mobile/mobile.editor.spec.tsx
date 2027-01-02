@@ -266,6 +266,13 @@ describe('MobileEditor panel', () => {
       [7, 'mailto:a@b.ru'],
       [7, 'tel:123'],
       [7, 'evil.app:run'],
+      [{ from: 8, to: 11 }, 'привет мир'],
+      [7, 'abc'],
+      [7, 'a@b.ru'],
+      [7, 'http://'],
+      [7, 'http://localhost:3000'],
+      [7, '192.168.0.1'],
+      [7, '1.5'],
     ] as const) {
       act(() => {
         editor.commands.setTextSelection(selection);
@@ -298,6 +305,162 @@ describe('MobileEditor panel', () => {
     expect(
       document.querySelector('form input') as HTMLInputElement | null
     ).toBeNull();
+  });
+
+  it('accepts a Cyrillic domain', async () => {
+    const { editor, onChange } = await setup();
+    act(() => {
+      editor.commands.setTextSelection({ from: 8, to: 11 });
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Ссылка' }));
+    fireEvent.change(screen.getByLabelText('Адрес ссылки'), {
+      target: { value: 'пример.рф' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Готово' }));
+    expect(lastHtml(onChange)).toContain('href="https://пример.рф">мир</a>');
+  });
+
+  it.each([
+    // the text was the address itself
+    ['https://old.ru', 'https://vezdepost.ru/blog'],
+    ['old.ru', 'https://vezdepost.ru/blog'],
+    // own words stay
+    ['наш сайт', 'наш сайт'],
+  ])('a new address of the link «%s» leaves the text «%s»', async (was, is) => {
+    const { editor, onChange } = await setup(
+      `<p>Сайт <a href="https://old.ru"><strong>${was}</strong></a> тут</p>`
+    );
+    act(() => {
+      editor.commands.setTextSelection(8);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Ссылка' }));
+    fireEvent.change(screen.getByLabelText('Адрес ссылки'), {
+      target: { value: 'vezdepost.ru/blog' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Готово' }));
+    expect(lastHtml(onChange)).toBe(
+      `<p>Сайт <a target="_blank" rel="noopener noreferrer nofollow" href="https://vezdepost.ru/blog"><strong>${is}</strong></a> тут</p>`
+    );
+  });
+
+  const openSheet = () =>
+    fireEvent.click(screen.getByRole('button', { name: 'Ссылка' }));
+  const enter = (address: string) => {
+    fireEvent.change(screen.getByLabelText('Адрес ссылки'), {
+      target: { value: address },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Готово' }));
+  };
+
+  it.each([
+    ['https://old.ru', 'old.ru', 'https://old.ru', 'old.ru'],
+    ['https://old.ru/', 'old.ru', 'https://new.ru', 'https://new.ru'],
+  ])(
+    'the link %s shown as %s and set to %s reads %s',
+    async (href, was, next, is) => {
+      const { editor } = await setup(`<p><a href="${href}">${was}</a></p>`);
+      act(() => {
+        editor.commands.setTextSelection(3);
+      });
+      openSheet();
+      enter(next);
+      expect(editor.getText()).toBe(is);
+    }
+  );
+
+  it('links the same word when the text changes under the address field', async () => {
+    const { editor, onChange } = await setup();
+    act(() => {
+      editor.commands.setTextSelection({ from: 8, to: 11 });
+    });
+    openSheet();
+    act(() => {
+      editor.commands.deleteRange({ from: 1, to: 8 });
+    });
+    enter('vezdepost.ru');
+    expect(lastHtml(onChange)).toContain('href="https://vezdepost.ru">мир</a>');
+  });
+
+  it('closes the address field when the draft is replaced, and tells about it', async () => {
+    const onLinkSheet = vi.fn();
+    const props = { onChange: vi.fn(), onLinkSheet };
+    const { rerender } = render(
+      <MobileEditor html="<p>Привет мир</p>" {...props} />
+    );
+    await waitFor(() =>
+      expect(
+        (document.querySelector('.ProseMirror') as any)?.editor
+      ).toBeTruthy()
+    );
+    openSheet();
+    expect(onLinkSheet).toHaveBeenLastCalledWith(true);
+    rerender(<MobileEditor html="" {...props} />);
+    expect(screen.queryByLabelText('Адрес ссылки')).toBeNull();
+    expect(onLinkSheet).toHaveBeenLastCalledWith(false);
+  });
+
+  it('keeps the line being typed above everything on the keyboard', async () => {
+    const viewport = Object.assign(new EventTarget(), {
+      height: window.innerHeight - 300,
+      offsetTop: 0,
+    });
+    vi.stubGlobal('visualViewport', viewport);
+    const height = vi
+      .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+      .mockReturnValue(136);
+    try {
+      render(<MobileEditor html="" onChange={vi.fn()} dockOffset={180} />);
+      const dom = await waitFor(() => {
+        const found = document.querySelector('.ProseMirror') as any;
+        expect(found?.editor).toBeTruthy();
+        return found;
+      });
+      act(() => void dom.editor.emit('focus', { editor: dom.editor }));
+      const margin = () =>
+        dom.editor.view.someProp('scrollThreshold').bottom as number;
+      expect(margin()).toBeGreaterThanOrEqual(316);
+      // a phone on its side: no room for the panel, the line must not jump
+      act(() => {
+        viewport.height = 160;
+        viewport.dispatchEvent(new Event('resize'));
+      });
+      expect(margin()).toBeLessThanOrEqual(110);
+      expect(
+        screen.getByRole('toolbar').parentElement!.className
+      ).not.toContain('fixed');
+    } finally {
+      height.mockRestore();
+      vi.stubGlobal('visualViewport', undefined);
+    }
+  });
+
+  it('sits on the publish button while the keyboard is open', async () => {
+    const viewport = Object.assign(new EventTarget(), {
+      height: window.innerHeight - 300,
+      offsetTop: 0,
+    });
+    vi.stubGlobal('visualViewport', viewport);
+    try {
+      render(<MobileEditor html="" onChange={vi.fn()} dockOffset={90} />);
+      const dom = await waitFor(() => {
+        const found = document.querySelector('.ProseMirror') as any;
+        expect(found?.editor).toBeTruthy();
+        return found;
+      });
+      act(() => void dom.editor.emit('focus', { editor: dom.editor }));
+      const dock = screen.getByRole('toolbar').parentElement!;
+      expect(dock.className).toContain('fixed');
+      expect(dock.style.bottom).toBe('390px');
+
+      // the address field takes the focus and stays above the button too
+      fireEvent.click(screen.getByRole('button', { name: 'Ссылка' }));
+      act(() => void dom.editor.emit('blur', { editor: dom.editor }));
+      const sheet = document.querySelector('form')!.parentElement!;
+      expect(sheet.className).toContain('fixed');
+      expect(sheet.style.bottom).toBe('390px');
+    } finally {
+      vi.stubGlobal('visualViewport', undefined);
+    }
   });
 
   it.each(['vezdepost.ru:8080', 'vezdepost.ru:8080/x?a=1'])(

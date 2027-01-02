@@ -1,23 +1,22 @@
 'use client';
-import { FC, ReactNode, useEffect, useState } from 'react';
+import { FC, useEffect } from 'react';
 import { useTranslationSettings } from '@gitroom/react/translation/get.transation.service.client';
+import { getLanguageDirection } from '@gitroom/react/translation/i18n.config';
 
+/** The server sets the first direction; this one follows a changed language. */
 export const HtmlComponent: FC = () => {
   const settings = useTranslationSettings();
-  const [dir, setDir] = useState(settings.dir());
 
   useEffect(() => {
-    settings.on('languageChanged', (lng) => {
-      setDir(settings.dir());
-    });
-  }, []);
-
-  useEffect(() => {
-    const htmlElement = document.querySelector('html');
-    if (htmlElement) {
-      htmlElement.setAttribute('dir', dir);
-    }
-  }, [dir]);
+    const onLanguageChanged = (language: string) => {
+      document.documentElement.setAttribute(
+        'dir',
+        getLanguageDirection(language)
+      );
+    };
+    settings.on('languageChanged', onLanguageChanged);
+    return () => settings.off('languageChanged', onLanguageChanged);
+  }, [settings]);
 
   return null;
 };

@@ -18,6 +18,7 @@ import { FacebookComponent } from '@gitroom/frontend/components/layout/facebook.
 import { MetrikaComponent } from '@gitroom/frontend/components/layout/metrika.component';
 import { getLanguageDirection } from '@gitroom/react/translation/i18n.config';
 import { getRequestLanguage } from '@gitroom/react/translation/get.request.language';
+import { RequestTranslationProvider } from '@gitroom/react/translation/request.translation.provider';
 import { HtmlComponent } from '@gitroom/frontend/components/layout/html.component';
 import Script from 'next/script';
 import { ChangeDirClient } from '@gitroom/frontend/components/new-layout/change.dir.client';
@@ -105,19 +106,21 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
               : []
           }
         >
-          <SentryComponent>
-            {/*<SetTimezone />*/}
-            <HtmlComponent />
-            <DubAnalytics referDomain={process.env.DUB_REFER_DOMAIN} />
-            <FacebookComponent />
-            <MetrikaComponent counterId={process.env.YANDEX_METRIKA_ID} />
-            <Plausible domain={process.env.PLAUSIBLE_DOMAIN!}>
-              <LayoutContext>
-                <UtmSaver />
-                {children}
-              </LayoutContext>
-            </Plausible>
-          </SentryComponent>
+          <RequestTranslationProvider language={language}>
+            <SentryComponent>
+              {/*<SetTimezone />*/}
+              <HtmlComponent />
+              <DubAnalytics referDomain={process.env.DUB_REFER_DOMAIN} />
+              <FacebookComponent />
+              <MetrikaComponent counterId={process.env.YANDEX_METRIKA_ID} />
+              <Plausible domain={process.env.PLAUSIBLE_DOMAIN!}>
+                <LayoutContext>
+                  <UtmSaver />
+                  {children}
+                </LayoutContext>
+              </Plausible>
+            </SentryComponent>
+          </RequestTranslationProvider>
         </VariableContextComponent>
       </body>
     </html>

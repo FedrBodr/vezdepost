@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -33,8 +34,15 @@ vi.mock(
     const { default: ru } = await import(
       '@gitroom/react/translation/locales/ru/translation.json'
     );
-    const t = (key: string, fallback: string) =>
-      (ru as Record<string, string>)[key] || fallback;
+    const t = (
+      key: string,
+      fallback: string,
+      values: Record<string, string> = {}
+    ) =>
+      ((ru as Record<string, string>)[key] || fallback).replace(
+        /{{(\w+)}}/g,
+        (_, name) => values[name]
+      );
     return { useT: () => t };
   }
 );
@@ -64,16 +72,20 @@ vi.mock('@gitroom/frontend/components/mobile/use.mobile.goal', () => ({
 // The rich editor has its own spec; here a textarea stands in for it and
 // reports what the editor would: one paragraph of HTML plus its plain text.
 vi.mock('@gitroom/frontend/components/mobile/mobile.editor', () => ({
-  MobileEditor: ({ html, onChange }: any) => (
-    <textarea
-      value={html.replace(/<[^>]+>/g, '')}
-      onChange={(event) =>
-        onChange({
-          html: event.target.value ? `<p>${event.target.value}</p>` : '',
-          text: event.target.value,
-        })
-      }
-    />
+  MobileEditor: ({ html, onChange, onLinkSheet }: any) => (
+    <>
+      <textarea
+        value={html.replace(/<[^>]+>/g, '')}
+        onChange={(event) =>
+          onChange({
+            html: event.target.value ? `<p>${event.target.value}</p>` : '',
+            text: event.target.value,
+          })
+        }
+      />
+      <button onClick={() => onLinkSheet(true)}>открыть ссылку</button>
+      <button onClick={() => onLinkSheet(false)}>закрыть ссылку</button>
+    </>
   ),
   textToEditorHtml: (text: string) => (text ? `<p>${text}</p>` : ''),
 }));
@@ -213,7 +225,11 @@ describe('MobilePostScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Опубликовать' }));
 
     await waitFor(() =>
-      expect(screen.getByText('✅ Ушло: Мой VK')).toBeTruthy()
+      expect(
+        screen.getByText(
+          'Поставлено в очередь: Мой VK. Время на вкладке «Посты»'
+        )
+      ).toBeTruthy()
     );
     expect(fetchMock).toHaveBeenCalledWith('/posts/quick', {
       method: 'POST',
@@ -228,6 +244,79 @@ describe('MobilePostScreen', () => {
     });
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('');
     expect(goal).toHaveBeenCalledWith('mobile_quick_post_sent');
+  });
+
+  it('says when a post for a date goes out', async () => {
+    fetchMock.mockResolvedValueOnce(
+      okResponse({ published: [{ id: 'vk-1', name: 'Мой VK' }], failed: [] })
+    );
+    renderScreen();
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'Привет' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Мой VK' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Дата' }));
+    fireEvent.change(screen.getByLabelText('Дата'), {
+      target: { value: '2099-01-05T18:30' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Опубликовать' }));
+    await waitFor(() =>
+      expect(
+        screen.getByText('Запланировано на 05.01 18:30: Мой VK')
+      ).toBeTruthy()
+    );
+  });
+
+  it('does not send while an address of a link is being typed', () => {
+    renderScreen();
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'Привет' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Мой VK' }));
+    const publish = screen.getByRole('button', {
+      name: 'Опубликовать',
+    }) as HTMLButtonElement;
+    fireEvent.click(screen.getByText('открыть ссылку'));
+    expect(publish.disabled).toBe(true);
+    expect(
+      screen.getByText('Сначала нажмите «Готово» у ссылки')
+    ).toBeTruthy();
+    fireEvent.click(screen.getByText('закрыть ссылку'));
+    expect(publish.disabled).toBe(false);
+  });
+
+  it('keeps the publish button above the keyboard', () => {
+    const viewport = Object.assign(new EventTarget(), {
+      height: window.innerHeight,
+      offsetTop: 0,
+    });
+    vi.stubGlobal('visualViewport', viewport);
+    try {
+      renderScreen();
+      const bar = screen.getByTestId('publish-bar');
+      expect(bar.className).toContain('sticky');
+      act(() => {
+        viewport.height = window.innerHeight - 300;
+        viewport.dispatchEvent(new Event('resize'));
+      });
+      expect(bar.className).toContain('fixed');
+      expect(bar.className).not.toContain('sticky');
+      expect(bar.style.bottom).toBe('300px');
+      // otherwise the keyboard closes and the button leaves the finger
+      expect(
+        fireEvent.pointerDown(
+          screen.getByRole('button', { name: 'Опубликовать' })
+        )
+      ).toBe(false);
+      act(() => {
+        viewport.height = window.innerHeight;
+        viewport.dispatchEvent(new Event('resize'));
+      });
+      expect(bar.className).toContain('sticky');
+      expect(bar.style.bottom).toBe('');
+    } finally {
+      vi.stubGlobal('visualViewport', undefined);
+    }
   });
 
   it('keeps failed channels on screen and clears only on full success', async () => {
