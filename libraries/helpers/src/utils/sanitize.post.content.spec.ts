@@ -77,11 +77,14 @@ describe('postContentDepth', () => {
     expect(postContentDepth(deep)).toBe(5001);
   });
 
-  it.each(['template', 'noscript'])('counts what is inside of %s', (tag) => {
-    expect(
-      postContentDepth(`<p>a</p><${tag}>${'<div>'.repeat(40)}x`)
-    ).toBeGreaterThan(40);
-  });
+  it.each(['template', 'noscript', 'col', 'base><col', 'frameset'])(
+    'counts what follows %s',
+    (tag) => {
+      expect(
+        postContentDepth(`x<${tag}>${'<div>'.repeat(40)}x`)
+      ).toBeGreaterThan(40);
+    }
+  );
 });
 
 describe('removeForeignImages', () => {

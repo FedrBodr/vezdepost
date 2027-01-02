@@ -1,5 +1,5 @@
 import DOMPurify from 'isomorphic-dompurify';
-import { parseFragment, serialize } from 'parse5';
+import { parse, parseFragment, serialize } from 'parse5';
 import type { Node } from 'parse5';
 
 const ALLOWED_TAGS = [
@@ -111,8 +111,11 @@ export const POST_CONTENT_MAX_DEPTH = 32;
 export const postContentDepth = (value: string): number => {
   let max = 0;
   const stack: Array<{ node: Node; depth: number }> = [
-    // read the way DOMPurify reads it: with the content of noscript
-    { node: parseFragment(value, { scriptingEnabled: false }), depth: 0 },
+    // read the way DOMPurify reads it: as the body of a whole document
+    {
+      node: parse(`<remove></remove>${value}`, { scriptingEnabled: false }),
+      depth: 0,
+    },
   ];
   while (stack.length) {
     const { node, depth } = stack.pop()!;
@@ -126,7 +129,8 @@ export const postContentDepth = (value: string): number => {
       stack.push({ node: node.content as Node, depth: depth + 1 });
     }
   }
-  return max;
+  // without html and body
+  return max - 2;
 };
 
 // The phone quick post only has the mobile panel's markup: paragraphs, line
