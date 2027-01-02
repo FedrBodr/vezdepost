@@ -55,6 +55,10 @@ describe('MAX connection command', () => {
     });
     expect(parseMaxConnectionMessage('/connect nonce_123 extra')).toBeNull();
     expect(parseMaxConnectionMessage(' /connect nonce_123')).toBeNull();
+    // phones add a space or a line break after a pasted text
+    expect(parseMaxConnectionMessage('/connect nonce_123 \n')).toEqual({
+      nonce: 'nonce_123',
+    });
   });
 });
 
@@ -281,6 +285,40 @@ describe('MAX connection discovery', () => {
     await expect(
       provider.authenticate({ code: '321', codeVerifier: 'nonce_123' })
     ).resolves.toBe('MAX connection expired. Start again.');
+  });
+
+  it('connects a command found earlier while the queue fails', async () => {
+    const api = makeApi({ member: { is_admin: false, permissions: null } });
+    api.getUpdates
+      .mockResolvedValueOnce({ updates: [connectUpdate('nonce_123', 321)] })
+      .mockRejectedValue(new Error('MAX unavailable'));
+    const provider = new MaxProvider(api as any, new MemoryKeyValueStore());
+    await provider.getBotId({ word: 'nonce_123' });
+    api.getChatMembership.mockResolvedValue({
+      is_admin: true,
+      permissions: ['read_all_messages', 'write'],
+    });
+
+    await expect(provider.getBotId({ word: 'nonce_123' })).resolves.toEqual({
+      status: 'ready',
+      chatId: 321,
+    });
+  });
+
+  it('does not wait forever for the rights of the bot', async () => {
+    vi.useFakeTimers();
+    try {
+      const api = makeApi({ updates: [connectUpdate('nonce_123', 321)] });
+      api.getChat.mockReturnValue(new Promise(() => undefined));
+      const result = new MaxProvider(
+        api as any,
+        new MemoryKeyValueStore()
+      ).getBotId({ word: 'nonce_123' });
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(result).resolves.toEqual({ status: 'max_error' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('returns a recoverable status when MAX fails', async () => {

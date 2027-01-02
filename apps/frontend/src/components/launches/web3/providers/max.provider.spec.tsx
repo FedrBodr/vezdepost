@@ -51,7 +51,9 @@ const advance = (ms: number) =>
     await vi.advanceTimersByTimeAsync(ms);
   });
 const openChannel = (onComplete = vi.fn()) => {
-  const view = render(<MaxProvider onComplete={onComplete} nonce="nonce_123" />);
+  const view = render(
+    <MaxProvider onComplete={onComplete} nonce="nonce_123" />
+  );
   fireEvent.click(screen.getByRole('button', { name: /channel/i }));
   return { ...view, onComplete };
 };
@@ -169,6 +171,11 @@ describe('MaxProvider connection guide', () => {
       () => mocks.fetcher.mockResolvedValue(response({ status: 'max_error' })),
       /MAX is not responding/i,
     ],
+    [
+      'a request that never ends',
+      () => mocks.fetcher.mockReturnValue(new Promise(() => undefined)),
+      /vezdepost is not responding/i,
+    ],
   ])('keeps checking after %s', async (_name, fail, text) => {
     vi.useFakeTimers();
     fail();
@@ -177,7 +184,7 @@ describe('MaxProvider connection guide', () => {
     expect(screen.getByText(text)).not.toBeNull();
 
     mocks.fetcher.mockResolvedValue(response({ status: 'waiting' }));
-    await advance(5_000);
+    await advance(35_000);
     expect(screen.queryByText(text)).toBeNull();
 
     mocks.fetcher.mockResolvedValue(response({ status: 'ready', chatId: 321 }));

@@ -25,6 +25,8 @@ type MaxConnectionState =
 const POLLING_INTERVAL_MS = 2_000;
 // Adding the bot, its permissions and the post take a person several minutes.
 const POLLING_TIMEOUT_MS = 15 * 60_000;
+// Longer than the server itself waits for MAX.
+const REQUEST_TIMEOUT_MS = 30_000;
 
 export const MaxProvider: FC<Web3ProviderInterface> = ({
   onComplete,
@@ -51,7 +53,13 @@ export const MaxProvider: FC<Web3ProviderInterface> = ({
   > => {
     try {
       const params = new URLSearchParams({ word: nonce });
-      const response = await fetch(`/integrations/max/updates?${params}`);
+      const response: Response | void = await Promise.race([
+        fetch(`/integrations/max/updates?${params}`),
+        timer(REQUEST_TIMEOUT_MS).then(() => undefined),
+      ]);
+      if (!response) {
+        return { status: 'server_error' };
+      }
       if (response.status === 403) {
         return { status: 'expired' };
       }
@@ -182,7 +190,7 @@ export const MaxProvider: FC<Web3ProviderInterface> = ({
       : status === 'waiting' && !isPolling
       ? t(
           'max_connection_timed_out',
-          'We have not found the command in MAX. Check that the bot is an administrator with both permissions and that the command is published in the group or channel itself.'
+          'We have not found the command in MAX. Check that the bot is an administrator and can read all messages and write messages. Then publish the command in the group or channel itself again.'
         )
       : undefined;
 
@@ -254,11 +262,11 @@ export const MaxProvider: FC<Web3ProviderInterface> = ({
             {destination === 'group'
               ? t(
                   'max_connection_silent_group',
-                  'The bot does not reply in the group, the result will appear here.'
+                  'The bot does not reply in the group. The result will appear here.'
                 )
               : t(
                   'max_connection_silent_channel',
-                  'The bot does not reply in the channel, the result will appear here.'
+                  'The bot does not reply in the channel. The result will appear here.'
                 )}
           </p>
         </div>
@@ -267,7 +275,8 @@ export const MaxProvider: FC<Web3ProviderInterface> = ({
       {notice ? (
         <div
           role="alert"
-          className="rounded-[8px] border border-tableBorder p-[12px]"
+          // the dialog is as wide as its content: a long text must not stretch it
+          className="w-0 min-w-full rounded-[8px] border border-tableBorder p-[12px]"
         >
           <p>{notice}</p>
           {!isPolling && status !== 'expired' ? (

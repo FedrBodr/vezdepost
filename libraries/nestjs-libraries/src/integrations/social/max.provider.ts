@@ -40,8 +40,9 @@ import { MaxUpdatesHub } from '@gitroom/nestjs-libraries/integrations/social/max
 // must not throw at import time so other providers keep loading.
 const bot = new Bot(process.env.MAX_TOKEN || '');
 const frontendURL = process.env.FRONTEND_URL || 'http://localhost:5000';
-// The SDK fetch has no timeout; analytics must not hang the caller.
-const ANALYTICS_TIMEOUT_MS = 10000;
+// The SDK fetch has no timeout; analytics and the connection window must not
+// hang the caller.
+const REQUEST_TIMEOUT_MS = 10000;
 // dev.max.ru/docs-api/methods/POST/uploads: a video is up to 250 MB
 const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
 const VIDEO_TOO_LARGE =
@@ -164,10 +165,12 @@ export class MaxProvider extends SocialAbstract implements SocialProvider {
     nonce: string,
     chatId: number
   ): Promise<MaxConnectionResult> {
-    const [, membership] = await Promise.all([
-      this.botClient.getChat(chatId),
-      this.botClient.getChatMembership(chatId),
-    ]);
+    const [, membership] = await this.withTimeout(
+      Promise.all([
+        this.botClient.getChat(chatId),
+        this.botClient.getChatMembership(chatId),
+      ])
+    );
     const status = evaluateMaxPermissions(membership);
     const result: MaxConnectionResult =
       status === 'ready'
@@ -199,11 +202,18 @@ export class MaxProvider extends SocialAbstract implements SocialProvider {
         return await this.verifyConnection(query.word, query.chatId);
       }
 
-      await this.updatesHub.poll();
+      // A command found earlier does not depend on this read of the queue.
+      const pollError = await this.updatesHub.poll().then(
+        () => undefined,
+        (error) => error || new Error('MAX updates are not available')
+      );
       const { chatId, sentToDialog } =
         await this.updatesHub.findConnectionCommand(query.word);
       if (chatId !== undefined) {
         return await this.verifyConnection(query.word, chatId);
+      }
+      if (pollError) {
+        throw pollError;
       }
 
       return { status: 'waiting', ...(sentToDialog ? { sentToDialog } : {}) };
@@ -402,7 +412,7 @@ export class MaxProvider extends SocialAbstract implements SocialProvider {
         new Promise<never>((_, reject) => {
           timer = setTimeout(
             () => reject(new Error('MAX request timed out')),
-            ANALYTICS_TIMEOUT_MS
+            REQUEST_TIMEOUT_MS
           );
         }),
       ]);

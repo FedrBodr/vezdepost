@@ -25,6 +25,14 @@ describe('MAX connection helpers', () => {
       'max_connection_bot_not_admin',
       'max_connection_missing_permissions',
       'max_connection_timed_out',
+      'max_connection_silent_group',
+      'max_connection_silent_channel',
+      'max_connection_sent_to_dialog',
+      'max_connection_expired',
+      'max_connection_error',
+      'max_connection_error_stopped',
+      'max_connection_server_error',
+      'max_connection_server_error_stopped',
     ];
     for (const language of ['en', 'ru']) {
       await i18next.changeLanguage(language);

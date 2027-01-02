@@ -32,7 +32,7 @@ type MaxMessageUpdate = {
 };
 
 export const parseMaxConnectionMessage = (text?: string | null) => {
-  const match = text?.match(/^\/connect ([A-Za-z0-9_-]{1,64})$/);
+  const match = text?.match(/^\/connect ([A-Za-z0-9_-]{1,64})\s*$/);
   return match ? { nonce: match[1] } : null;
 };
 
