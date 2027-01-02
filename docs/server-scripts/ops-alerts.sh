@@ -89,7 +89,7 @@ add_section() {
 
 # --- the app itself -------------------------------------------------------
 deploying=false
-pgrep -f '^(/bin/)?bash .*/(deploy/autodeploy|docs/server-scripts/55-meta-media-host)\.sh' > /dev/null 2>&1 && deploying=true
+pgrep -f '^(/bin/)?bash (.*/)?(deploy/autodeploy|docs/server-scripts/55-meta-media-host)\.sh' > /dev/null 2>&1 && deploying=true
 
 # Down/up transitions are reported once; the flag changes only after delivery.
 down_flag=keep

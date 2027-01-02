@@ -53,7 +53,8 @@ case "$*" in
     if [[ "${RELOAD_FAIL:-0}" == 1 && ! -f "$CASE/reload-failed" ]]; then
       touch "$CASE/reload-failed"; exit 1
     fi ;;
-  *find*.jpg*) echo 800000 /uploads/2027/01/02/a.jpg ;;
+  *find*.jpg*) [[ "${POSTIZ_DOWN:-0}" != 1 ]] || exit 1
+    echo 800000 /uploads/2027/01/02/a.jpg ;;
   *find*.mp4*) echo 9000000 /uploads/2027/01/02/v.mp4 ;;
   'exec postiz printenv META_MEDIA_ORIGIN')
     grep '^META_MEDIA_ORIGIN=' "$CASE/repo/.env" | cut -d= -f2- ;;
@@ -135,7 +136,7 @@ refuses() {
 refuses dns-mismatch DNS_MISMATCH DNS_NS2=198.51.100.1
 refuses dns-both-records DNS_MISMATCH AAAA=2001:db8::5
 refuses dns-no-answer 'META_MEDIA_FAILED.*line' DIG_FAIL=1
-refuses node-down NODE_UNREACHABLE NODE_DOWN=1
+refuses node-down ADDRESS_UNREACHABLE NODE_DOWN=1
 refuses invalid-config CONFIG_INVALID INVALID=1
 refuses deploy-running DEPLOY_RUNNING LOCKED=1
 
@@ -196,6 +197,7 @@ rolls_back app-is-open UNEXPECTED_CODE AUTH_CODE=200
 rolls_back short-photo FILE_DIFFERS 'PHOTO=200 16384'
 rolls_back short-video FILE_DIFFERS 'VIDEO=200 16384'
 rolls_back missing-file FILE_DIFFERS 'PHOTO=404 800000'
+rolls_back postiz-restarting 'META_MEDIA_FAILED.*line' POSTIZ_DOWN=1
 rolls_back no-range RANGE_FAILED 'RANGE=200 9000000'
 rolls_back post-accepted UNEXPECTED_CODE POST_CODE=200
 rolls_back dots-open-the-app UNEXPECTED_CODE DOTS_CODE=200

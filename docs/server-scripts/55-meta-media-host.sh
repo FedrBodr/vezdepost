@@ -48,7 +48,11 @@ finish() {
   trap - EXIT
   trap '' HUP INT TERM
   set +e
-  [[ -z "$UNDO" ]] || "$UNDO"
+  if [[ -n "$UNDO" ]]; then
+    "$UNDO"
+  else
+    rm -f "$ENV_BACKUP"
+  fi
   rm -f "$SITE_NEW" "$ENV_NEW"
   [[ -z "$WORK" ]] || rm -rf "$WORK"
   exit "$rc"
@@ -205,7 +209,7 @@ undo_site() {
 }
 
 site_on() {
-  local address=${1:-} mode own deadline attempt got path wanted kind before after
+  local address=${1:-} mode own deadline attempt got path wanted kind found before after
   own=$(ip -o addr show scope global)
   if [[ "$address" =~ ^[0-9a-f:]+:[0-9a-f:]+$ ]]; then
     mode='direct, IPv6'
@@ -218,7 +222,8 @@ site_on() {
   else
     fail 'usage: site <IPv6 of this server | IPv4 of the node>'
   fi
-  [[ "$(code "https://app.$ZONE/auth" "$address")" == 200 ]] || fail NODE_UNREACHABLE
+  [[ "$(code "https://app.$ZONE/auth" "$address")" == 200 ]] ||
+    fail 'ADDRESS_UNREACHABLE: our site does not open there'
   validate_site
   before=$(other_sites)
 
@@ -257,8 +262,9 @@ CODES
 
   # a photo and a video, whole, against the size on the disk
   for kind in '*.jpg +300k' '*.mp4 +5M'; do
-    read -r wanted path <<< "$(docker exec postiz find /uploads -type f \
-      -name "${kind% *}" -size "${kind#* }" -size -20M -printf '%s %p\n' -quit)"
+    found=$(docker exec postiz find /uploads -type f -regex '[A-Za-z0-9/._-]*' \
+      -name "${kind% *}" -size "${kind#* }" -size -20M -printf '%s %p\n' -quit)
+    read -r wanted path <<< "$found"
     if [[ -z "$path" ]]; then
       echo "WARN no ${kind% *} to check" >&2
       continue
@@ -304,12 +310,6 @@ undo_links() {
   mv "$ENV_BACKUP" "$ENV_FILE"
   recreate_postiz || echo 'WARN postiz was not recreated' >&2
   quiet "$REPO_DIR/deploy/check-readiness.sh" || echo 'WARN the app is not ready' >&2
-}
-
-links() {
-  echo 'Putting the previous .env back' >&2
-  put_env "$WORK/env.before"
-  recreate_postiz || echo 'WARN postiz was not recreated' >&2
 }
 
 links() {
