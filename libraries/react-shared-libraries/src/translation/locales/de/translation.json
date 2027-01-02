@@ -728,6 +728,8 @@
   "edit_tag": "Tag bearbeiten",
   "tag_name": "Name",
   "post_save_failed": "Der Beitrag konnte nicht gespeichert werden",
+  "post_external_images_removed": "Bilder von anderen Websites wurden aus dem Text entfernt. Laden Sie sie zuerst in die Mediathek hoch",
+  "preview_external_images_hidden": "Bilder von anderen Websites werden hier nicht angezeigt",
   "post_is_too_long": "Beitrag ist zu lang, bitte korrigieren",
   "your_post_should_have_at_least_one_character_or_one_image": "Dein Beitrag sollte mindestens ein Zeichen oder ein Bild enthalten.",
   "internal_edit": "Interne Bearbeitung",

@@ -39,6 +39,8 @@ services:
     environment:
       MAIN_URL: 'https://app.vezdepost.ru'
       FRONTEND_URL: 'https://app.vezdepost.ru'
+      # The address before the domain, old posts may have pictures from it
+      UPLOAD_PREVIOUS_URLS: 'http://201.51.7.50:4007'
       NEXT_PUBLIC_BACKEND_URL: 'https://app.vezdepost.ru/api'
       JWT_SECRET: '${JWT_SECRET:?set in .env}'
       # MAX API serves certs from the new Let's Encrypt hierarchy and the

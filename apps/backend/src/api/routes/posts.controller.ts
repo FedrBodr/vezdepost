@@ -202,6 +202,7 @@ export class PostsController {
     @GetOrgFromRequest() org: Organization,
     @Body() rawBody: any
   ) {
+    this._postsService.checkContentDepth(rawBody?.posts);
     return this._postsService.validatePosts(org.id, rawBody?.posts || []);
   }
 

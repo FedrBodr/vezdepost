@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   postContentDepth,
+  removeForeignImages,
   sanitizePostContent,
   sanitizeQuickPostContent,
 } from './sanitize.post.content';
@@ -74,5 +75,37 @@ describe('postContentDepth', () => {
     expect(postContentDepth('<p>a <strong>b</strong></p>')).toBe(3);
     const deep = '<span>'.repeat(5000) + 'x' + '</span>'.repeat(5000);
     expect(postContentDepth(deep)).toBe(5001);
+  });
+});
+
+describe('removeForeignImages', () => {
+  const isStored = (src: string) => src.startsWith('https://ours.test/');
+
+  it('returns content without foreign pictures exactly as it came', () => {
+    const content =
+      '<P>a & b<br/>c</P><img src="https://ours.test/a.png" alt="x">\n';
+    expect(removeForeignImages(content, isStored)).toEqual({
+      content,
+      removed: 0,
+    });
+  });
+
+  it('removes the foreign pictures and keeps ours and the text', () => {
+    expect(
+      removeForeignImages(
+        '<p>one<img src="https://other.test/1.png"></p><img src="https://ours.test/a.png"><ul><li><p>two<img src="https://other.test/2.png"></p></li></ul>',
+        isStored
+      )
+    ).toEqual({
+      content:
+        '<p>one</p><img src="https://ours.test/a.png"><ul><li><p>two</p></li></ul>',
+      removed: 2,
+    });
+  });
+
+  it('removes a picture without an address and one written in capitals', () => {
+    expect(
+      removeForeignImages('<p>x<img><IMG SRC=https://other.test/1.png></p>', isStored)
+    ).toEqual({ content: '<p>x</p>', removed: 2 });
   });
 });

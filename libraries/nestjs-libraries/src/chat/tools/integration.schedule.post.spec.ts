@@ -24,6 +24,7 @@ const socialPost = {
 
 function createTool(validation: any) {
   const postsService = {
+    checkContentDepth: vi.fn(),
     validatePosts: vi.fn().mockResolvedValue([validation]),
     mapTypeToPost: vi.fn().mockImplementation(async (body) => body),
     createPost: vi
@@ -131,5 +132,33 @@ describe('IntegrationSchedulePostTool validation', () => {
       }),
       'MCP'
     );
+  });
+
+  it('tells about the pictures that were removed from the text', async () => {
+    const { tool, postsService } = createTool({
+      ...baseValidation,
+      contentError: '',
+    });
+    postsService.createPost.mockResolvedValueOnce([
+      { postId: 'post-1', integration: 'integration-1', removedImages: 2 },
+    ]);
+
+    const { output } = (await execute(tool)) as any;
+    expect(output).toHaveLength(1);
+    expect(output[0]).not.toHaveProperty('removedImages');
+    expect(output[0].warning).toMatch(/^2 .*uploadFromUrlTool/);
+  });
+
+  it('checks the nesting before the text is validated', async () => {
+    const { tool, postsService } = createTool(baseValidation);
+    postsService.checkContentDepth.mockImplementation(() => {
+      throw new Error('nested too deep');
+    });
+
+    await expect(execute(tool)).rejects.toThrow('nested too deep');
+    expect(postsService.checkContentDepth).toHaveBeenCalledWith([
+      { value: socialPost.postsAndComments },
+    ]);
+    expect(postsService.validatePosts).not.toHaveBeenCalled();
   });
 });

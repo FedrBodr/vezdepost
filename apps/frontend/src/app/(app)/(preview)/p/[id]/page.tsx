@@ -123,6 +123,14 @@ export default async function Auth(
                         postId={p.id}
                         content={p.content}
                       />
+                      {!!p.hiddenImages && (
+                        <div className="text-[12px] text-textItemBlur">
+                          {t(
+                            'preview_external_images_hidden',
+                            'Pictures from other sites are not shown here'
+                          )}
+                        </div>
+                      )}
                       {!!JSON.parse(p?.image || '[]').length && (
                         <div className="flex w-full gap-[10px]">
                           {JSON.parse(p?.image || '[]').map((p: any) => (

@@ -507,5 +507,7 @@
     "label_who_can_reply_to_this_post": "ვის შეუძლია პასუხის გაცემა ამ პოსტზე?",
     "delete_integration": "ინტეგრაციის წაშლა",
     "start_writing_your_post": "დაიწყეთ თქვენი პოსტის წერა წინასწარი ხედვისთვის",
-    "faq_can_i_trust_postiz_gitroom": "Შემიძლია ვენდო Vezdepost-ს?"
+    "faq_can_i_trust_postiz_gitroom": "Შემიძლია ვენდო Vezdepost-ს?",
+    "post_external_images_removed": "სხვა საიტების სურათები ტექსტიდან წაიშალა. ჯერ ატვირთეთ ისინი მედიათეკაში",
+    "preview_external_images_hidden": "სხვა საიტების სურათები აქ არ ჩანს"
 }

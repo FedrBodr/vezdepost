@@ -18,7 +18,7 @@ import {
 } from '@prisma/client';
 import { GetPostsDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.dto';
 import { GetPostsListDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.list.dto';
-import { groupBy, shuffle, uniqBy } from 'lodash';
+import { groupBy, shuffle, sumBy, uniqBy } from 'lodash';
 import { v4 as uuidv4 } from 'uuid';
 import { CreateGeneratedPostsDto } from '@gitroom/nestjs-libraries/dtos/generator/create.generated.posts.dto';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
@@ -68,11 +68,19 @@ import {
   selectPostValidationFailure,
 } from '@gitroom/nestjs-libraries/database/prisma/posts/post.validation';
 import {
+  isStoredUploadUrl,
   resolveAppOwnedLocalUploadFilePath,
   resolveLocalUploadFilePath,
 } from '@gitroom/helpers/utils/local.upload.path';
 import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
-import { postContentPlainText } from '@gitroom/helpers/utils/sanitize.post.content';
+import {
+  POST_CONTENT_MAX_DEPTH,
+  postContentDepth,
+  postContentPlainText,
+  removeForeignImages,
+  sanitizePostContent,
+} from '@gitroom/helpers/utils/sanitize.post.content';
+import { NotificationService } from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
 import { CreatePublicCommentDto } from '@gitroom/nestjs-libraries/dtos/comments/add.comment.dto';
 import { countLength } from '@gitroom/helpers/utils/count.length';
 
@@ -96,7 +104,8 @@ export class PostsService {
     private _shortLinkService: ShortLinkService,
     private _openaiService: OpenaiService,
     private _temporalService: TemporalService,
-    private _refreshIntegrationService: RefreshIntegrationService
+    private _refreshIntegrationService: RefreshIntegrationService,
+    private _notificationService: NotificationService
   ) {}
 
   searchForMissingThreeHoursPosts() {
@@ -421,6 +430,33 @@ export class PostsService {
     };
   }
 
+  // The same limit as in the quick post, called before the text is processed
+  checkContentDepth(posts: Array<{ value?: Array<{ content?: string }> }>) {
+    for (const post of Array.isArray(posts) ? posts : []) {
+      for (const item of Array.isArray(post?.value) ? post.value : []) {
+        if (
+          typeof item?.content === 'string' &&
+          postContentDepth(item.content) > POST_CONTENT_MAX_DEPTH
+        ) {
+          throw new BadRequestException(
+            'The formatting of the post is nested too deep, please simplify it'
+          );
+        }
+      }
+    }
+  }
+
+  // The text for the public preview shows the pictures of our storage only,
+  // the stored text stays as it is
+  publicPreviewContent(content: string) {
+    const { content: clean, removed } = removeForeignImages(
+      sanitizePostContent(content),
+      isStoredUploadUrl
+    );
+
+    return removed ? { content: clean, hiddenImages: removed } : { content };
+  }
+
   async mapTypeToPost(
     body: CreatePostDto,
     organization: string,
@@ -429,6 +465,7 @@ export class PostsService {
     if (!body?.posts?.every((p) => p?.integration?.id)) {
       throw new BadRequestException('All posts must have an integration id');
     }
+    this.checkContentDepth(body.posts);
 
     const mappedValues = {
       ...body,
@@ -1308,8 +1345,13 @@ export class PostsService {
     orgId: string,
     body: CreatePostDto,
     creationMethod: CreationMethod,
-    keepGroup = false
+    keepGroup = false,
+    // The text comes from the database and not from a person, save it as it is
+    keepContent = false
   ): Promise<any[]> {
+    if (!keepContent) {
+      this.checkContentDepth(body.posts);
+    }
     const batchId = uuidv4();
     const preparedPosts = await Promise.all(
       body.posts.map(async (post) => {
@@ -1327,7 +1369,13 @@ export class PostsService {
           (post.settings as any)?.__type
         );
         const removeLinks = !!provider?.stripLinks?.();
-        const messages = (post.value || []).map((item) => item.content);
+        // Pictures of other sites don't stay in the text, whatever way it came
+        const texts = (post.value || []).map((item) =>
+          keepContent
+            ? { content: item.content, removed: 0 }
+            : removeForeignImages(item.content || '', isStoredUploadUrl)
+        );
+        const messages = texts.map((item) => item.content);
         // No point shortlinking links on platforms that strip them out anyway
         const updateContent =
           !body.shortLink || removeLinks
@@ -1339,6 +1387,7 @@ export class PostsService {
 
         return {
           ...post,
+          removedImages: sumBy(texts, 'removed'),
           value: (post.value || []).map((item, index) => ({
             ...item,
             content: updateContent[index],
@@ -1359,7 +1408,7 @@ export class PostsService {
     }
 
     const postList = [];
-    for (const post of preparedPosts) {
+    for (const { removedImages, ...post } of preparedPosts) {
       const { posts } = await this._postRepository.createOrUpdatePost(
         body.type,
         orgId,
@@ -1396,7 +1445,19 @@ export class PostsService {
       postList.push({
         postId: posts[0].id,
         integration: post.integration.id,
+        ...(removedImages ? { removedImages } : {}),
       });
+    }
+
+    if (sumBy(preparedPosts, 'removedImages')) {
+      // the post is saved already, a failure here must not look like one there
+      await this._notificationService
+        .inAppNotification(
+          orgId,
+          'Pictures were removed from your post',
+          `Pictures from other sites were removed from the text of your post, upload them to the media library first: ${process.env.FRONTEND_URL}/p/${postList[0].postId}?share=true`
+        )
+        .catch((err) => {});
     }
 
     return postList;
@@ -1536,6 +1597,7 @@ export class PostsService {
       creationMethod,
       // Keep the group stable: a client may have the calendar open while the
       // settings are updated out of band, and the calendar links posts by group.
+      true,
       true
     );
 

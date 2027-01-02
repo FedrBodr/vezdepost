@@ -139,6 +139,37 @@ export const sanitizeQuickPostContent = (value: string): string =>
     ALLOWED_URI_REGEXP: /^https?:\/\//i,
   });
 
+// Takes out the pictures isStored refuses. Content without them comes back as
+// the same string, parsing and serialising it would change its spelling.
+export const removeForeignImages = (
+  value: string,
+  isStored: (src: string) => boolean
+): { content: string; removed: number } => {
+  const fragment = parseFragment(value);
+  let removed = 0;
+  const stack: Node[] = [fragment];
+  while (stack.length) {
+    const node = stack.pop()!;
+    if (!('childNodes' in node)) {
+      continue;
+    }
+    const kept = node.childNodes.filter(
+      (child) =>
+        child.nodeName !== 'img' ||
+        isStored(
+          ('attrs' in child &&
+            child.attrs.find(({ name }) => name === 'src')?.value) ||
+            ''
+        )
+    );
+    removed += node.childNodes.length - kept.length;
+    node.childNodes = kept;
+    stack.push(...kept);
+  }
+
+  return { content: removed ? serialize(fragment) : value, removed };
+};
+
 // The plain text a reviewer sees for a post item: the text nodes of the
 // sanitised HTML, in order, entities decoded. This is what anchor offsets
 // index into on both the frontend (element.textContent) and the backend.

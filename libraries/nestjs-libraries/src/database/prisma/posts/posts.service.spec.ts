@@ -17,12 +17,14 @@ const createService = ({
   integrationService = {},
   mediaService = {},
   shortLinkService = {},
+  notificationService = {},
 }: {
   repository?: object;
   integrationManager?: object;
   integrationService?: object;
   mediaService?: object;
   shortLinkService?: object;
+  notificationService?: object;
 } = {}) =>
   new PostsService(
     repository as any,
@@ -32,7 +34,8 @@ const createService = ({
     shortLinkService as any,
     {} as any,
     {} as any,
-    {} as any
+    {} as any,
+    notificationService as any
   );
 
 const createCapabilityManager = (
@@ -1184,5 +1187,194 @@ describe('PostsService.changeDate draft scheduling audit', () => {
       'DRAFT'
     );
     expect(validatePosts).not.toHaveBeenCalled();
+  });
+});
+
+describe('PostsService pictures in the text', () => {
+  const ours = '<img src="https://app.example.com/uploads/2026/12/01/a.png">';
+  const foreign = '<img src="https://other.example/b.png">';
+
+  const setup = (stored: any[] = []) => {
+    vi.stubEnv('FRONTEND_URL', 'https://app.example.com');
+    vi.stubEnv('STORAGE_PROVIDER', 'local');
+    const integration = {
+      id: 'slack-1',
+      providerIdentifier: 'slack',
+      name: 'Slack',
+      additionalSettings: '[]',
+    };
+    const repository = {
+      createOrUpdatePost: vi.fn().mockResolvedValue({
+        posts: [{ id: 'post-1', state: 'DRAFT' }],
+      }),
+      getPostById: vi.fn().mockResolvedValue(null),
+      getPost: vi.fn(async (id: string) =>
+        stored.find((post) => post.id === id)
+      ),
+      getAnchoredCommentsForPost: vi.fn().mockResolvedValue([]),
+    };
+    const notificationService = {
+      inAppNotification: vi.fn().mockResolvedValue(undefined),
+    };
+    const shortLinkService = {
+      convertTextToShortLinks: vi.fn(async (_org: string, list: string[]) => list),
+    };
+    const integrationManager = new IntegrationManager();
+    vi.spyOn(integrationManager, 'getSocialIntegration').mockReturnValue({
+      checkValidity: vi.fn().mockResolvedValue(true),
+      maxLength: () => 40_000,
+      editor: 'normal',
+    } as any);
+    const service = createService({
+      repository,
+      integrationManager,
+      integrationService: {
+        getIntegrationById: vi.fn().mockResolvedValue(integration),
+      },
+      notificationService,
+      shortLinkService,
+    });
+    vi.spyOn(service as any, 'startWorkflow').mockResolvedValue(undefined);
+    const saved = () =>
+      repository.createOrUpdatePost.mock.calls.map(([, , , post]) =>
+        post.value.map((item: any) => item.content)
+      );
+    return { service, notificationService, shortLinkService, saved, integration };
+  };
+
+  const body = (...contents: string[]) => ({
+    type: 'draft' as const,
+    shortLink: true,
+    date: '2026-12-20T12:00:00Z',
+    tags: [] as any[],
+    posts: [
+      {
+        integration: { id: 'slack-1' },
+        group: 'group-1',
+        settings: { __type: 'slack' } as any,
+        value: contents.map((content) => ({
+          id: '',
+          content,
+          delay: 0,
+          image: [] as any[],
+        })),
+      },
+    ],
+  });
+
+  it.each(['WEB', 'API', 'MCP', 'AUTOPOST', 'UNKNOWN'] as const)(
+    'saves a %s post with our pictures only and says so',
+    async (creationMethod) => {
+      const { service, saved, notificationService, shortLinkService } = setup();
+
+      const output = await service.createPost(
+        'org-1',
+        body(`<p>one</p>${ours}${foreign}`, `<p>two</p>${foreign}`),
+        creationMethod
+      );
+
+      expect(saved()).toEqual([[`<p>one</p>${ours}`, '<p>two</p>']]);
+      expect(shortLinkService.convertTextToShortLinks).toHaveBeenCalledWith(
+        'org-1',
+        [`<p>one</p>${ours}`, '<p>two</p>']
+      );
+      expect(output).toEqual([
+        { postId: 'post-1', integration: 'slack-1', removedImages: 2 },
+      ]);
+      expect(notificationService.inAppNotification).toHaveBeenCalledOnce();
+      expect(notificationService.inAppNotification.mock.calls[0][0]).toBe(
+        'org-1'
+      );
+    }
+  );
+
+  it('leaves a post without foreign pictures as it came', async () => {
+    const { service, saved, notificationService } = setup();
+    const content = `<p>a & b<br/></p>${ours}`;
+
+    await expect(
+      service.createPost('org-1', body(content), 'API')
+    ).resolves.toEqual([{ postId: 'post-1', integration: 'slack-1' }]);
+    expect(saved()).toEqual([[content]]);
+    expect(notificationService.inAppNotification).not.toHaveBeenCalled();
+  });
+
+  it('saves the post when the notification fails', async () => {
+    const { service, saved, notificationService } = setup();
+    notificationService.inAppNotification.mockRejectedValue(new Error('down'));
+
+    await service.createPost('org-1', body(`<p>x</p>${foreign}`), 'API');
+    expect(saved()).toEqual([['<p>x</p>']]);
+  });
+
+  it('refuses a post that had nothing but a foreign picture', async () => {
+    const { service, saved } = setup();
+
+    await expect(
+      service.createPost('org-1', body(`<p>${foreign}</p>`), 'AUTOPOST')
+    ).rejects.toThrow('at least one character or one image');
+    expect(saved()).toEqual([]);
+  });
+
+  it('does not touch the stored text when only the settings change', async () => {
+    const content = `<p>old</p>${foreign}`;
+    const { service, saved, notificationService } = setup([
+      {
+        id: 'post-1',
+        state: 'DRAFT',
+        content,
+        group: 'group-1',
+        publishDate: new Date('2026-12-20T12:00:00Z'),
+        settings: '{}',
+        image: '[]',
+        integration: { id: 'slack-1', providerIdentifier: 'slack' },
+        childrenPost: [],
+      },
+    ]);
+
+    await service.updatePostSettings('org-1', 'post-1', {}, 'API');
+    expect(saved()).toEqual([[content]]);
+    expect(notificationService.inAppNotification).not.toHaveBeenCalled();
+  });
+
+  const deep = '<span>'.repeat(5000) + 'x' + '</span>'.repeat(5000);
+
+  it('answers 400 to a text nested too deep', async () => {
+    const { service, saved } = setup();
+
+    await expect(
+      service.mapTypeToPost(body('<p>ok</p>', deep), 'org-1')
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      service.createPost('org-1', body(deep), 'AUTOPOST')
+    ).rejects.toMatchObject({ status: 400 });
+    expect(() => service.checkContentDepth(body(deep).posts)).toThrow(
+      'nested too deep'
+    );
+    expect(saved()).toEqual([]);
+  });
+
+  it('leaves a malformed body to the validation', () => {
+    const { service } = setup();
+
+    for (const posts of [
+      undefined,
+      [null],
+      [{ value: 'x' }],
+      [{ value: [null, { content: 1 }] }],
+    ] as any[]) {
+      expect(() => service.checkContentDepth(posts)).not.toThrow();
+    }
+  });
+
+  it('hides foreign pictures from the public preview and counts them', () => {
+    const { service } = setup();
+
+    expect(service.publicPreviewContent(`<p>x</p>${ours}`)).toEqual({
+      content: `<p>x</p>${ours}`,
+    });
+    expect(
+      service.publicPreviewContent(`<p>x</p>${ours}${foreign}`)
+    ).toEqual({ content: `<p>x</p>${ours}`, hiddenImages: 1 });
   });
 });

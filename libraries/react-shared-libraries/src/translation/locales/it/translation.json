@@ -728,6 +728,8 @@
   "edit_tag": "Modifica etichetta",
   "tag_name": "Nome",
   "post_save_failed": "Impossibile salvare il post",
+  "post_external_images_removed": "Le immagini di altri siti sono state rimosse dal testo. Caricale prima nella libreria multimediale",
+  "preview_external_images_hidden": "Le immagini di altri siti non vengono mostrate qui",
   "post_is_too_long": "il post è troppo lungo, per favore correggilo",
   "your_post_should_have_at_least_one_character_or_one_image": "Il tuo post deve contenere almeno un carattere o un'immagine.",
   "internal_edit": "Modifica interna",
