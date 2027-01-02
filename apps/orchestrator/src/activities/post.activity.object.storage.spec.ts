@@ -101,10 +101,17 @@ describe('publishing with files in two places', () => {
   });
 
   describe('getPostsList', () => {
-    it('keeps the post when the storage is down', async () => {
+    it.each([
+      ['answers 503', () => storage.fail(503)],
+      ['answers 403', () => storage.fail(403)],
+      [
+        'refuses the connection',
+        () => vi.stubEnv('OBJECT_STORAGE_ENDPOINT', 'http://127.0.0.1:1'),
+      ],
+    ])('keeps the post when the storage %s', async (_name, prepare) => {
       const { activity, repository } = harness();
       repository.getPost.mockResolvedValue(storedPost('jpg'));
-      storage.fail(503);
+      prepare();
       await expect(activity.getPostsList('org-1', 'post-1')).resolves.toEqual([
         expect.objectContaining({ id: 'post-1' }),
       ]);

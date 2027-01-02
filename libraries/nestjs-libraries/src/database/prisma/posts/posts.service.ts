@@ -632,7 +632,9 @@ export class PostsService {
               ? resolveAppOwnedLocalUploadFilePath(media.path)
               : resolveLocalUploadFilePath(media.path);
             return localFile
-              ? readOrFetch(localFile)
+              ? readOrFetch(localFile, {
+                  bodyTimeoutMs: SAFE_REMOTE_IMAGE_FETCH_BODY_TIMEOUT_MS,
+                })
               : fetchRemoteBuffer(media.url, {
                   maxBytes: SAFE_REMOTE_IMAGE_FETCH_MAX_BYTES,
                   bodyTimeoutMs: SAFE_REMOTE_IMAGE_FETCH_BODY_TIMEOUT_MS,
