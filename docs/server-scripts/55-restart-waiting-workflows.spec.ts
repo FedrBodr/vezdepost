@@ -225,13 +225,14 @@ describe('posts', () => {
   it('reads the post again right before the start', async () => {
     post('a');
     const options = deps();
-    const describe = options.client.workflow.getHandle;
+    const handle = options.client.workflow.getHandle;
     options.client.workflow.getHandle = (id: string) => ({
-      ...describe(id),
-      describe: async () => {
+      ...handle(id),
+      // the last call before the start
+      fetchHistory: async () => {
         // somebody makes it a draft after the list was read
         posts.a.state = 'DRAFT';
-        return describe(id).describe();
+        return handle(id).fetchHistory();
       },
     });
     await expect(restartPosts(options)).resolves.toMatchObject({ changed: 1 });

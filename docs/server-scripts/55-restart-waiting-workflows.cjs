@@ -170,6 +170,11 @@ async function restartPosts(options) {
       result.busy++;
       continue;
     }
+    const until = await waitsUntil(client, workflowId);
+    if (until === undefined) {
+      result.busy++;
+      continue;
+    }
     // somebody may have made it a draft since the list was read: a workflow
     // started for a draft marks it as failed
     const post = await prisma.post.findFirst({
@@ -178,11 +183,6 @@ async function restartPosts(options) {
     });
     if (!post) {
       result.changed++;
-      continue;
-    }
-    const until = await waitsUntil(client, workflowId);
-    if (until === undefined) {
-      result.busy++;
       continue;
     }
     if (Math.abs(until - post.publishDate.getTime()) > DATE_TOLERANCE) {
