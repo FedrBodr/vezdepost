@@ -44,6 +44,11 @@ sysctl -w net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1
 # diagnosis: a v4-only domain works while a dual-stack one hangs
 ```
 
+**Vezdepost:** once `media.vezdepost.ru` has an AAAA record to this server
+(VEZ-33), Facebook, Instagram and Threads download post files over IPv6.
+Turning IPv6 off then stops posts with files there. First return the direct
+links: `docs/server-scripts/55-meta-media-host.sh links off`.
+
 If offload-off + IPv6-off still isn't enough, try `ip link set eth0 mtu 1280`
 (revert to 1500 once stable).
 
