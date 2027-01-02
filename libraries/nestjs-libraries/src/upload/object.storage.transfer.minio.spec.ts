@@ -72,6 +72,8 @@ describe.skipIf(!endpoint)('the transfer to a real S3', () => {
       queue: async () => queue,
       // the time of an object is the time of the storage
       syncMarginMs: 0,
+      // as many passes as a slow connection would need
+      sliceMs: 20_000,
     });
   const wait = (ms: number) =>
     new Promise((resolve) => setTimeout(resolve, ms));

@@ -217,11 +217,13 @@ export async function describeObject(
 }
 
 // The whole object, read without the disk and without a signed link. Breaks off
-// with an error when the storage does, never ends early.
+// with an error when the storage does, never ends early. Tells when the object
+// that is being read was put there.
 export async function* readObject(
   key: string,
   timeoutMs: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onStoredAt?: (at: number) => void
 ): AsyncGenerator<Buffer> {
   const { client, bucket } = objectStorage();
   let body: Readable | undefined;
@@ -231,6 +233,7 @@ export async function* readObject(
       new GetObjectCommand({ Bucket: bucket, Key: key }),
       { abortSignal }
     );
+    onStoredAt?.(found.LastModified?.getTime() ?? Infinity);
     body = found.Body as Readable;
     // stays also after the reading: an error without a listener ends the process
     body.on('error', () => undefined);

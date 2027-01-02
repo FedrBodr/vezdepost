@@ -78,6 +78,9 @@ const SYNC_MARGIN_MS = HOUR;
 const RETURN_BEFORE_MS = 3 * DAY;
 // and as long after, as the sweep for missing posts looks back
 const RETURN_LATE_MS = 2 * DAY;
+// Every download is paid for
+const RETURN_BROKEN_AGAIN_MS = 30 * MINUTE;
+const RETURN_DAMAGED_AGAIN_MS = DAY;
 const RETURN_FREE_BYTES = 10 * GIB;
 const RETURN_ALL_FREE_BYTES = 15 * GIB;
 // Inside of the uploads, or a file could not get its name in one step
@@ -200,6 +203,8 @@ type Status = {
   queueUnknownSince?: number;
   // files of the nearest posts that are not on the disk, since when
   queueMissing?: Record<string, number>;
+  // files that came broken, and when they may be downloaded again
+  queueBroken?: Record<string, number>;
   // posts whose files were not brought back to keep some space
   returnsStopped?: number;
   postsWithoutFile?: string[];
@@ -489,15 +494,17 @@ export class ObjectStorageTransfer {
 
     let more = false;
     try {
-      await this.finishReturns();
-      await this.finishRemovals(pass.proceed);
+      const returnsFinished = await this.finishReturns();
+      const finished =
+        (await this.finishRemovals(pass.proceed)) && returnsFinished;
       if (mode.kind !== 'off') {
         await this.prepareErasing(pass);
         const posts = await this.readQueue(pass);
         if (posts) await this.returnQueued(pass, posts);
         more = await this.copyAll(pass);
       }
-      delete status.failingSince;
+      if (finished) delete status.failingSince;
+      else status.failingSince ||= new Date(startedAt).toISOString();
     } catch (error) {
       if (signal.aborted) return { more: false };
       if (error instanceof PassStopped) {
@@ -581,7 +588,8 @@ export class ObjectStorageTransfer {
 
   // A copy that was on its way when the file was removed can land on top of the
   // empty object, and the process that sent it may be gone
-  private async finishRemovals(proceed: () => Promise<void>) {
+  private async finishRemovals(proceed: () => Promise<void>): Promise<boolean> {
+    let failures = 0;
     const prefix = removedObjectKey('');
     const keys = new Set<string>();
     let cursor = '0';
@@ -602,12 +610,23 @@ export class ObjectStorageTransfer {
       if (!removedAt || checkedAt! - removedAt > REMOVAL_SETTLES_MS) return;
       await proceed();
       const now = Date.now();
-      const object = await describeObject(key);
-      if (object?.size && !this.isRestored(object, removedAt)) {
-        await replaceObjectWithEmpty(key);
+      try {
+        const object = await describeObject(key);
+        if (object?.size && !this.isRestored(object, removedAt)) {
+          await replaceObjectWithEmpty(key);
+        }
+        this._removalsChecked.set(key, now);
+      } catch (error) {
+        // the next pass tries it again; one file does not stop the others
+        if (
+          !(error instanceof ObjectStorageUnavailableError) ||
+          ++failures >= FAILURES_IN_A_DAY
+        ) {
+          throw error;
+        }
       }
-      this._removalsChecked.set(key, now);
     });
+    return !failures;
   }
 
   // restore-object has brought it back after the removal
@@ -652,21 +671,28 @@ export class ObjectStorageTransfer {
 
   // A pass died between giving a file its name and making sure that nobody has
   // removed it meanwhile. Done in the mode "off" too.
-  private async finishReturns() {
+  private async finishReturns(): Promise<boolean> {
     const keys = await this.readReturning();
+    const unknown: string[] = [];
     for (const key of keys) {
       if (objectStorageKey(this.pathOf(key)) !== key) continue;
-      if ((await this.findObject(key)).removed) {
-        await removeLocalUploadFile(this.pathOf(key));
+      try {
+        if ((await this.findObject(key)).removed) {
+          await removeLocalUploadFile(this.pathOf(key));
+        }
+      } catch (error) {
+        if (!(error instanceof ObjectStorageUnavailableError)) throw error;
+        unknown.push(key);
       }
     }
-    if (keys.length) await this.writeNote('returning.json', []);
+    if (keys.length) await this.writeNote('returning.json', unknown);
 
     const drafts = this.pathOf(RETURNING);
     for (const { name } of await readEntries(drafts)) {
       const { mtimeMs } = await lstat(join(drafts, name));
       if (Date.now() - mtimeMs > HOUR) await rm(join(drafts, name));
     }
+    return !unknown.length;
   }
 
   // Brings a file from the storage to the disk. The file gets its name only as
@@ -763,32 +789,51 @@ export class ObjectStorageTransfer {
     status.returnsStopped = 0;
     const withoutFile = new Set<string>();
     const stopped = new Set<string>();
+    const broken = Object.fromEntries(
+      Object.entries(status.queueBroken ?? {}).filter(
+        ([key, until]) => needed.has(key) && until > startedAt
+      )
+    );
+    status.queueBroken = broken;
+    let failures = 0;
     for (const [key, ids] of needed) {
+      if (broken[key] || failures >= FAILURES_IN_A_DAY) continue;
       if (stopped.size || pass.isOver()) {
         if (stopped.size) ids.forEach((id) => stopped.add(id));
         continue;
       }
       await pass.proceed();
-      const { object } = await this.findObject(key);
-      if (!object) {
-        ids.forEach((id) => withoutFile.add(id));
-        delete missing[key];
-        continue;
-      }
-      if ((await this._freeBytes()) - object.size < RETURN_FREE_BYTES) {
-        ids.forEach((id) => stopped.add(id));
-        continue;
-      }
-      pass.worked++;
+      let read = 0;
       try {
-        const outcome = await this.bringBack(key, signal, (bytes) =>
-          this.countRead(status, bytes)
-        );
+        const { object } = await this.findObject(key);
+        if (!object) {
+          ids.forEach((id) => withoutFile.add(id));
+          delete missing[key];
+          continue;
+        }
+        if ((await this._freeBytes()) - object.size < RETURN_FREE_BYTES) {
+          ids.forEach((id) => stopped.add(id));
+          continue;
+        }
+        pass.worked++;
+        const outcome = await this.bringBack(key, signal, (bytes) => {
+          read += bytes;
+          this.countRead(status, bytes);
+        });
+        failures = 0;
         if (outcome === 'removed') ids.forEach((id) => withoutFile.add(id));
         delete missing[key];
       } catch (error) {
+        if (signal.aborted) throw new PassStopped();
         // the alert about a missing file tells the rest
-        if (!(error instanceof DamagedObjectError)) throw error;
+        if (error instanceof DamagedObjectError) {
+          broken[key] = startedAt + RETURN_DAMAGED_AGAIN_MS;
+        } else if (error instanceof ObjectStorageUnavailableError) {
+          failures++;
+          if (read) broken[key] = startedAt + RETURN_BROKEN_AGAIN_MS;
+        } else {
+          throw error;
+        }
       }
     }
     status.postsWithoutFile = [...withoutFile];
@@ -1107,13 +1152,17 @@ export class ObjectStorageTransfer {
           age >= pass.erase.keepMs &&
           (!mode.day || mode.day === day) &&
           (!mode.olderThanDays || age >= mode.olderThanDays * DAY) &&
-          object.storedAt + this._syncMarginMs < pass.erase.syncedAt &&
+          this.isInCopy(object.storedAt, pass.erase.syncedAt) &&
           failures < FAILURES_IN_A_DAY
         ) {
           await pass.proceed();
           pass.worked++;
           try {
-            const outcome = await this.eraseFile(file, pass);
+            const outcome = await this.eraseFile(
+              file,
+              pass,
+              pass.erase.syncedAt
+            );
             taken();
             if (outcome === 'changed') changed.add(file.name);
             if (outcome !== 'kept') return;
@@ -1182,25 +1231,36 @@ export class ObjectStorageTransfer {
     };
   }
 
+  private isInCopy(storedAt: number, syncedAt: number) {
+    return storedAt + this._syncMarginMs < syncedAt;
+  }
+
   // The one place where a file leaves the disk for being in the storage: only
   // after all of it was read from there and is the same as here right now
   private async eraseFile(
     { key, size, mtimeMs }: DiskFile,
-    pass: Pass
+    pass: Pass,
+    syncedAt: number
   ): Promise<'erased' | 'changed' | 'kept'> {
     // removeFile is at work, it does the rest
     if (await this.removedAt(key)) return 'kept';
     const path = this.pathOf(key);
     const there = createHash('sha256');
+    let storedAt = Infinity;
     for await (const chunk of readObject(
       key,
       sendingTimeoutMs(size),
-      pass.signal
+      pass.signal,
+      (at) => {
+        storedAt = at;
+      }
     )) {
       await this._pace(chunk.length);
       this.countRead(pass.status, chunk.length);
       there.update(chunk);
     }
+    // the list it was chosen by can be older than the object
+    if (!this.isInCopy(storedAt, syncedAt)) return 'kept';
     const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
     try {
       const here = createHash('sha256');
@@ -1371,6 +1431,7 @@ export class ObjectStorageTransfer {
           status.returnsStopped &&
           `На диске мало места, файлы постов на него не возвращаются. Постов: ${status.returnsStopped}, они прочитают хранилище`,
         space:
+          mode.kind === 'move' &&
           this.isLittleSpace(status, now) &&
           'На диске меньше 5 ГБ дольше часа: загрузки стираются с диска через час, если они есть в копии хранилища',
         synced:

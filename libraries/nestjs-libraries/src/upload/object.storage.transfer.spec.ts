@@ -833,6 +833,29 @@ describe('ObjectStorageTransfer', () => {
       isGone(key);
     });
 
+    it('does not stop the others when it cannot be finished', async () => {
+      const bad = `${OLD}/${newName()}`;
+      const good = `${OLD}/${newName()}`;
+      for (const key of [bad, good]) {
+        storage.put(key, 'picture');
+        await ioRedis.set(removedObjectKey(key), Date.now(), 'EX', 1000);
+      }
+      const fresh = onDisk(`${TODAY}/${newName()}`);
+      storage.state.intercept = (req, res) =>
+        req.method === 'HEAD' &&
+        req.url!.includes(bad) &&
+        !!res.writeHead(403).end();
+      await transfer().run();
+      isGone(good);
+      expect(storage.objects.has(fresh)).toBe(true);
+      // and it is not forgotten
+      expect(status().failingSince).toBeTruthy();
+      storage.state.intercept = undefined;
+      await transfer().run();
+      isGone(bad);
+      expect(status().failingSince).toBeUndefined();
+    });
+
     it('is asked about for an hour, and not all day', async () => {
       const key = `${OLD}/${newName()}`;
       await remove(key);
@@ -1022,6 +1045,19 @@ describe('ObjectStorageTransfer', () => {
         expect(isOnDisk(key)).toBe(true);
       });
 
+      it('asks the object itself for its time, the list can be old', async () => {
+        const key = both();
+        storage.state.beforeAnswer = (method, name) => {
+          // put there again after the list, so the copy of the bucket lacks it
+          if (method === 'GET' && name === key) {
+            storage.objects.get(key)!.storedAt = new Date();
+          }
+        };
+        await mover().run();
+        expect(isOnDisk(key)).toBe(true);
+        expect(status()).toMatchObject({ mismatched: 0 });
+      });
+
       it('asks for the mode once more after the file is read', async () => {
         const key = both();
         storage.state.beforeAnswer = (method, name) => {
@@ -1202,6 +1238,9 @@ describe('ObjectStorageTransfer', () => {
           true,
         ]);
         expect(status().alerts.space).toBeTruthy();
+        mode('copy');
+        await one.run();
+        expect(status().alerts.space).toBeUndefined();
       });
     });
 
@@ -1316,6 +1355,64 @@ describe('ObjectStorageTransfer', () => {
         expect(status().alerts.missing).toMatch(/1/);
       });
 
+      it('does not pay for a spoiled file every five minutes', async () => {
+        const key = inStorage(`${OLD}/${newName()}`, 'picture');
+        storage.objects.get(key)!.headers!['x-amz-meta-sha256'] = 'another';
+        queue = [post(key)];
+        await mover().run();
+        await mover().run();
+        await mover().run();
+        expect(gets()).toHaveLength(1);
+        const now = Date.now();
+        vi.spyOn(Date, 'now').mockReturnValue(now + DAY);
+        queue = [post(key)];
+        await mover().run();
+        expect(gets()).toHaveLength(2);
+      });
+
+      it('waits for half an hour after a broken download, not after a refusal', async () => {
+        const key = inStorage(`${OLD}/${newName()}`, 'a'.repeat(100_000));
+        queue = [post(key)];
+        let half = true;
+        storage.state.intercept = (req, res) => {
+          if (req.method !== 'GET' || !req.url!.includes(key)) return false;
+          if (!half) return !!res.writeHead(500).end();
+          res.writeHead(200, { 'Content-Length': 100_000 });
+          res.write('a'.repeat(50_000), () => res.destroy());
+          return true;
+        };
+        await mover().run();
+        half = false;
+        const broken = gets().length;
+        await mover().run();
+        expect(gets().length).toBe(broken);
+
+        const now = Date.now();
+        vi.spyOn(Date, 'now').mockReturnValue(now + 31 * 60_000);
+        queue = [post(key)];
+        await mover().run();
+        expect(gets().length).toBeGreaterThan(broken);
+        expect(isOnDisk(key)).toBe(false);
+        storage.state.intercept = undefined;
+        await mover().run();
+        expect(isOnDisk(key)).toBe(true);
+      });
+
+      it('goes on when one of the files is refused', async () => {
+        const bad = inStorage(`${OLD}/${newName()}`);
+        const good = inStorage(`${OLD}/${newName()}`);
+        const fresh = onDisk(`${TODAY}/${newName()}`);
+        queue = [post(bad, HOUR), post(good, 2 * HOUR, 'post-2')];
+        storage.state.intercept = (req, res) =>
+          ['GET', 'HEAD'].includes(req.method!) &&
+          req.url!.includes(bad) &&
+          !!res.writeHead(403).end();
+        await mover().run();
+        expect(isOnDisk(good)).toBe(true);
+        expect(storage.objects.has(fresh)).toBe(true);
+        expect(Object.keys(status().queueMissing)).toEqual([bad]);
+      });
+
       it('never shows a half of a file under its name', async () => {
         const key = inStorage(`${OLD}/${newName()}`, 'a'.repeat(100_000));
         queue = [post(key)];
@@ -1405,6 +1502,38 @@ describe('ObjectStorageTransfer', () => {
           expect(storage.objects.get(key)!.body).toHaveLength(0);
         },
         60_000
+      );
+
+      // removeFile has looked at the disk for the last time, and only then the
+      // file gets its name
+      it.each(['goes on', 'dies'])(
+        'is gone when it goes right before the name, and the pass %s',
+        async (fate) => {
+          const key = inStorage(`${OLD}/${newName()}`);
+          queue = [post(key)];
+          const one = mover() as any;
+          const note = one.noteReturning.bind(one);
+          vi.spyOn(one, 'noteReturning').mockImplementationOnce(
+            async (change: any) => {
+              await note(change);
+              await remove(key);
+              if (fate === 'dies') {
+                vi.spyOn(one, 'findObject').mockRejectedValueOnce(
+                  new Error('the process is gone')
+                );
+              }
+            }
+          );
+          if (fate === 'dies') {
+            await expect(one.run()).rejects.toThrow('gone');
+            expect(isOnDisk(key)).toBe(true);
+            await mover().run();
+          } else {
+            await one.run();
+          }
+          expect(isOnDisk(key)).toBe(false);
+          expect(storage.objects.get(key)!.body).toHaveLength(0);
+        }
       );
 
       it.each([
