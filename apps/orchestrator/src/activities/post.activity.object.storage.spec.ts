@@ -32,6 +32,8 @@ const storedPost = (extension: string) => ({
   integration,
 });
 
+const realTimeout = setTimeout;
+
 describe('publishing with files in two places', () => {
   let uploads: string;
   let storage: Awaited<ReturnType<typeof startObjectStorage>>;
@@ -101,10 +103,17 @@ describe('publishing with files in two places', () => {
   });
 
   describe('getPostsList', () => {
-    it('keeps the post when the storage is down', async () => {
+    it.each([
+      ['answers 503', () => storage.fail(503)],
+      ['answers 403', () => storage.fail(403)],
+      [
+        'refuses the connection',
+        () => vi.stubEnv('OBJECT_STORAGE_ENDPOINT', 'http://127.0.0.1:1'),
+      ],
+    ])('keeps the post when the storage %s', async (_name, prepare) => {
       const { activity, repository } = harness();
       repository.getPost.mockResolvedValue(storedPost('jpg'));
-      storage.fail(503);
+      prepare();
       await expect(activity.getPostsList('org-1', 'post-1')).resolves.toEqual([
         expect.objectContaining({ id: 'post-1' }),
       ]);
@@ -128,6 +137,18 @@ describe('publishing with files in two places', () => {
       await vi.advanceTimersByTimeAsync(1_000);
       await new Promise((done) => setImmediate(done));
     }
+  };
+  // The clock only moves until there is nothing to wait for: a request that is
+  // on its way must not run into its deadline on a slow machine
+  const passUntil = async (ready: () => boolean, publishing: Promise<any>) => {
+    let settled = false;
+    const settle = () => (settled = true);
+    publishing.then(settle, settle);
+    while (!ready() && !settled) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      await new Promise((done) => realTimeout(done, 20));
+    }
+    return publishing;
   };
   const freezeTime = () =>
     vi.useFakeTimers({
@@ -180,8 +201,7 @@ describe('publishing with files in two places', () => {
     expect(provider.post).not.toHaveBeenCalled();
     mkdirSync(dirname(join(uploads, key('jpg'))), { recursive: true });
     writeFileSync(join(uploads, key('jpg')), 'picture');
-    await pass(30);
-    await publishing;
+    await passUntil(() => false, publishing);
     expect(provider.post).toHaveBeenCalledOnce();
   });
 
@@ -216,9 +236,9 @@ describe('publishing with files in two places', () => {
     const publishing = activity.postSocial(integration, [
       storedPost('png') as any,
     ]);
-    // sharp works on its own threads
-    while (!provider.post.mock.calls.length) await pass(1);
-    await publishing;
+    const reads = () =>
+      storage.requests.filter(({ method }) => method === 'GET').length;
+    await passUntil(() => reads() > 2, publishing);
     const [{ media }] = provider.post.mock.calls[0][2];
     expect(media[0].path).toMatch(/\.jpg$/);
     vi.useRealTimers();

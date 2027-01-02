@@ -20,7 +20,10 @@ import {
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { authorizeMediaSource } from '@gitroom/helpers/utils/media.source';
-import { ObjectStorageUnavailableError } from '@gitroom/helpers/utils/object.storage';
+import {
+  isObjectStorageUnavailable,
+  ObjectStorageUnavailableError,
+} from '@gitroom/helpers/utils/object.storage';
 import {
   collectPublicationMediaSourcePaths,
   collectPublicationThreadMediaSourcePaths,
@@ -281,13 +284,20 @@ export class PostActivity {
           integration.providerIdentifier
         );
 
-        return getIntegration.comment(
-          integration.internalId,
-          postId,
-          lastPostId,
-          integration.token,
-          await this.preparePostDetails(integration, posts, getIntegration),
-          integration
+        const mappedPosts = await this.preparePostDetails(
+          integration,
+          posts,
+          getIntegration
+        );
+        return this.publishOnce(integration, () =>
+          getIntegration.comment(
+            integration.internalId,
+            postId,
+            lastPostId,
+            integration.token,
+            mappedPosts,
+            integration
+          )
         );
       })
     );
@@ -392,24 +402,45 @@ export class PostActivity {
     );
 
     setHeartbeatDetails(`${integration.providerIdentifier}: publish`);
-    const postNow =
+    const postNow = await this.publishOnce(integration, () =>
       allowPending && getIntegration.postPending
-        ? await getIntegration.postPending(
+        ? getIntegration.postPending(
             integration.internalId,
             integration.token,
             mappedPosts,
             integration
           )
-        : await getIntegration.post(
+        : getIntegration.post(
             integration.internalId,
             integration.token,
             mappedPosts,
             integration
-          );
+          )
+    );
 
     // Streak reminders are per user (PersonalStreakReminderStarter), so the
     // organization-wide streakWorkflowV2 is intentionally not started here.
     return postNow;
+  }
+
+  // The workflow repeats a publish that failed for an unknown reason. Once the
+  // platform was called a part of the post may be out, so a file that could not
+  // be read from the storage ends the post instead.
+  private async publishOnce<T>(
+    integration: Integration,
+    publish: () => Promise<T>
+  ): Promise<T> {
+    try {
+      return await publish();
+    } catch (error) {
+      if (!isObjectStorageUnavailable(error)) throw error;
+      throw new BadBody(
+        integration.providerIdentifier,
+        JSON.stringify({ error: 'The file storage is unavailable' }),
+        Buffer.from('{}'),
+        'We could not read a file while the post was being published, so it may be out only in part. Please check the channel before you post it again'
+      );
+    }
   }
 
   // Repeats what only reads the files while their storage does not answer. Runs

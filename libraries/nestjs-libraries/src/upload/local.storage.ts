@@ -8,14 +8,17 @@ import {
   removeLocalUploadFile,
   uploadObjectKey,
 } from '@gitroom/helpers/utils/media.source';
-import { replaceObjectWithEmpty } from '@gitroom/helpers/utils/object.storage';
+import {
+  ObjectStorageUnavailableError,
+  replaceObjectWithEmpty,
+} from '@gitroom/helpers/utils/object.storage';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { parseDataUrl } from '@gitroom/nestjs-libraries/upload/data.url';
 import { QUICKTIME_MIME } from '@gitroom/helpers/utils/quicktime.constants';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { fileTypeFromBuffer } = require('file-type');
 
-const LOCAL_STORAGE_ALLOWED_MIME = new Set<string>([
+export const LOCAL_STORAGE_ALLOWED_MIME = new Set<string>([
   'image/jpeg',
   'image/png',
   'image/gif',
@@ -35,6 +38,29 @@ const LOCAL_STORAGE_ALLOWED_MIME = new Set<string>([
 // else tells a deleted file from a moved one.
 const REMOVED_OBJECT_SECONDS = 24 * 60 * 60;
 export const removedObjectKey = (key: string) => `objectStorageRemoved:${key}`;
+// Redis itself waits for a lost connection forever
+const MARK_TIMEOUT_MS = 5_000;
+
+async function markRemoved(key: string) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      ioRedis.set(
+        removedObjectKey(key),
+        Date.now(),
+        'EX',
+        REMOVED_OBJECT_SECONDS
+      ),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(reject, MARK_TIMEOUT_MS);
+      }),
+    ]);
+  } catch {
+    throw new ObjectStorageUnavailableError('the mark was not saved');
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export class LocalStorage implements IUploadProvider {
   constructor(private uploadDirectory: string) {}
@@ -162,12 +188,7 @@ export class LocalStorage implements IUploadProvider {
       return true;
     }
 
-    await ioRedis.set(
-      removedObjectKey(key),
-      Date.now(),
-      'EX',
-      REMOVED_OBJECT_SECONDS
-    );
+    await markRemoved(key);
     // also when there is no object: an empty one keeps out a late copy
     await replaceObjectWithEmpty(key);
     // the file could have been returned to the disk in between

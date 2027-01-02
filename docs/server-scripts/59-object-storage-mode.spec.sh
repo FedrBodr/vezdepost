@@ -91,11 +91,15 @@ synced '{"startedAt":"2026-99-13T01:00:00Z","files":2,"bytes":12}'; refuse 'an i
 synced "{\"startedAt\":\"$(utc -1 | tr -d Z)\",\"files\":2,\"bytes\":12}"; refuse 'not UTC'
 synced "{\"startedAt\":\"$(utc 1)\",\"files\":2,\"bytes\":12}"; refuse 'the future'
 synced "{\"startedAt\":\"$(utc -73)\",\"files\":2,\"bytes\":12}"; refuse 'older than three days'
+# This version of the transfer does not remove files from the disk, so "move"
+# must not even be written.
 good_sync
-run_case move || fail "dry move: $(cat "$CASE/output")"
-[[ $(mode) == none ]] || fail 'a dry run has written move'
-APPLY=1 run_case move older-than=30 || fail "move: $(cat "$CASE/output")"
-[[ $(mode) == $'move\nolder-than=30' ]] || fail 'move is not written'
+for apply in 0 1; do
+  if APPLY=$apply run_case move older-than=30; then fail 'move accepted'; fi
+  [[ $(mode) == none ]] || fail 'move is written'
+  grep -q 'does not remove files from the disk yet' "$CASE/output" || fail "no reason: $(cat "$CASE/output")"
+done
+APPLY=1 run_case copy || fail 'copy after a refused move'
 
 # Before an older image: the transfer off first, then its process.
 run_case stop-workflow || fail 'dry stop'

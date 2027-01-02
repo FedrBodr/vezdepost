@@ -2,6 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import * as fsPromises from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { Readable } from 'node:stream';
+import FormData from 'form-data';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   InvalidMediaSourceError,
@@ -190,9 +192,50 @@ describe('media source in two places', () => {
     await expect(
       readMediaSourceBuffer(URL_OF_KEY, { idleTimeoutMs: 50 })
     ).rejects.toBeInstanceOf(ObjectStorageUnavailableError);
-    await expect(readStream(URL_OF_KEY, { idleTimeoutMs: 50 })).rejects.toThrow(
-      /idle timeout/
-    );
+    await expect(
+      readStream(URL_OF_KEY, { idleTimeoutMs: 50 })
+    ).rejects.toBeInstanceOf(ObjectStorageUnavailableError);
+  });
+
+  it('gives up on a body that comes too slowly', async () => {
+    storage.state.intercept = (_req, res) => {
+      res.writeHead(200, { 'Content-Length': 1_000 });
+      const drops = setInterval(() => res.write('.'), 10);
+      res.on('close', () => clearInterval(drops));
+      return true;
+    };
+    for (const read of [readMediaSourceBuffer, readStream]) {
+      await expect(
+        read(URL_OF_KEY, { bodyTimeoutMs: 100 })
+      ).rejects.toBeInstanceOf(ObjectStorageUnavailableError);
+    }
+  });
+
+  it('gives a form the name and the length of a file of the disk', async () => {
+    onDisk('from disk');
+    const consume = async ({ stream }: MediaSourceStream) => {
+      const form = new FormData();
+      form.append('file', stream);
+      const length = await new Promise<number>((done, fail) =>
+        form.getLength((error, size) => (error ? fail(error) : done(size)))
+      );
+      const [header] = (form as any)._streams;
+      return [
+        /filename="([^"]+)"/.exec(header)?.[1],
+        length - header.length - (form as any)._lastBoundary().length - 2,
+      ];
+    };
+    const name = KEY.split('/').pop();
+    await expect(
+      withMediaSourceStream(URL_OF_KEY, {}, consume)
+    ).resolves.toEqual([name, 9]);
+    await expect(
+      withMediaSourceRange(
+        URL_OF_KEY,
+        { start: 1, end: 3, totalSize: 9 },
+        consume
+      )
+    ).resolves.toEqual([name, 3]);
   });
 
   it('does not take an error of the reader for an error of the storage', async () => {
@@ -213,6 +256,89 @@ describe('media source in two places', () => {
       })
     ).rejects.toBe(refused);
     expect(storage.requests).toEqual([]);
+  });
+
+  describe('a stream that nobody waits for', () => {
+    const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    // an error without a listener ends the whole process
+    const fatal = async (scenario: () => Promise<unknown>) => {
+      const caught: unknown[] = [];
+      const events = ['uncaughtException', 'unhandledRejection'] as const;
+      const listeners = events.map((event) => process.listeners(event as any));
+      for (const event of events) {
+        process.removeAllListeners(event);
+        process.on(event as any, (error: unknown) => caught.push(error));
+      }
+      try {
+        await scenario().catch(() => undefined);
+        await pause(100);
+      } finally {
+        events.forEach((event, index) => {
+          process.removeAllListeners(event);
+          for (const listener of listeners[index]) {
+            process.on(event as any, listener as any);
+          }
+        });
+      }
+      return caught;
+    };
+    // sends a half, then breaks the connection, or goes on when it must not
+    const half = (then: 'breaks' | 'goes on') => {
+      storage.state.intercept = (_req, res) => {
+        res.writeHead(200, { 'Content-Length': 1_000_000 });
+        res.write(Buffer.alloc(200_000));
+        const more = setInterval(() => res.write('more'), 5);
+        res.on('close', () => clearInterval(more));
+        if (then === 'breaks') setTimeout(() => res.destroy(), 30);
+        return true;
+      };
+    };
+
+    it.each([
+      [
+        'left while it was read',
+        'goes on',
+        async (stream: Readable) => {
+          stream.resume();
+        },
+      ],
+      [
+        'left with an error while it was read',
+        'goes on',
+        async (stream: Readable) => {
+          stream.resume();
+          throw new Error('the platform refused');
+        },
+      ],
+      ['left without reading', 'breaks', async () => undefined],
+      [
+        'not read yet when the storage broke off',
+        'breaks',
+        async () => {
+          await pause(80);
+        },
+      ],
+      [
+        'read without a listener when the storage broke off',
+        'breaks',
+        async (stream: Readable) => {
+          stream.resume();
+          await pause(80);
+        },
+      ],
+    ] as const)(
+      'does not end the process: %s',
+      async (_name, then, consume) => {
+        half(then);
+        await expect(
+          fatal(() =>
+            withMediaSourceStream(URL_OF_KEY, {}, ({ stream }) =>
+              consume(stream)
+            )
+          )
+        ).resolves.toEqual([]);
+      }
+    );
   });
 
   it('refuses a range the storage answers differently', async () => {

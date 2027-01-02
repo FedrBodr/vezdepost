@@ -100,6 +100,10 @@ if (mode === "move") {
 docker exec postiz node -e "$show" "$CONFIG_DIR" "$UPLOADS_DIR" "$mode" "$scope" < /dev/null
 
 [[ "$mode" != status ]] || exit 0
+if [[ "$mode" == move ]]; then
+  echo '"move" is refused: this version does not remove files from the disk yet. Nothing was changed; "copy" works' >&2
+  exit 6
+fi
 if [[ "$APPLY" != 1 ]]; then
   echo "Nothing was changed. Repeat with APPLY=1 for: $*"
   exit 0
