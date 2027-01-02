@@ -980,7 +980,9 @@ export class ClippingService {
                     {
                       id: makeId(10),
                       delay: 0,
-                      content: clip.content,
+                      content: this._postsService.cleanContent(
+                        clip.content || ''
+                      ),
                       image: [
                         {
                           id: clip.mediaId || makeId(10),

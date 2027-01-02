@@ -1,5 +1,5 @@
 import DOMPurify from 'isomorphic-dompurify';
-import { parseFragment, serialize } from 'parse5';
+import { parse, parseFragment, serialize } from 'parse5';
 import type { Node } from 'parse5';
 
 const ALLOWED_TAGS = [
@@ -111,7 +111,11 @@ export const POST_CONTENT_MAX_DEPTH = 32;
 export const postContentDepth = (value: string): number => {
   let max = 0;
   const stack: Array<{ node: Node; depth: number }> = [
-    { node: parseFragment(value), depth: 0 },
+    // read the way DOMPurify reads it: as the body of a whole document
+    {
+      node: parse(`<remove></remove>${value}`, { scriptingEnabled: false }),
+      depth: 0,
+    },
   ];
   while (stack.length) {
     const { node, depth } = stack.pop()!;
@@ -121,8 +125,12 @@ export const postContentDepth = (value: string): number => {
         stack.push({ node: child, depth: depth + 1 });
       }
     }
+    if ('content' in node) {
+      stack.push({ node: node.content as Node, depth: depth + 1 });
+    }
   }
-  return max;
+  // without html and body
+  return max - 2;
 };
 
 // The phone quick post only has the mobile panel's markup: paragraphs, line
@@ -138,6 +146,37 @@ export const sanitizeQuickPostContent = (value: string): string =>
     ALLOW_DATA_ATTR: false,
     ALLOWED_URI_REGEXP: /^https?:\/\//i,
   });
+
+// Takes out the pictures isStored refuses. Content without them comes back as
+// the same string, parsing and serialising it would change its spelling.
+export const removeForeignImages = (
+  value: string,
+  isStored: (src: string) => boolean
+): { content: string; removed: number } => {
+  const fragment = parseFragment(value);
+  let removed = 0;
+  const stack: Node[] = [fragment];
+  while (stack.length) {
+    const node = stack.pop()!;
+    if (!('childNodes' in node)) {
+      continue;
+    }
+    const kept = node.childNodes.filter(
+      (child) =>
+        child.nodeName !== 'img' ||
+        isStored(
+          ('attrs' in child &&
+            child.attrs.find(({ name }) => name === 'src')?.value) ||
+            ''
+        )
+    );
+    removed += node.childNodes.length - kept.length;
+    node.childNodes = kept;
+    stack.push(...kept);
+  }
+
+  return { content: removed ? serialize(fragment) : value, removed };
+};
 
 // The plain text a reviewer sees for a post item: the text nodes of the
 // sanitised HTML, in order, entities decoded. This is what anchor offsets

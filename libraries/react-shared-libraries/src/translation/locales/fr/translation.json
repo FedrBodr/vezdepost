@@ -728,6 +728,8 @@
   "edit_tag": "Modifier le tag",
   "tag_name": "Nom",
   "post_save_failed": "Impossible d’enregistrer l’article",
+  "post_external_images_removed": "Les images d’autres sites ont été retirées du texte. Importez-les d’abord dans la médiathèque",
+  "preview_external_images_hidden": "Les images d’autres sites ne sont pas affichées ici",
   "post_is_too_long": "le message est trop long, veuillez le corriger",
   "your_post_should_have_at_least_one_character_or_one_image": "Votre publication doit contenir au moins un caractère ou une image.",
   "internal_edit": "Modification interne",

@@ -65,6 +65,7 @@ export class PublicController {
     return (await this._postsService.getPostsRecursively(id, true)).map(
       ({ childrenPost, batchId, ...p }) => ({
         ...p,
+        ...this._postsService.publicPreviewContent(p.content),
         ...(p.integration
           ? {
               integration: {

@@ -5,6 +5,7 @@ const org = { id: 'org-1' } as any;
 
 function createController(validation: any[]) {
   const postsService = {
+    checkContentDepth: vi.fn(),
     validatePosts: vi.fn().mockResolvedValue(validation),
     mapTypeToPost: vi.fn().mockImplementation(async (body) => ({
       ...body,
@@ -101,5 +102,21 @@ describe('PostsController.createPost shared content validation', () => {
 
     expect(postsService.mapTypeToPost).toHaveBeenCalledTimes(1);
     expect(postsService.createPost).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('PostsController.validatePosts', () => {
+  it('checks the nesting before the text is validated', async () => {
+    const { controller, postsService } = createController([]);
+    postsService.checkContentDepth.mockImplementation(() => {
+      throw new Error('nested too deep');
+    });
+    const posts = [{ value: [{ content: '<p>x</p>' }] }];
+
+    await expect(controller.validatePosts(org, { posts })).rejects.toThrow(
+      'nested too deep'
+    );
+    expect(postsService.checkContentDepth).toHaveBeenCalledWith(posts);
+    expect(postsService.validatePosts).not.toHaveBeenCalled();
   });
 });

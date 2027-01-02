@@ -737,6 +737,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
           // every type of save is its own request, the drafts last, since a
           // draft save skips the checks the others still run
           let saved = false;
+          let removedImages = false;
           for (const requestType of ['update', 'schedule', 'now', 'draft']) {
             const request = {
               type: requestType,
@@ -771,16 +772,26 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
               return;
             }
             saved = true;
+            const created = await response.json().catch(() => []);
+            removedImages ||= created?.some?.((p: any) => p.removedImages);
           }
-        }
 
-        if (!addEditSets) {
           mutate();
-          toaster.show(
-            !existingData.integration
-              ? t('added_successfully', 'Added successfully')
-              : t('updated_successfully', 'Updated successfully')
-          );
+          if (removedImages) {
+            toaster.show(
+              t(
+                'post_external_images_removed',
+                'Pictures from other sites were removed from the text. Upload them to the media library first'
+              ),
+              'warning'
+            );
+          } else {
+            toaster.show(
+              !existingData.integration
+                ? t('added_successfully', 'Added successfully')
+                : t('updated_successfully', 'Updated successfully')
+            );
+          }
         }
         if (customClose) {
           setTimeout(() => {

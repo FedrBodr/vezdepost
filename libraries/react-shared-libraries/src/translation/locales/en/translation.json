@@ -862,6 +862,8 @@
   "edit_tag": "Edit Tag",
   "tag_name": "Name",
   "post_save_failed": "Could not save the post",
+  "post_external_images_removed": "Pictures from other sites were removed from the text. Upload them to the media library first",
+  "preview_external_images_hidden": "Pictures from other sites are not shown here",
   "post_is_too_long": "post is too long, please fix it",
   "your_post_should_have_at_least_one_character_or_one_image": "Your post should have at least one character or one image.",
   "internal_edit": "Internal Edit",

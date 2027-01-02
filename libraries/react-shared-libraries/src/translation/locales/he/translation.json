@@ -728,6 +728,8 @@
   "edit_tag": "ערוך תגית",
   "tag_name": "שם",
   "post_save_failed": "לא ניתן היה לשמור את הפוסט",
+  "post_external_images_removed": "תמונות מאתרים אחרים הוסרו מהטקסט. העלו אותן קודם לספריית המדיה",
+  "preview_external_images_hidden": "תמונות מאתרים אחרים אינן מוצגות כאן",
   "post_is_too_long": "הפוסט ארוך מדי, אנא תקן אותו",
   "your_post_should_have_at_least_one_character_or_one_image": "הפוסט שלך צריך לכלול לפחות תו אחד או תמונה אחת.",
   "internal_edit": "עריכה פנימית",

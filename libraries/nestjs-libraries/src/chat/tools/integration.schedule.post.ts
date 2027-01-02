@@ -134,6 +134,10 @@ If validation fails, the result contains output.errors describing what to fix; t
                 .describe(
                   'Public preview page of the created post, share it with the user'
                 ),
+              warning: z
+                .string()
+                .optional()
+                .describe('What was changed in the post, tell it to the user'),
             })
           ),
         })
@@ -144,6 +148,13 @@ If validation fails, the result contains output.errors describing what to fix; t
           (context?.requestContext as any)?.get('organization') as string
         ).id;
         const finalOutput = [];
+        try {
+          this._postsService.checkContentDepth(
+            inputData.socialPost.map((p: any) => ({ value: p.postsAndComments }))
+          );
+        } catch (err: any) {
+          return { errors: err.message };
+        }
 
         const integrations = {} as Record<string, Integration>;
         for (const platform of inputData.socialPost) {
@@ -265,9 +276,14 @@ If validation fails, the result contains output.errors describing what to fix; t
           );
           // Same public preview page the calendar "Preview Post" button opens.
           finalOutput.push(
-            ...output.map((p) => ({
+            ...output.map(({ removedImages, ...p }) => ({
               ...p,
               previewUrl: `${process.env.FRONTEND_URL}/p/${p.postId}?share=true`,
+              ...(removedImages
+                ? {
+                    warning: `${removedImages} picture(s) of other sites were removed from the text. Upload them with uploadFromUrlTool and use the returned path.`,
+                  }
+                : {}),
             }))
           );
         }

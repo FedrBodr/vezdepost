@@ -97,10 +97,11 @@ export const ImportDebugPostModal: FC<{ close: () => void }> = ({ close }) => {
         })),
       };
 
-      await fetch('/posts', {
+      const response = await fetch('/posts', {
         method: 'POST',
         body: JSON.stringify(importPayload),
       });
+      const created = await response.json().catch(() => []);
 
       await mutate(
         (key: string) =>
@@ -110,10 +111,20 @@ export const ImportDebugPostModal: FC<{ close: () => void }> = ({ close }) => {
         { revalidate: true }
       );
 
-      toaster.show(
-        t('debug_post_imported', 'Post imported as draft successfully'),
-        'success'
-      );
+      if (created?.[0]?.removedImages) {
+        toaster.show(
+          t(
+            'post_external_images_removed',
+            'Pictures from other sites were removed from the text. Upload them to the media library first'
+          ),
+          'warning'
+        );
+      } else {
+        toaster.show(
+          t('debug_post_imported', 'Post imported as draft successfully'),
+          'success'
+        );
+      }
       close();
     } catch {
       toaster.show(

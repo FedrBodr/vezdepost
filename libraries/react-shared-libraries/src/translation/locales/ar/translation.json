@@ -728,6 +728,8 @@
   "edit_tag": "تعديل الوسم",
   "tag_name": "الاسم",
   "post_save_failed": "تعذّر حفظ المنشور",
+  "post_external_images_removed": "تمت إزالة صور المواقع الأخرى من النص. ارفعها أولاً إلى مكتبة الوسائط",
+  "preview_external_images_hidden": "لا تُعرض هنا صور المواقع الأخرى",
   "post_is_too_long": "المنشور طويل جدًا، يرجى تعديله",
   "your_post_should_have_at_least_one_character_or_one_image": "يجب أن يحتوي منشورك على حرف واحد على الأقل أو صورة واحدة.",
   "internal_edit": "تعديل داخلي",

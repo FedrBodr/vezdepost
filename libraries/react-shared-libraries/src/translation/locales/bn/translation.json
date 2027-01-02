@@ -728,6 +728,8 @@
   "edit_tag": "ট্যাগ সম্পাদনা করুন",
   "tag_name": "নাম",
   "post_save_failed": "পোস্ট সংরক্ষণ করা যায়নি",
+  "post_external_images_removed": "অন্য সাইটের ছবি লেখা থেকে সরানো হয়েছে। আগে সেগুলো মিডিয়া লাইব্রেরিতে আপলোড করুন",
+  "preview_external_images_hidden": "অন্য সাইটের ছবি এখানে দেখানো হয় না",
   "post_is_too_long": "পোস্টটি খুব বড়, অনুগ্রহ করে ঠিক করুন",
   "your_post_should_have_at_least_one_character_or_one_image": "আপনার পোস্টে অন্তত একটি অক্ষর বা একটি ছবি থাকতে হবে।",
   "internal_edit": "অভ্যন্তরীণ সম্পাদনা",
