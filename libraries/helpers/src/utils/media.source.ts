@@ -37,6 +37,7 @@ import {
   ObjectStorageUnavailableError,
   objectStorageConfig,
   objectStorageKey,
+  reportObjectFailure,
   reportObjectRead,
   signObjectUrl,
 } from './object.storage';
@@ -161,6 +162,9 @@ function toObjectError(error: any): Error {
   ) {
     return error;
   }
+  // it was reported when it was made
+  if (error instanceof ObjectStorageUnavailableError) return error;
+  reportObjectFailure(error?.status);
   return new ObjectStorageUnavailableError(
     error?.status || error?.cause?.code || error?.name
   );

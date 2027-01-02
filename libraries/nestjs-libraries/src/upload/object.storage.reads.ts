@@ -1,6 +1,9 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { onObjectRead } from '@gitroom/helpers/utils/object.storage';
+import {
+  onObjectFailure,
+  onObjectRead,
+} from '@gitroom/helpers/utils/object.storage';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 
 const GB = 1024 ** 3;
@@ -56,7 +59,14 @@ export async function flushObjectReads() {
   await add(today(), bytes);
 }
 
-export const countObjectFailure = () => add(`failures:${today()}`, 1);
+onObjectFailure((status) => {
+  const counters = ['failures'];
+  if (status === 401 || status === 403) counters.push('refused');
+  Promise.all(counters.map((name) => add(`${name}:${today()}`, 1))).catch(
+    (err) =>
+      console.error('Could not count the failures of the object storage', err)
+  );
+});
 
 const servedKey = (kind: keyof typeof SERVED_LIMITS, name: string) =>
   `objectStorageServed:${kind}:${name}`;
@@ -98,6 +108,7 @@ type ObjectReads = {
   day: string;
   dayBytes: number;
   failures: number;
+  refused: number;
   stopped: number;
   month: string;
   monthBytes: number;
@@ -125,6 +136,7 @@ export async function syncObjectReads(file = OBJECT_READS_FILE) {
       day,
       dayBytes: await larger(day, sameDay.dayBytes),
       failures: await larger(`failures:${day}`, sameDay.failures),
+      refused: await larger(`refused:${day}`, sameDay.refused),
       stopped: await larger(`stopped:${day}`, sameDay.stopped),
       month,
       monthBytes: await larger(

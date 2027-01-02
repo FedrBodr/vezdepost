@@ -12,6 +12,7 @@ import { startObjectStorage } from '@gitroom/helpers/utils/object.storage.test.s
 import { ObjectStorageDelivery } from '@gitroom/nestjs-libraries/upload/object.storage.delivery';
 import { LocalStorage } from '@gitroom/nestjs-libraries/upload/local.storage';
 import * as reads from '@gitroom/nestjs-libraries/upload/object.storage.reads';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { UploadsController } from './uploads.controller';
 
 const KEY = `2027/01/02/${'0f'.repeat(16)}.jpg`;
@@ -231,13 +232,16 @@ describe('serving uploads from the object storage', () => {
   it.each([403, 500])(
     'answers 503 when the storage says %i',
     async (status) => {
-      const failed = vi.spyOn(reads, 'countObjectFailure');
+      const counter = reads.objectReadsKey(
+      `failures:${new Date().toISOString().slice(0, 10)}`
+    );
+    const before = Number(await ioRedis.get(counter)) || 0;
       storage.fail(status);
       const response = await get();
       expect(response.status).toBe(503);
       expect(Number(response.headers.get('retry-after'))).toBeGreaterThan(0);
       expect(response.headers.get('cache-control')).toBe('no-store');
-      expect(failed).toHaveBeenCalledOnce();
+      expect(Number(await ioRedis.get(counter))).toBe(before + 1);
     }
   );
 

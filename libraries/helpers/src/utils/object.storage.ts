@@ -89,6 +89,13 @@ export const onObjectRead = (listener: (bytes: number) => void) => {
 };
 export const reportObjectRead = (bytes: number) => onRead?.(bytes);
 
+// And so is whoever warns that the storage fails. 401 and 403: not our key
+let onFailure: ((status?: number) => void) | undefined;
+export const onObjectFailure = (listener: (status?: number) => void) => {
+  onFailure = listener;
+};
+export const reportObjectFailure = (status?: number) => onFailure?.(status);
+
 // The key of a file is its path inside of the uploads, the same as in its link
 export function objectStorageKey(file: string): string | undefined {
   if (!process.env.UPLOAD_DIRECTORY) return undefined;
@@ -155,6 +162,7 @@ export async function replaceObjectWithEmpty(key: string): Promise<void> {
       { abortSignal: AbortSignal.timeout(WRITE_TIMEOUT_MS) }
     );
   } catch (error: any) {
+    reportObjectFailure(error?.$metadata?.httpStatusCode);
     // the original error carries the signed request
     throw new ObjectStorageUnavailableError(
       error?.$metadata?.httpStatusCode || error?.name

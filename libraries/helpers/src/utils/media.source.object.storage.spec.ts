@@ -14,7 +14,12 @@ import {
   withMediaSourceRange,
   withMediaSourceStream,
 } from './media.source';
-import { ObjectStorageUnavailableError, onObjectRead } from './object.storage';
+import {
+  ObjectStorageUnavailableError,
+  onObjectFailure,
+  onObjectRead,
+  replaceObjectWithEmpty,
+} from './object.storage';
 import { startObjectStorage } from './object.storage.test.server';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -92,6 +97,19 @@ describe('media source in two places', () => {
       fetchImpl: vi.fn().mockResolvedValue(new Response('remote')),
     });
     expect(total()).toBe(10);
+  });
+
+  it('reports every refusal of the storage, but not a missing file', async () => {
+    const failures: unknown[] = [];
+    onObjectFailure((status) => failures.push(status));
+    await expect(authorizeMediaSource(URL_OF_KEY)).rejects.toThrow();
+    expect(failures).toEqual([]);
+    storage.fail(403);
+    await expect(authorizeMediaSource(URL_OF_KEY)).rejects.toThrow();
+    await expect(replaceObjectWithEmpty(KEY)).rejects.toThrow();
+    vi.stubEnv('OBJECT_STORAGE_ENDPOINT', 'http://127.0.0.1:1');
+    await expect(readMediaSourceBuffer(URL_OF_KEY)).rejects.toThrow();
+    expect(failures).toEqual([403, 403, undefined]);
   });
 
   it('describes a stored file without the link and the headers of the storage', async () => {

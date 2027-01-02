@@ -316,11 +316,11 @@ OBJECT_STORAGE_SECRET_KEY=test-secret
 ENV
 }
 
-# day GB, month GB, failures, stopped, [day]
+# day GB, month GB, failures, stopped, [day]; REFUSED is how many were 401 or 403
 storage_reads() {
   local gb=$((1024 * 1024 * 1024)) day=${5:-2027-01-02}
-  printf '{"updatedAt":"%sT10:00:00.000Z","day":"%s","dayBytes":%s,"failures":%s,"stopped":%s,"month":"%s","monthBytes":%s,"monthLimitBytes":%s}' \
-    "$day" "$day" $(($1 * gb)) "$3" "$4" "${day%-*}" $(($2 * gb)) $((170 * gb)) > "$CASE/reads.json"
+  printf '{"updatedAt":"%sT10:00:00.000Z","day":"%s","dayBytes":%s,"failures":%s,"refused":%s,"stopped":%s,"month":"%s","monthBytes":%s,"monthLimitBytes":%s}' \
+    "$day" "$day" $(($1 * gb)) "$3" "${REFUSED:-0}" "$4" "${day%-*}" $(($2 * gb)) $((170 * gb)) > "$CASE/reads.json"
 }
 
 # runs once more and prints what was sent this time
@@ -392,6 +392,16 @@ test_storage_failures_and_stops_reported() {
   assert_contains 'на сутки' "$(next_message)" 'one more stop'
 }
 
+test_storage_refused_key_reported_from_the_first_time() {
+  storage_case storage-refused
+  REFUSED=1 storage_reads 1 1 1 0
+  assert_contains 'не принимает наш ключ' "$(next_message)" 'one refusal is enough'
+  REFUSED=40 storage_reads 1 1 40 0
+  [[ -z "$(next_message)" ]] || fail 'reported once a day'
+  REFUSED=1 storage_reads 1 1 1 0 2027-01-03
+  assert_contains 'не принимает наш ключ' "$(next_message)" 'and again the next day'
+}
+
 test_storage_alert_survives_a_failed_delivery() {
   storage_case storage-delivery
   storage_reads 21 1 0 0
@@ -403,6 +413,7 @@ test_storage_is_silent_when_unused_or_fine
 test_storage_partial_settings_reported_once
 test_storage_reads_reported_once_per_day_and_month
 test_storage_failures_and_stops_reported
+test_storage_refused_key_reported_from_the_first_time
 test_storage_alert_survives_a_failed_delivery
 test_first_run_announces_without_backlog
 test_sends_to_every_listed_chat

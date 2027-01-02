@@ -12,7 +12,6 @@ import {
   objectStorageConfig,
 } from '@gitroom/helpers/utils/object.storage';
 import {
-  countObjectFailure,
   countServedBytes,
   secondsUntilServed,
   syncObjectReads,
@@ -131,7 +130,6 @@ export class ObjectStorageDelivery implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       if (error instanceof ObjectStorageUnavailableError) {
         console.error(error.message);
-        await countObjectFailure();
       }
       if (res.headersSent) {
         // the client sees that the file is not complete

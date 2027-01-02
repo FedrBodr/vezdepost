@@ -3,9 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
-import { reportObjectRead } from '@gitroom/helpers/utils/object.storage';
 import {
-  countObjectFailure,
+  reportObjectFailure,
+  reportObjectRead,
+} from '@gitroom/helpers/utils/object.storage';
+import {
   countServedBytes,
   flushObjectReads,
   objectReadsKey,
@@ -26,7 +28,7 @@ describe('bytes read from the object storage', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2027-01-31T10:00:00Z'));
     for (const period of ['2027-01', '2027-01-31', '2027-02', '2027-02-01']) {
-      for (const name of ['', 'failures:', 'stopped:']) {
+      for (const name of ['', 'failures:', 'refused:', 'stopped:']) {
         await ioRedis.del(objectReadsKey(name + period));
       }
     }
@@ -110,10 +112,18 @@ describe('bytes read from the object storage', () => {
   });
 
   it('counts the refusals of the storage', async () => {
-    await countObjectFailure();
-    await countObjectFailure();
+    reportObjectFailure(503);
+    reportObjectFailure();
+    await vi.advanceTimersByTimeAsync(0);
     await syncObjectReads(file);
-    expect(saved().failures).toBe(2);
+    expect(saved()).toMatchObject({ failures: 2, refused: 0 });
+
+    // the key was revoked, or the account is not paid
+    reportObjectFailure(403);
+    reportObjectFailure(401);
+    await vi.advanceTimersByTimeAsync(0);
+    await syncObjectReads(file);
+    expect(saved()).toMatchObject({ failures: 4, refused: 2 });
   });
 
   it.each([
