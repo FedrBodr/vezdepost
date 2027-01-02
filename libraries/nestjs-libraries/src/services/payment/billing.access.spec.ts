@@ -71,7 +71,9 @@ const outcome = async (run: () => unknown) => {
 
 const self = async () =>
   new UsersController(
-    none, none, none, none, none, none, none, none
+    none, none, none,
+    { canSeeApiKey: async () => false } as any,
+    none, none, none, none
   ).getSelf({ id: 'user-1' } as any, org, { cookies: {}, headers: {} } as any);
 
 const permissions = () =>

@@ -142,13 +142,14 @@ export class UsersController {
         : organization?.isTrailing,
       allowTrial: organization?.allowTrial,
       streakSince: organization?.streakSince || null,
-      publicApi:
+      publicApi: (await this._orgService.canSeeApiKey(
+        organization.id,
+        !!user.isSuperAdmin,
         // @ts-ignore
-        organization?.users[0]?.role === 'SUPERADMIN' ||
-        // @ts-ignore
-        organization?.users[0]?.role === 'ADMIN'
-          ? organization?.apiKey
-          : '',
+        organization?.users[0]?.role
+      ))
+        ? organization?.apiKey
+        : '',
     };
   }
 
