@@ -16,7 +16,6 @@ const setup = () => {
     getOrgFromCookie: vi.fn(() => false),
     routeAuth: vi.fn(async (..._args: unknown[]) => ({
       jwt: 'jwt',
-      addedOrg: false,
     })),
   };
   const emailService = { hasProvider: vi.fn(() => false) };

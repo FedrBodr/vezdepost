@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { getCookieUrlFromDomain } from '@gitroom/helpers/subdomain/subdomain.management';
-import { internalFetch } from '@gitroom/helpers/utils/internal.fetch';
 import {
   buildFirstTouch,
   FIRST_TOUCH_COOKIE,
@@ -168,6 +167,26 @@ const rememberLoginMethod = (request: NextRequest, response: NextResponse) => {
   return response;
 };
 
+// The link only brings the invite: the app shows it, and the person answers.
+// Kept for as long as the link lives, since the address may have to be
+// confirmed first.
+const keepInvite = (nextUrl: URL, org: string) => {
+  const redirect = NextResponse.redirect(new URL('/', nextUrl.href));
+  redirect.cookies.set('org', org, {
+    ...(!process.env.NOT_SECURED
+      ? {
+          path: '/',
+          secure: true,
+          httpOnly: true,
+          sameSite: false,
+          domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
+        }
+      : {}),
+    expires: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000),
+  });
+  return redirect;
+};
+
 const getAppHost = () => {
   try {
     return new URL(process.env.FRONTEND_URL || '').host;
@@ -325,51 +344,13 @@ async function routeRequest(request: NextRequest) {
   }
   if (nextUrl.pathname.startsWith('/auth') && !authCookie) {
     if (org) {
-      const redirect = NextResponse.redirect(new URL(`/`, nextUrl.href));
-      redirect.cookies.set('org', org, {
-        ...(!process.env.NOT_SECURED
-          ? {
-              path: '/',
-              secure: true,
-              httpOnly: true,
-              sameSite: false,
-              domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
-            }
-          : {}),
-        expires: new Date(Date.now() + 15 * 60 * 1000),
-      });
-      return redirect;
+      return keepInvite(nextUrl, org);
     }
     return topResponse;
   }
   try {
     if (org) {
-      const { id } = await (
-        await internalFetch('/user/join-org', {
-          body: JSON.stringify({
-            org,
-          }),
-          method: 'POST',
-        })
-      ).json();
-      const redirect = NextResponse.redirect(
-        new URL(`/?added=true`, nextUrl.href)
-      );
-      if (id) {
-        redirect.cookies.set('showorg', id, {
-          ...(!process.env.NOT_SECURED
-            ? {
-                path: '/',
-                secure: true,
-                httpOnly: true,
-                sameSite: false,
-                domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
-              }
-            : {}),
-          expires: new Date(Date.now() + 15 * 60 * 1000),
-        });
-      }
-      return redirect;
+      return keepInvite(nextUrl, org);
     }
     if (nextUrl.pathname === '/') {
       const home = new URL(

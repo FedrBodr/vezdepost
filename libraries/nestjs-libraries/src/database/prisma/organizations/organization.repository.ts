@@ -427,7 +427,7 @@ export class OrganizationRepository {
     );
   }
 
-  private async isInviteRejected(id: string, orgId: string) {
+  async isInviteRejected(id: string, orgId: string) {
     const checkIfInviteExists = await this._user.model.user.findFirst({
       where: {
         inviteId: id,
@@ -458,6 +458,36 @@ export class OrganizationRepository {
       checkForSubscription?.subscription?.subscriptionTier ===
         SubscriptionTier.STANDARD
     );
+  }
+
+  /** The team of an invite, with the rows of the people the invite is about. */
+  getInviteTeam(orgId: string, userIds: string[]) {
+    return this._organization.model.organization.findFirst({
+      where: {
+        id: orgId,
+        deletedAt: null,
+      },
+      select: {
+        name: true,
+        users: {
+          where: {
+            userId: {
+              in: userIds,
+            },
+          },
+          select: {
+            userId: true,
+            role: true,
+            disabled: true,
+            user: {
+              select: {
+                email: true,
+              },
+            },
+          },
+        },
+      },
+    });
   }
 
   async addUserToOrg(

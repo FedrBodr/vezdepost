@@ -27,7 +27,7 @@ const setup = ({
       id: 'org-2',
       users: [{ user: { id: 'user-2', email: 'new@example.test' } }],
     })),
-    addUserToOrg: vi.fn(async () => ({ organizationId: 'org-1' })),
+    joinByInvite: vi.fn(),
   };
   const service = new AuthService(
     users as any,
@@ -107,22 +107,17 @@ describe.each(['LOCAL', 'GOOGLE'])(
         context.register(cookie, { provider, ...(email ? { email } : {}) })
       ).rejects.toThrow('Registration is disabled');
       expect(context.orgs.createOrgAndUser).not.toHaveBeenCalled();
-      expect(context.orgs.addUserToOrg).not.toHaveBeenCalled();
+      expect(context.orgs.joinByInvite).not.toHaveBeenCalled();
     };
 
-    it('lets an invited person in and adds them to the team', async () => {
+    it('lets an invited person in, the team waits for their answer', async () => {
       const { register, orgs } = setup();
-      const { addedOrg } = await register(invite(), { provider });
+      const result = await register(invite(), { provider });
 
       expect(orgs.canInviteNewUser).toHaveBeenCalledWith('invite-1', 'org-1');
       expect(orgs.createOrgAndUser).toHaveBeenCalledTimes(1);
-      expect(orgs.addUserToOrg).toHaveBeenCalledWith(
-        'user-2',
-        'invite-1',
-        'org-1',
-        'USER'
-      );
-      expect(addedOrg).toEqual({ organizationId: 'org-1' });
+      expect(orgs.joinByInvite).not.toHaveBeenCalled();
+      expect(Object.keys(result)).toEqual(['jwt']);
     });
 
     it('accepts an invite link made without an email', async () => {
@@ -160,18 +155,13 @@ describe.each(['LOCAL', 'GOOGLE'])(
 );
 
 describe('closed registration', () => {
-  it('adds a person who has an account to any team that invites them', async () => {
+  it('signs in a person who has an account, the team waits for their answer', async () => {
     const { register, users, orgs } = setup();
     users.getUserByProvider.mockResolvedValue({ id: 'user-1' });
     await register(invite({ orgId: 'personal-org' }), { provider: 'GOOGLE' });
 
     expect(orgs.createOrgAndUser).not.toHaveBeenCalled();
-    expect(orgs.addUserToOrg).toHaveBeenCalledWith(
-      'user-1',
-      'invite-1',
-      'personal-org',
-      'USER'
-    );
+    expect(orgs.joinByInvite).not.toHaveBeenCalled();
   });
 
   it('creates one account when an invite is used by two people at once', async () => {
@@ -189,6 +179,28 @@ describe('closed registration', () => {
     expect(orgs.createOrgAndUser).toHaveBeenCalledTimes(1);
   });
 
+  it('remembers whose account the invite opened', async () => {
+    const { register } = setup();
+    await register(invite());
+    expect(await ioRedis.get('invite-registration:invite-1')).toBe('user-2');
+  });
+
+  it('creates the account even when that cannot be remembered', async () => {
+    const { register } = setup();
+    vi.spyOn(ioRedis, 'set')
+      .mockResolvedValueOnce('OK')
+      .mockRejectedValueOnce(new Error('redis is down'));
+    await expect(register(invite())).resolves.toHaveProperty('jwt');
+  });
+
+  it('does not wait for that to be remembered', async () => {
+    const { register } = setup();
+    vi.spyOn(ioRedis, 'set')
+      .mockResolvedValueOnce('OK')
+      .mockReturnValueOnce(new Promise(() => undefined));
+    await expect(register(invite())).resolves.toHaveProperty('jwt');
+  }, 1000);
+
   it('keeps an invite that opened registration once from opening it again', async () => {
     const { register, orgs } = setup();
     const link = invite({ email: '' });
@@ -205,8 +217,7 @@ describe('closed registration', () => {
       Object.assign(new Error('email is taken'), { code: 'P2002' })
     );
     await expect(register(invite())).rejects.toThrow('email is taken');
-    await register(invite());
-    expect(orgs.addUserToOrg).toHaveBeenCalledTimes(1);
+    await expect(register(invite())).resolves.toHaveProperty('jwt');
   });
 
   it('spends the invite when it is unknown whether the account was created', async () => {
@@ -315,6 +326,7 @@ describe('open registration', () => {
         undefined
       );
       expect(orgs.canInviteNewUser).not.toHaveBeenCalled();
+      expect(orgs.joinByInvite).not.toHaveBeenCalled();
       expect(set).not.toHaveBeenCalled();
       }
   );

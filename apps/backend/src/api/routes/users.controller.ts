@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpException,
   Post,
@@ -314,28 +315,108 @@ export class UsersController {
     return this._paymentService.getDefaultProvider('web').getPackages();
   }
 
+  // The link leaves the invite in the `org` cookie. Without https the cookies
+  // do not reach the server, and the page sends it in a header, like `showorg`.
+  private inviteOf(req: Request) {
+    return (
+      req.cookies.org ||
+      (process.env.NOT_SECURED ? (req.headers.org as string) : undefined)
+    );
+  }
+
+  private forgetInvite(response: Response) {
+    response.cookie('org', '', {
+      domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
+      ...(!process.env.NOT_SECURED
+        ? {
+            secure: true,
+            httpOnly: true,
+          }
+        : {}),
+      maxAge: -1,
+      expires: new Date(0),
+    });
+  }
+
+  private checkInviteAnswer(req: Request) {
+    if (req.cookies.impersonate || req.headers.impersonate) {
+      throw new HttpException(
+        'Invites cannot be answered while impersonating',
+        400
+      );
+    }
+
+    // a cross-site form post can spoof any body field, a json body cannot
+    if (!req.headers['content-type']?.includes('application/json')) {
+      throw new HttpException('Invalid request', 400);
+    }
+  }
+
+  @Get('/invite')
+  async getInvite(
+    @GetUserFromRequest() user: User,
+    @Req() req: Request,
+    @Res({ passthrough: true }) response: Response
+  ) {
+    const token = this.inviteOf(req);
+    if (!token || req.cookies.impersonate || req.headers.impersonate) {
+      return { invite: null };
+    }
+
+    const invite = this._authService.getOrgFromCookie(token);
+    const found =
+      invite && (await this._orgService.getTeamInvite(user, invite));
+
+    if (!found || found.state === 'member') {
+      this.forgetInvite(response);
+    }
+
+    return { invite: found ? { id: invite.id, ...found } : null };
+  }
+
+  @Delete('/invite')
+  declineInvite(
+    @Req() req: Request,
+    @Res({ passthrough: true }) response: Response
+  ) {
+    this.checkInviteAnswer(req);
+    this.forgetInvite(response);
+    return { declined: true };
+  }
+
   @Post('/join-org')
   async joinOrg(
     @GetUserFromRequest() user: User,
-    @Body('org') org: string,
+    @GetOrgFromRequest() organization: Organization,
+    @Body('id') id: string,
+    @Body('keepCurrent') keepCurrent: boolean,
+    @Req() req: Request,
     @Res({ passthrough: true }) response: Response
   ) {
-    const getOrgFromCookie = this._authService.getOrgFromCookie(org);
+    this.checkInviteAnswer(req);
 
-    if (!getOrgFromCookie) {
-      return response.status(200).json({ id: null });
+    const invite = this._authService.getOrgFromCookie(this.inviteOf(req));
+    // another link could replace the invite after this one was shown
+    if (invite && invite.id !== id) {
+      return { state: 'changed', id: null as string | null };
     }
 
-    const addedOrg = await this._orgService.addUserToOrg(
-      user.id,
-      getOrgFromCookie.id,
-      getOrgFromCookie.orgId,
-      getOrgFromCookie.role
-    );
+    const joined =
+      invite && (await this._orgService.joinByInvite(user, invite));
 
-    response.status(200).json({
-      id: typeof addedOrg !== 'boolean' ? addedOrg.organizationId : null,
-    });
+    if (!joined || joined.state !== 'other_email') {
+      this.forgetInvite(response);
+    }
+
+    if (!joined || joined.state !== 'joined') {
+      return {
+        state: joined ? joined.state : null,
+        id: null as string | null,
+      };
+    }
+
+    this.setCurrentOrg(keepCurrent ? organization.id : joined.id, response);
+    return joined;
   }
 
   @Get('/organizations')
@@ -350,11 +431,7 @@ export class UsersController {
       }));
   }
 
-  @Post('/change-org')
-  changeOrg(
-    @Body('id') id: string,
-    @Res({ passthrough: true }) response: Response
-  ) {
+  private setCurrentOrg(id: string, response: Response) {
     response.cookie('showorg', id, {
       domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
       ...(!process.env.NOT_SECURED
@@ -370,6 +447,14 @@ export class UsersController {
     if (process.env.NOT_SECURED) {
       response.header('showorg', id);
     }
+  }
+
+  @Post('/change-org')
+  changeOrg(
+    @Body('id') id: string,
+    @Res({ passthrough: true }) response: Response
+  ) {
+    this.setCurrentOrg(id, response);
 
     response.status(200).send();
   }

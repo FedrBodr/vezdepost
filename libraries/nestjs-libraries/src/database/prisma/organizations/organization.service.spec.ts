@@ -26,7 +26,7 @@ describe('OrganizationService.inviteTeamMember', () => {
     const token = await inviteToken({
       email: 'new@example.test',
       role: 'USER',
-      sendEmail: false,
+      sendEmail: true,
       billing: 'ULTIMATE',
       orgId: 'other-org',
     });
@@ -36,13 +36,38 @@ describe('OrganizationService.inviteTeamMember', () => {
       token
     );
     expect(Object.keys(payload).sort()).toEqual(
-      ['email', 'iat', 'id', 'orgId', 'purpose', 'role', 'timeLimit'].sort()
+      [
+        'email',
+        'iat',
+        'id',
+        'invitedBy',
+        'orgId',
+        'purpose',
+        'role',
+        'timeLimit',
+      ].sort()
     );
     expect(payload).toMatchObject({
       email: 'new@example.test',
       role: 'USER',
       orgId: 'org-1',
+      invitedBy: 'user-1',
     });
+    expect(payload.id).toMatch(/^[A-Za-z0-9]{20}$/);
+  });
+
+  it('names an address only in a link that goes there by email', async () => {
+    const token = await inviteToken({
+      email: 'typed@example.test',
+      role: 'USER',
+      sendEmail: false,
+    });
+    expect(
+      AuthService.verifyPurposeJWT<{ email: string }>(
+        TEAM_INVITE_PURPOSE,
+        token
+      ).email
+    ).toBe('');
   });
 
   it('is not signed with the shared secret', async () => {

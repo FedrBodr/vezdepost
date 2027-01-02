@@ -44,6 +44,7 @@ import { StreakComponent } from '@gitroom/frontend/components/layout/streak.comp
 import { TelegramAssistantButton } from '@gitroom/frontend/components/layout/telegram.assistant.button';
 import { MobileVersionLink } from '@gitroom/frontend/components/mobile/mobile.version.link';
 import { MaxAssistantButton } from '@gitroom/frontend/components/layout/max.assistant.button';
+import { TeamInvite } from '@gitroom/frontend/components/layout/team.invite';
 import { PreConditionComponent } from '@gitroom/frontend/components/layout/pre-condition.component';
 import { AttachToFeedbackIcon } from '@gitroom/frontend/components/new-layout/sentry.feedback.component';
 import { FirstBillingComponent } from '@gitroom/frontend/components/billing/first.billing.component';
@@ -115,6 +116,7 @@ export const LayoutComponent = ({
             <MediaSettingsLayout />
             <ShowPostSelector />
             <PreConditionComponent />
+            <TeamInvite />
             <NewSubscription />
             <ContinueProvider />
             <div
