@@ -48,6 +48,8 @@ export class UsersRepository {
       activated: target.activated,
     };
 
+    const sessionsValidAfter = new Date();
+
     // (email, providerName) is unique and checked per-statement, so park the
     // current user on a throwaway email first, then fill each freed slot
     await this._transaction.model.$transaction([
@@ -57,11 +59,11 @@ export class UsersRepository {
       }),
       this._user.model.user.update({
         where: { id: target.id },
-        data: currentCredentials,
+        data: { ...currentCredentials, sessionsValidAfter },
       }),
       this._user.model.user.update({
         where: { id: current.id },
-        data: targetCredentials,
+        data: { ...targetCredentials, sessionsValidAfter },
       }),
     ]);
 
@@ -111,11 +113,14 @@ export class UsersRepository {
     });
   }
 
-  getUserByEmail(email: string) {
-    return this._user.model.user.findFirst({
+  // Any letter case finds the account. When two accounts differ only in letter
+  // case, the one written exactly as `email` wins, otherwise the older one
+  async getUserByEmail(email: string) {
+    const users = await this._user.model.user.findMany({
       where: {
         email: {
-          equals: email,
+          // an insensitive equals is ILIKE in Postgres
+          equals: email.replace(/[\\%_]/g, '\\$&'),
           mode: 'insensitive',
         },
         providerName: Provider.LOCAL,
@@ -129,7 +134,10 @@ export class UsersRepository {
           },
         },
       },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
+
+    return users.find((user) => user.email === email) || users[0] || null;
   }
 
   getUserWithActiveSubscriptionByEmail(email: string, excludeUserId: string) {
@@ -205,6 +213,7 @@ export class UsersRepository {
         account: null,
         pictureId: null,
         deletedAt: new Date(),
+        sessionsValidAfter: new Date(),
       },
     });
   }
@@ -217,7 +226,9 @@ export class UsersRepository {
       },
       data: {
         password: AuthService.hashPassword(password),
+        sessionsValidAfter: new Date(),
       },
+      select: { id: true },
     });
   }
 
