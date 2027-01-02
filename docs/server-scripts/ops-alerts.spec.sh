@@ -63,10 +63,15 @@ STUB
 #!/usr/bin/env bash
 [[ "${DEPLOYING:-0}" == 1 ]]
 STUB
-  # the Meta egress unit (script 53): META_UNIT=1 installed, META_OK=0 does not answer
+  # the Meta egress unit (script 53): META_UNIT=1 installed, META_OK=0 does not answer;
+  # the Telegram link watchdog (script 56): LINK_TIMER=1 installed
   cat > "$CASE/bin/systemctl" <<'STUB'
 #!/usr/bin/env bash
-[[ "$1" == is-enabled && "${META_UNIT:-0}" == 1 ]]
+case "$*" in
+  'is-enabled --quiet vezdepost-meta-egress') [[ "${META_UNIT:-0}" == 1 ]] ;;
+  'is-enabled --quiet vezdepost-telegram-link.timer') [[ "${LINK_TIMER:-0}" == 1 ]] ;;
+  *) exit 1 ;;
+esac
 STUB
   cat > "$CASE/bin/vezdepost-meta-egress" <<'STUB'
 #!/usr/bin/env bash
@@ -88,6 +93,7 @@ STUB
 run_alerts() {
   PATH="$CASE/bin:$PATH" CASE="$CASE" REPO_DIR="$CASE/repo" \
     STATE_DIR="$CASE/state" WATCHDOG_LOG="$CASE/watchdog.log" \
+    LINK_LOG="$CASE/link.log" LINK_PULSE="$CASE/link/pulse" \
     LOG="$CASE/alerts.log" bash "$SCRIPT"
 }
 
@@ -238,6 +244,68 @@ test_meta_egress_is_silent_when_not_in_use() {
   [[ ! -e "$CASE/meta.calls" ]] || fail 'a deploy or a stopped container must not count as a failure'
 }
 
+test_telegram_link_events_come_first_and_survive_a_failed_delivery() {
+  setup_case link-events
+  echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
+  printf '%s\n' \
+    '2026-10-11T09:59:00Z ALERT: before the window' \
+    '2026-10-11T10:02:00Z restart udp2raw-tg-client, attempt 1' \
+    '2026-10-11T10:03:00Z ALERT: Telegram не отвечал, связь вернулась' > "$CASE/link.log"
+  # a long outage leaves more failed posts than one message can hold
+  for i in $(seq 1 60); do echo "• telegram — owner$i@example.com: 1 шт. — длинная причина ошибки публикации"; done > "$CASE/fixtures/failed"
+
+  if CURL_REPLY='{"ok":false}' run_alerts; then fail 'failed delivery must exit non-zero'; fi
+  rm -f "$CASE/message"
+  run_alerts || fail 'retry run failed'
+  local text
+  text=$(message)
+  assert_contains 'Telegram не отвечал, связь вернулась' "$text" 'the event waits for the delivery and is not cut off'
+  assert_not_contains 'before the window' "$text" 'event before the window'
+  assert_not_contains 'attempt 1' "$text" 'only ALERT lines are sent'
+  [[ "$(head -n 1 "$CASE/message")" == *'Связь с Telegram'* ]] || fail 'the link goes first'
+
+  rm -f "$CASE/message" "$CASE/fixtures/failed"
+  run_alerts || fail 'next run failed'
+  [[ ! -e "$CASE/message" ]] || fail 'an event is sent once'
+}
+
+test_long_message_is_cut_by_whole_lines() {
+  setup_case long
+  echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
+  for i in $(seq 1 90); do echo "• канал $i — длинная причина ошибки публикации"; done > "$CASE/fixtures/failed"
+  run_alerts || fail 'run with a long message failed'
+  local size
+  size=$(wc -c < "$CASE/message")
+  [[ $size -gt 3700 && $size -le 3900 ]] || fail "the message must fill the limit, got $size bytes"
+  [[ "$(tail -n 1 "$CASE/message")" == *'ошибки публикации' ]] || fail 'the last line is whole: Telegram refuses half a letter'
+}
+
+test_silent_link_watchdog_is_reported_once() {
+  setup_case link-pulse
+  echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
+
+  LINK_TIMER=1 run_alerts || fail 'run after a reboot failed'
+  [[ -e "$CASE/link/pulse" && ! -e "$CASE/message" ]] || fail 'no pulse yet: the count starts now'
+
+  touch -t 202001010000 "$CASE/link/pulse"
+  if LINK_TIMER=1 CURL_REPLY='{"ok":false}' run_alerts; then fail 'failed delivery must exit non-zero'; fi
+  rm -f "$CASE/message"
+  LINK_TIMER=1 run_alerts || fail 'retry run failed'
+  assert_contains 'Сторож связи с Telegram' "$(message)" 'an undelivered alert is repeated'
+  rm -f "$CASE/message"
+  LINK_TIMER=1 run_alerts || fail 'next run failed'
+  [[ ! -e "$CASE/message" ]] || fail 'reported only once'
+
+  touch "$CASE/link/pulse"
+  LINK_TIMER=1 run_alerts || fail 'recovery run failed'
+  assert_contains 'снова работает' "$(message)" 'recovery reported'
+
+  rm -f "$CASE/message"
+  touch -t 202001010000 "$CASE/link/pulse"
+  run_alerts || fail 'run without the watchdog failed'
+  [[ ! -e "$CASE/message" ]] || fail 'silent when it is not installed'
+}
+
 test_missing_chat_fails_without_sending() {
   setup_case no-chat
   : > "$CASE/fixtures/chat"
@@ -317,5 +385,8 @@ test_meta_egress_reported_after_two_bad_runs_and_recovery
 test_meta_egress_needs_two_bad_runs_in_a_row
 test_meta_egress_check_is_limited_in_time
 test_meta_egress_is_silent_when_not_in_use
+test_telegram_link_events_come_first_and_survive_a_failed_delivery
+test_long_message_is_cut_by_whole_lines
+test_silent_link_watchdog_is_reported_once
 test_missing_chat_fails_without_sending
 echo 'ops-alerts.spec.sh: all tests passed'

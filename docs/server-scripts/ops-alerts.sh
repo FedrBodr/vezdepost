@@ -4,8 +4,8 @@
 #
 # Each run reports what happened since the previous run: channels that need a
 # refresh, failed and stuck posts, refresh failures from the logs, watchdog
-# restarts, the postiz container being down outside a deploy, Meta not answering
-# through the EU tunnel and new signups.
+# restarts, the postiz container being down outside a deploy, the link to
+# Telegram failing, Meta not answering through the EU tunnel and new signups.
 # Nothing is sent when nothing happened. The window end is stored only after
 # a successful send, so a failed delivery is retried on the next run.
 set -uo pipefail
@@ -13,8 +13,11 @@ set -uo pipefail
 REPO_DIR=${REPO_DIR:-/root/postiz-app}
 STATE_DIR=${STATE_DIR:-/var/lib/vezdepost-ops-alerts}
 WATCHDOG_LOG=${WATCHDOG_LOG:-/var/log/vezdepost-orchestrator-watchdog.log}
+LINK_LOG=${LINK_LOG:-/var/log/vezdepost-telegram-link.log}
+LINK_PULSE=${LINK_PULSE:-/run/vezdepost-telegram-link/pulse}
 LOG=${LOG:-/var/log/vezdepost-ops-alerts.log}
 STUCK_MINUTES=15
+LINK_SILENT_MINUTES=15
 MAX_TEXT=3900
 
 log() { echo "$(date -u +'%Y-%m-%dT%H:%M:%SZ') $*" >> "$LOG"; }
@@ -79,6 +82,12 @@ if [[ ${#chat_ids[@]} -eq 0 ]]; then
   exit 1
 fi
 
+# ALERT lines of a watchdog log ($1) inside the window
+alert_lines() {
+  awk -v s="${since/ /T}Z" -v u="${until/ /T}Z" \
+    '$1 > s && $1 <= u && /ALERT:/ { sub(/^[^ ]+ ALERT: /, "• "); print }' "$1"
+}
+
 lines=()
 add_line() { lines+=("$1" ""); }
 add_section() {
@@ -86,6 +95,28 @@ add_section() {
   [[ -n "$body" ]] || return 0
   lines+=("$title" "$body" "")
 }
+
+# --- the link to Telegram (56-telegram-link-watchdog.sh) --------------------
+# First in the message: after a long outage the rest may not fit into the limit.
+if [[ "$first_run" == false && -f "$LINK_LOG" ]]; then
+  add_section '📡 Связь с Telegram:' "$(alert_lines "$LINK_LOG")"
+fi
+
+# The watchdog must not go silent either; the flag changes only after delivery.
+link_flag=keep
+if ! systemctl is-enabled --quiet vezdepost-telegram-link.timer 2>/dev/null; then
+  rm -f "$STATE_DIR/link-silent"
+elif [[ ! -e "$LINK_PULSE" ]]; then # after a reboot: count from now
+  mkdir -p "${LINK_PULSE%/*}" && touch "$LINK_PULSE"
+elif [[ -n "$(find "$LINK_PULSE" -mmin "+$LINK_SILENT_MINUTES")" ]]; then
+  if [[ ! -f "$STATE_DIR/link-silent" ]]; then
+    add_line "🚨 Сторож связи с Telegram не проверяет её больше $LINK_SILENT_MINUTES минут. Подробности: systemctl status vezdepost-telegram-link.timer vezdepost-telegram-link.service"
+    link_flag=set
+  fi
+elif [[ -f "$STATE_DIR/link-silent" ]]; then
+  add_line '✅ Сторож связи с Telegram снова работает'
+  link_flag=clear
+fi
 
 # --- the app itself -------------------------------------------------------
 deploying=false
@@ -222,9 +253,7 @@ if [[ "$first_run" == false ]]; then
   add_section '⚠️ Сбои обновления токенов:' "$refresh_failures"
 
   if [[ -f "$WATCHDOG_LOG" ]]; then
-    restarts=$(awk -v s="${since/ /T}Z" -v u="${until/ /T}Z" \
-      '$1 > s && $1 <= u && /ALERT:/ { sub(/^[^ ]+ ALERT: /, "• "); print }' \
-      "$WATCHDOG_LOG" | sort | uniq -c | sed -E 's/^ *1 //; s/^ *([0-9]+) (.*)/\2 ×\1/')
+    restarts=$(alert_lines "$WATCHDOG_LOG" | sort | uniq -c | sed -E 's/^ *1 //; s/^ *([0-9]+) (.*)/\2 ×\1/')
     add_section '🔁 Watchdog перезапускал процессы:' "$restarts"
   fi
 fi
@@ -240,10 +269,11 @@ fi
 
 message_file=$(mktemp)
 trap 'rm -f "$message_file"' EXIT
+# cut by whole lines: Telegram refuses a text that ends with half a letter
 {
   printf '%s\n' "${lines[@]}"
   [[ "$first_run" == true ]] || printf '%s — %s UTC\n' "${since:5:11}" "${until:11:5}"
-} | head -c "$MAX_TEXT" > "$message_file"
+} | LC_ALL=C awk -v max="$MAX_TEXT" '{ size += length($0) + 1; if (size > max) exit; print }' > "$message_file"
 
 # The URL with the token goes to curl through stdin, not argv.
 send_to() {
@@ -271,6 +301,10 @@ if [[ $delivered -gt 0 ]]; then
   case $down_flag in
     set) touch "$STATE_DIR/postiz-down" ;;
     clear) rm -f "$STATE_DIR/postiz-down" ;;
+  esac
+  case $link_flag in
+    set) touch "$STATE_DIR/link-silent" ;;
+    clear) rm -f "$STATE_DIR/link-silent" ;;
   esac
   case $meta_flag in
     set) touch "$STATE_DIR/meta-down" ;;
