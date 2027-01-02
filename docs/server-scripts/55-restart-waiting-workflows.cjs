@@ -1,7 +1,6 @@
-// Start again the workflows that wait for a date: scheduled posts and token
-// refreshes. A workflow reads the channel when it starts and keeps it in its
-// history until it ends; a new start reads it again. Needed after the way the
-// channels are saved has changed (54-integration-secrets.sh), in both directions.
+// Start again the workflows that wait for a date, scheduled posts and token
+// refreshes, so that they read the channel anew. The last step after
+// 54-integration-secrets.sh, in both directions.
 //
 // Goes to the container through stdin, so it works with any version of the image.
 // Run from the operator machine; the lock keeps a deploy from cutting it short:
@@ -16,10 +15,10 @@
 // --batch 100, --pause 30   the size of a portion and the seconds after it
 // --apply      without it nothing changes, the numbers are the same
 //
-// A scheduled post has only been read, nothing has been published. Taken: posts
-// in the queue, not comments, due in more than an hour, without an activity
-// running. A workflow past its date (plugs, repeats) is never touched: a new
-// start would publish the post again.
+// A new start of a workflow that has passed its date would publish the post
+// again. So the history of the workflow decides, not the database alone: its
+// timer has not fired and is set to the date of the post. Besides, the post is in
+// the queue, not a comment, and due in more than an hour.
 //
 // Exit code: 0 done, 1 an error, 2 wrong arguments, 3 the queue does not keep up.
 // It can be stopped and run again at any point.
@@ -28,6 +27,7 @@
 const HOUR = 60 * 60 * 1000;
 // a refresh starts up to 5 minutes before the token expires
 const REFRESH_MARGIN = 15 * 60 * 1000;
+const DATE_TOLERANCE = 60 * 1000;
 const SETTLE_ATTEMPTS = 3;
 
 class QueueError extends Error {}
@@ -53,7 +53,9 @@ const describe = async (client, workflowId) => {
       type: found.type,
       startTime: found.startTime,
       status: found.status.name,
-      busy: !!found.raw.pendingActivities?.length,
+      busy:
+        !!found.raw.pendingActivities?.length ||
+        !!found.raw.pendingWorkflowTask,
       // the first steps are done and nothing is left but the timer
       settled:
         !found.raw.pendingActivities?.length &&
@@ -66,6 +68,26 @@ const describe = async (client, workflowId) => {
     }
     throw err;
   }
+};
+
+const toMs = (value) =>
+  Number(String(value?.seconds ?? 0)) * 1000 + (value?.nanos ?? 0) / 1e6;
+
+// The moment the workflow waits for; undefined when it does not, or no longer.
+// The date of a post can be changed without a new start of its workflow.
+const waitsUntil = async (client, workflowId) => {
+  const { events } = await client.workflow.getHandle(workflowId).fetchHistory();
+  const timers = events.filter((event) => event.timerStartedEventAttributes);
+  if (
+    timers.length !== 1 ||
+    events.some((event) => event.timerFiredEventAttributes)
+  ) {
+    return undefined;
+  }
+  return (
+    toMs(timers[0].eventTime) +
+    toMs(timers[0].timerStartedEventAttributes.startToFireTimeout)
+  );
 };
 
 // The pause between the portions, and the proof that the last one is waiting
@@ -103,7 +125,14 @@ const settle = async ({ client, sleep, pause, log }, portion, isLost) => {
 async function restartPosts(options) {
   const { client, prisma, attributes, before, batch, apply, log, now } =
     options;
-  const result = { restarted: 0, already: 0, busy: 0, missing: 0, changed: 0 };
+  const result = {
+    restarted: 0,
+    already: 0,
+    busy: 0,
+    missing: 0,
+    moved: 0,
+    changed: 0,
+  };
   const posts = await prisma.post.findMany({
     where: waiting(now()),
     orderBy: [{ publishDate: 'desc' }, { id: 'asc' }],
@@ -149,6 +178,18 @@ async function restartPosts(options) {
     });
     if (!post) {
       result.changed++;
+      continue;
+    }
+    const until = await waitsUntil(client, workflowId);
+    if (until === undefined) {
+      result.busy++;
+      continue;
+    }
+    if (Math.abs(until - post.publishDate.getTime()) > DATE_TOLERANCE) {
+      log(
+        `  ${workflowId} waits for another date than the post has, left alone`
+      );
+      result.moved++;
       continue;
     }
     if (!apply) {

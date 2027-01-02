@@ -526,6 +526,32 @@ describe.skipIf(!url)('on a real Postgres', () => {
     await expect(service.rekey()).resolves.toMatchObject({ changed: 0 });
   });
 
+  it('--rekey keeps a one-time pair refreshed between the read and the write', async () => {
+    await add('a', {
+      refreshToken: seal('old-refresh-fixture', 'refreshToken'),
+    });
+    vi.stubEnv('INTEGRATION_SECRETS_KEYS', `${key(2)},${key(1)}`);
+    const replace = repository.replaceSecrets.bind(repository);
+    vi.spyOn(repository, 'replaceSecrets').mockImplementationOnce(
+      async (...args) => {
+        await prisma.integration.update({
+          where: { id: 'a' },
+          data: {
+            token: seal('new-fixture'),
+            refreshToken: seal('new-refresh-fixture', 'refreshToken'),
+          },
+        });
+        return replace(...args);
+      }
+    );
+
+    await expect(service.rekey()).resolves.toMatchObject({ busy: 0 });
+    expect(AuthService.openIntegration((await rows()).a)).toMatchObject({
+      token: 'new-fixture',
+      refreshToken: 'new-refresh-fixture',
+    });
+  });
+
   describe('--errors', () => {
     const current = 'current-token-of-the-channel-fixture';
     const addFailed = async (error: string, body: string) => {
@@ -626,6 +652,12 @@ describe.skipIf(!url)('on a real Postgres', () => {
         errors: { changed: 0, busy: 0 },
         posts: { changed: 0, busy: 0 },
       });
+    });
+
+    it('refuses a wrong key: the tokens would stay in the texts', async () => {
+      await addFailed(`text with ${current}`, '[]');
+      vi.stubEnv('INTEGRATION_SECRETS_KEYS', key(2));
+      await expect(service.cleanErrors()).rejects.toThrow('need another key');
     });
 
     it('never overwrites an error saved in between', async () => {

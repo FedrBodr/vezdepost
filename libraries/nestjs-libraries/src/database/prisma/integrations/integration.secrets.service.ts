@@ -198,6 +198,7 @@ export class IntegrationSecretsService {
    * The reason of a failure stays. One pass: an error saved meanwhile is clean.
    */
   async cleanErrors() {
+    await this.assertReadable();
     const errors = { changed: 0, busy: 0 };
     for await (const row of pages((id) => this._repository.errorsAfter(id))) {
       const secrets = this.secretsOf(row.post?.integration);

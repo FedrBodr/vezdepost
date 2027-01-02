@@ -18,6 +18,9 @@ type Run = {
   pendingActivities?: unknown[];
   pendingWorkflowTask?: unknown;
   historyLength: number;
+  // when its timer fires; the history has the event once it has fired
+  due?: Date | null;
+  fired?: boolean;
 };
 let posts: Record<string, any>;
 let channels: Record<string, any>;
@@ -38,7 +41,7 @@ const post = (id: string, data = {}) => {
     integration: { providerIdentifier: 'vk-group' },
     ...data,
   };
-  runs[`post_${id}`] = run();
+  runs[`post_${id}`] = run({ due: posts[id].publishDate });
 };
 const run = (data: Partial<Run> = {}): Run => ({
   type: 'postWorkflowV112',
@@ -90,6 +93,29 @@ const deps = (options = {}) => ({
               pendingActivities: found.pendingActivities || [],
               pendingWorkflowTask: found.pendingWorkflowTask,
             },
+          };
+        },
+        fetchHistory: async () => {
+          const { due, fired } = runs[id];
+          const long = (value: number) => ({ toString: () => String(value) });
+          return {
+            events: [
+              { workflowExecutionStartedEventAttributes: {} },
+              ...(due
+                ? [
+                    {
+                      eventTime: { seconds: long(old.getTime() / 1000) },
+                      timerStartedEventAttributes: {
+                        startToFireTimeout: {
+                          seconds: long((due.getTime() - old.getTime()) / 1000),
+                          nanos: 5,
+                        },
+                      },
+                    },
+                  ]
+                : []),
+              ...(fired ? [{ timerFiredEventAttributes: {} }] : []),
+            ],
           };
         },
         terminate: async () => {
@@ -174,10 +200,15 @@ describe('posts', () => {
   it.each([
     ['already', 'started after the moment', { startTime: new Date(now) }],
     ['busy', 'with an activity running', { pendingActivities: [{}] }],
+    ['busy', 'with a step to take', { pendingWorkflowTask: {} }],
+    // the post is being published, its date was moved meanwhile
+    ['busy', 'whose timer has fired', { fired: true }],
+    ['busy', 'that has not set its timer', { due: null }],
+    ['moved', 'that waits for another date', { due: new Date(now + 5 * HOUR) }],
     ['missing', 'that is over', { status: 'TERMINATED' }],
   ])('counts as %s a workflow %s', async (name, _text, data) => {
     post('a');
-    runs.post_a = run(data);
+    Object.assign(runs.post_a, data);
     await expect(restartPosts(deps())).resolves.toMatchObject({
       restarted: 0,
       [name]: 1,

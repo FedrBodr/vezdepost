@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Rewrite the tables after 54-integration-secrets.sh has changed them: Postgres
-# keeps the previous versions of the rows in its files until then.
+# Vacuum the tables after 54-integration-secrets.sh has changed them.
 #
 # "Integration" and "Errors" are small and are rewritten in full, each is locked
-# for that moment (seconds). "Post" is large and everybody needs it: an ordinary
-# VACUUM only lets the old versions be overwritten later.
+# for that moment (seconds). "Post" is large and everybody needs it, so it gets
+# an ordinary VACUUM.
 # LOCK_TIMEOUT: a long query of somebody else must not make everybody wait
 # behind this script; then it fails, run it again.
 #
