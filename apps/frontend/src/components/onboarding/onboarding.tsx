@@ -4,6 +4,7 @@ import { FC, useCallback, useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { useTeamInvite } from '@gitroom/frontend/components/layout/use.team.invite';
 import { OnboardingModal } from '@gitroom/frontend/components/onboarding/onboarding.modal';
 
 export const Onboarding: FC = () => {
@@ -12,6 +13,7 @@ export const Onboarding: FC = () => {
   const router = useRouter();
   const modalOpen = useRef(false);
   const t = useT();
+  const { waiting } = useTeamInvite();
 
   const handleClose = useCallback(() => {
     modal.closeAll();
@@ -27,7 +29,8 @@ export const Onboarding: FC = () => {
       }
       return;
     }
-    if (modalOpen.current) {
+    // an invite to a team is answered first
+    if (modalOpen.current || waiting) {
       return;
     }
     modalOpen.current = true;
@@ -41,7 +44,7 @@ export const Onboarding: FC = () => {
       onClose: handleClose,
       children: <OnboardingModal onClose={handleClose} />,
     });
-  }, [query, handleClose, t]);
+  }, [query, handleClose, t, waiting]);
   
   return null;
 };

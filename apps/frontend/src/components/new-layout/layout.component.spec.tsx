@@ -125,6 +125,9 @@ vi.mock('@gitroom/frontend/components/layout/max.assistant.button', () => ({
 vi.mock('@gitroom/frontend/components/layout/pre-condition.component', () => ({
   PreConditionComponent: named('pre-condition'),
 }));
+vi.mock('@gitroom/frontend/components/layout/team.invite', () => ({
+  TeamInvite: named('team-invite'),
+}));
 vi.mock(
   '@gitroom/frontend/components/new-layout/sentry.feedback.component',
   () => ({ AttachToFeedbackIcon: named('feedback') })

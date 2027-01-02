@@ -33,6 +33,7 @@ async function start() {
         'auth',
         'showorg',
         'impersonate',
+        ...(process.env.NOT_SECURED ? ['org'] : []),
         'x-postiz-org',
         'x-postiz-include-deleted',
         'x-copilotkit-runtime-client-gql-version',

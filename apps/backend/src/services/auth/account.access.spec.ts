@@ -280,6 +280,15 @@ const addOwner = async (data: Row = {}) => {
   await addMember(user.id, org.id, { role: 'SUPERADMIN' });
   return { user, org };
 };
+const joinTeam = async (user: Row, orgId: string) => {
+  const answer = await organizations.joinByInvite(user as any, {
+    email: '',
+    role: 'USER',
+    orgId,
+    id: id('invite'),
+  });
+  return answer && answer.state;
+};
 const addApp = async (organizationId?: string) => {
   const clientId = id('client');
   return prisma.oAuthApp.create({
@@ -565,14 +574,7 @@ describe('a deleted account', () => {
       apiKey: (await callPublicApi(org.key)).status === 200,
       token: (await appAccess(token)).every((status) => status === 200),
       code: await exchange(app, code),
-      invite: !!(await organizations.addUserToOrg(
-        (
-          await addUser()
-        ).id,
-        id('invite'),
-        org.id,
-        'USER'
-      )),
+      invite: (await joinTeam(await addUser(), org.id)) === 'joined',
       assistant: !!(await assistant.findLink(messengerId)),
       assistantCode: !!(await assistant.consumeLinkCode(start, id('new'))),
       upload: !!(await media.getUploadTicket(upload)),
@@ -682,9 +684,7 @@ describe('a deleted account', () => {
     await users.deleteAccount(user.id);
     const invited = await addUser();
 
-    expect(
-      await organizations.addUserToOrg(invited.id, id('i'), org.id, 'USER')
-    ).toBe(false);
+    expect(await joinTeam(invited, org.id)).toBe(false);
     expect(
       await prisma.userOrganization.findMany({ where: { userId: invited.id } })
     ).toEqual([]);

@@ -4,8 +4,11 @@ import { CreateOrgUserDto } from '@gitroom/nestjs-libraries/dtos/auth/create.org
 import { LoginUserDto } from '@gitroom/nestjs-libraries/dtos/auth/login.user.dto';
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
 import {
+  INVITE_TTL_SECONDS,
+  inviteRegistrationKey,
   OrganizationService,
   TEAM_INVITE_PURPOSE,
+  TeamInvite,
 } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
 import { AuthService as AuthChecker } from '@gitroom/helpers/auth/auth.service';
 import { AuthProviderManager } from '@gitroom/backend/services/auth/providers/providers.manager';
@@ -19,15 +22,6 @@ import { OnboardingStarter } from '@gitroom/nestjs-libraries/temporal/onboarding
 
 const ACTIVATION_PURPOSE = 'activate';
 const PASSWORD_RESET_PURPOSE = 'password_reset';
-// not shorter than the lifetime of an invite link
-const INVITE_TTL_SECONDS = 60 * 60 * 24 * 2;
-
-type TeamInvite = {
-  email: string;
-  role: 'USER' | 'ADMIN';
-  orgId: string;
-  id: string;
-};
 
 const activationEmailHtml = (jwt: string) =>
   `Чтобы активировать аккаунт, перейдите по <a href="${process.env.FRONTEND_URL}/auth/activate/${jwt}">ссылке</a>.`;
@@ -101,13 +95,18 @@ export class AuthService {
     }
 
     // one invite opens one account, also for simultaneous requests
-    const claim = `invite-registration:${invite.id}`;
+    const claim = inviteRegistrationKey(invite.id);
     if (!(await ioRedis.set(claim, '1', 'EX', INVITE_TTL_SECONDS, 'NX'))) {
       throw new Error('Registration is disabled');
     }
 
     try {
-      return await create();
+      const created = await create();
+      // the invite is theirs now; unwritten, it adds nobody to the team
+      ioRedis
+        .set(claim, created.users[0].user.id, 'EX', INVITE_TTL_SECONDS)
+        .catch(() => 0);
+      return created;
     } catch (err: any) {
       // only a taken email proves that nothing was created
       if (err?.code === 'P2002') {
@@ -146,22 +145,12 @@ export class AuthService {
           signupSource
         );
 
-        const addedOrg =
-          addToOrg && typeof addToOrg !== 'boolean'
-            ? await this._organizationService.addUserToOrg(
-                create.users[0].user.id,
-                addToOrg.id,
-                addToOrg.orgId,
-                addToOrg.role
-              )
-            : false;
-
         await this._onboardingStarter.startForNewUser(
           create.id,
           create.users[0].user.id
         );
 
-        const obj = { addedOrg, jwt: await this.jwt(create.users[0].user) };
+        const obj = { jwt: await this.jwt(create.users[0].user) };
         if (this._emailService.activationRequired()) {
           await this._emailService.sendEmailSync(
             body.email,
@@ -180,7 +169,7 @@ export class AuthService {
         throw new Error('User is not activated');
       }
 
-      return { addedOrg: false, jwt: await this.jwt(user) };
+      return { jwt: await this.jwt(user) };
     }
 
     const user = await this.loginOrRegisterProvider(
@@ -192,29 +181,7 @@ export class AuthService {
       signupSource
     );
 
-    const addedOrg =
-      addToOrg && typeof addToOrg !== 'boolean'
-        ? await this._organizationService.addUserToOrg(
-            user.id,
-            addToOrg.id,
-            addToOrg.orgId,
-            addToOrg.role
-          )
-        : false;
-    return { addedOrg, jwt: await this.jwt(user) };
-  }
-
-  // Invite links sent before the purpose-bound tokens were signed with
-  // JWT_SECRET itself; they keep working until their 2-day timeLimit passes.
-  private readInviteToken(cookie: string) {
-    try {
-      return AuthChecker.verifyPurposeJWT<Record<string, unknown>>(
-        TEAM_INVITE_PURPOSE,
-        cookie
-      );
-    } catch {
-      return AuthChecker.verifyJWT(cookie) as Record<string, unknown>;
-    }
+    return { jwt: await this.jwt(user) };
   }
 
   public getOrgFromCookie(cookie?: string) {
@@ -223,8 +190,11 @@ export class AuthService {
     }
 
     try {
-      const { email, role, orgId, id, timeLimit } =
-        this.readInviteToken(cookie);
+      const { email, role, orgId, id, invitedBy, timeLimit } =
+        AuthChecker.verifyPurposeJWT<Record<string, unknown>>(
+          TEAM_INVITE_PURPOSE,
+          cookie
+        );
       if (
         typeof orgId !== 'string' ||
         typeof id !== 'string' ||
@@ -235,7 +205,7 @@ export class AuthService {
         return false;
       }
 
-      return { email, role, orgId, id } as TeamInvite;
+      return { email, role, orgId, id, invitedBy } as TeamInvite;
     } catch (err) {
       return false;
     }

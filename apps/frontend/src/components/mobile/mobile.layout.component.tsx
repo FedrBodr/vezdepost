@@ -11,6 +11,7 @@ import { DesktopVersionLink } from '@gitroom/frontend/components/mobile/desktop.
 import { SourceCodeLink } from '@gitroom/frontend/components/layout/source.code.link';
 import { useMobileUser } from '@gitroom/frontend/components/mobile/use.mobile.user';
 import { MobileComposerProvider } from '@gitroom/frontend/components/mobile/mobile.composer';
+import { TeamInvite } from '@gitroom/frontend/components/layout/team.invite';
 import { MobileQueryNotice } from '@gitroom/frontend/components/mobile/mobile.query.notice';
 import { AuthenticatedAppOpened } from '@gitroom/frontend/components/layout/authenticated.app.opened';
 import { useUserTimezoneSync } from '@gitroom/frontend/components/layout/use.personal.streak';
@@ -33,6 +34,7 @@ export const MobileLayoutComponent: FC<{ children: ReactNode }> = ({
         <Toaster />
         <MobileQueryNotice />
         <ContinueProvider />
+        <TeamInvite phone />
         <div className="min-h-screen bg-newBgColor text-newTextColor flex flex-col pt-[env(safe-area-inset-top)]">
           <header className="flex items-center justify-between px-[16px] h-[56px]">
             <div className="scale-50 origin-left -ms-[10px]">

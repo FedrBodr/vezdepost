@@ -29,7 +29,7 @@ const setup = ({ activationRequired = false, user = dbUser() as any } = {}) => {
       id: 'org-1',
       users: [{ user: { ...dbUser(), id: 'user-2', activated: !activationRequired } }],
     })),
-    addUserToOrg: vi.fn(),
+    joinByInvite: vi.fn(),
   };
   const email = {
     activationRequired: vi.fn(() => activationRequired),
@@ -157,6 +157,7 @@ describe('AuthService tokens', () => {
       role: 'ADMIN',
       orgId: 'org-1',
       id: 'invite-1',
+      invitedBy: 'user-1',
       timeLimit: dayjs().add(2, 'day').format('YYYY-MM-DD HH:mm:ss'),
     });
     expect(service.getOrgFromCookie(token)).toEqual({
@@ -164,36 +165,21 @@ describe('AuthService tokens', () => {
       role: 'ADMIN',
       orgId: 'org-1',
       id: 'invite-1',
+      invitedBy: 'user-1',
     });
-  });
-
-  it('an invite link sent before the change still works until it expires', () => {
-    const { service } = setup();
-    const invite = (timeLimit: string) =>
-      AuthChecker.signJWT({
-        email: 'new@example.test',
-        role: 'USER',
-        sendEmail: true,
-        orgId: 'org-1',
-        id: 'invite-1',
-        timeLimit,
-      });
-    expect(
-      service.getOrgFromCookie(
-        invite(dayjs().add(1, 'day').format('YYYY-MM-DD HH:mm:ss'))
-      )
-    ).toMatchObject({ orgId: 'org-1', id: 'invite-1', role: 'USER' });
-    expect(
-      service.getOrgFromCookie(
-        invite(dayjs().subtract(1, 'minute').format('YYYY-MM-DD HH:mm:ss'))
-      )
-    ).toBe(false);
   });
 
   it('rejects tokens that are not team invites', () => {
     const { service } = setup();
     const future = dayjs().add(1, 'day').format('YYYY-MM-DD HH:mm:ss');
     const tokens = [
+      // signed with the shared secret, as links were until December 2026
+      AuthChecker.signJWT({
+        orgId: 'org-1',
+        id: 'invite-1',
+        role: 'USER',
+        timeLimit: future,
+      }),
       // no expiry
       AuthChecker.signJWT({ orgId: 'org-1', id: 'invite-1', role: 'ADMIN' }),
       // unknown role
