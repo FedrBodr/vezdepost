@@ -46,6 +46,17 @@ class MockRedis {
     return 1;
   }
 
+  // One page is enough here; MATCH is a plain prefix with a star
+  async scan(_cursor: string | number, ...args: Array<string | number>) {
+    const match = String(args[args.indexOf('MATCH') + 1]).replace(/\*$/, '');
+    return [
+      '0',
+      [...this.data.keys()].filter(
+        (key) => key.startsWith(match) && this.has(key)
+      ),
+    ];
+  }
+
   async getdel(key: string) {
     const value = this.read(key);
     this.del(key);

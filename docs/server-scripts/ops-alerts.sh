@@ -5,7 +5,8 @@
 # Each run reports what happened since the previous run: channels that need a
 # refresh, failed and stuck posts, refresh failures from the logs, watchdog
 # restarts, the postiz container being down outside a deploy, Meta not answering
-# through the EU tunnel and new signups.
+# through the EU tunnel, troubles of the transfer of the uploads to the object
+# storage and new signups.
 # Nothing is sent when nothing happened. The window end is stored only after
 # a successful send, so a failed delivery is retried on the next run.
 set -uo pipefail
@@ -14,6 +15,7 @@ REPO_DIR=${REPO_DIR:-/root/postiz-app}
 STATE_DIR=${STATE_DIR:-/var/lib/vezdepost-ops-alerts}
 WATCHDOG_LOG=${WATCHDOG_LOG:-/var/log/vezdepost-orchestrator-watchdog.log}
 LOG=${LOG:-/var/log/vezdepost-ops-alerts.log}
+TRANSFER_DIR=${TRANSFER_DIR:-/config/object-storage}
 STUCK_MINUTES=15
 MAX_TEXT=3900
 
@@ -129,6 +131,51 @@ elif [[ "$deploying" == false ]] && docker exec postiz true 2>/dev/null; then
   fi
 fi
 
+# The transfer of the uploads (object.storage.transfer.ts) writes its troubles
+# to status.json; that it does not run at all has to be seen from here. Each
+# trouble is reported once; the list changes only after delivery.
+transfer_flag=keep
+if [[ "$deploying" == false ]] && docker exec postiz true 2>/dev/null; then
+  # shellcheck disable=SC2016
+  if timeout -k 5 30 docker exec postiz node -e '
+    const fs = require("node:fs");
+    const [, dir] = process.argv;
+    const read = (name) => { try { return fs.readFileSync(`${dir}/${name}`, "utf8"); } catch {} };
+    const mode = read("mode");
+    if (mode === undefined) process.exit(0);
+    let status = {};
+    try { status = JSON.parse(read("status.json")) || {}; } catch {}
+    const alerts = { ...status.alerts };
+    const since = Math.max(Date.parse(status.passAt) || 0, fs.statSync(`${dir}/mode`).mtimeMs);
+    if (/^(copy|move)/.test(mode) && Date.now() - since > 30 * 60000)
+      alerts.stopped = "Перенос загрузок включён, но прохода не было больше 30 минут";
+    for (const [id, text] of Object.entries(alerts)) console.log(`${id}\t${text}`);
+  ' "$TRANSFER_DIR" > "$STATE_DIR/transfer-now" 2>> "$LOG" < /dev/null; then
+    rm -f "$STATE_DIR/transfer-unchecked"
+    transfer_flag=set
+  elif [[ -f "$STATE_DIR/transfer-unchecked" ]]; then
+    # twice in a row; what was reported before is kept
+    touch "$STATE_DIR/transfer-alerts"
+    { grep -vxF unchecked "$STATE_DIR/transfer-alerts"
+      printf 'unchecked\tПеренос загрузок не удалось проверить два раза подряд, см. журнал ops-alerts\n'
+    } > "$STATE_DIR/transfer-now"
+    transfer_flag=set
+  else
+    touch "$STATE_DIR/transfer-unchecked"
+  fi
+  if [[ "$transfer_flag" == set ]]; then
+    touch "$STATE_DIR/transfer-alerts"
+    while IFS=$'\t' read -r id text; do
+      grep -qxF "$id" "$STATE_DIR/transfer-alerts" || add_line "🚨 $text"
+    done < "$STATE_DIR/transfer-now"
+    # a file without a copy is one message, there is nothing to recover
+    if ! grep -qvE '^unknown:' "$STATE_DIR/transfer-now" &&
+      grep -qvE '^unknown:' "$STATE_DIR/transfer-alerts"; then
+      add_line '✅ Перенос загрузок: снова в порядке'
+    fi
+  fi
+fi
+
 if [[ "$db_up" == false ]]; then
   add_line '🚨 База postiz-postgres недоступна'
 fi
@@ -233,7 +280,14 @@ if [[ "$first_run" == true ]]; then
   lines=('🔔 Ops-алерты Вездепоста включены. Буду писать сюда о сбоях каналов, ошибках и зависших постах, новых регистрациях.' '' ${lines[@]+"${lines[@]}"})
 fi
 
+# What was reported and what is over; called when there is nothing undelivered
+store_transfer_alerts() {
+  [[ "$transfer_flag" == set ]] || return 0
+  cut -f1 "$STATE_DIR/transfer-now" > "$STATE_DIR/transfer-alerts"
+}
+
 if [[ ${#lines[@]} -eq 0 ]]; then
+  store_transfer_alerts
   echo "$until" > "$STATE_DIR/last-run"
   exit 0
 fi
@@ -276,6 +330,7 @@ if [[ $delivered -gt 0 ]]; then
     set) touch "$STATE_DIR/meta-down" ;;
     clear) rm -f "$STATE_DIR/meta-down" ;;
   esac
+  store_transfer_alerts
   log "sent alert for $since .. $until to $delivered/${#chat_ids[@]} chats"
 else
   log 'Telegram send failed for every chat'
