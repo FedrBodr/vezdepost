@@ -246,6 +246,14 @@ YouTube есть в `ENABLED_SOCIAL_INTEGRATIONS`, но подключить е�
 скачивание фото по `payload.url`; тост `answerOnCallback`; редактирование
 панели.
 
+### Подключение канала MAX (с 2027-01-02, WOK-1024)
+
+Окно подключения само ищет команду `/connect <код>` до 15 минут и не останавливается на
+сбоях. Очередь бота каналов (`MAX_TOKEN`) читает только `max.updates.hub.ts`: место чтения и
+найденные команды лежат в Redis под `max:updates:*`. Второе чтение этой же очереди, например
+локальный стенд с боевым токеном, забирает команды у прода. Спека:
+`docs/superpowers/specs/2027-01-02-max-connect-auto-check-design.md`.
+
 ### Токены и сессии (с 2026-12-10, WOK-883)
 
 - Сессию выдаёт только `AuthChecker.signSessionJWT` (`libraries/helpers/src/auth/auth.service.ts`),
