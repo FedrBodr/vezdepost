@@ -142,6 +142,10 @@ export class UsersService {
 
   async deleteAccount(userId: string) {
     const deletedOrgs = await this.getOrgsToDeleteForAccount(userId);
+    // before any organization is marked deleted: without one the person can not
+    // sign in to try again
+    await this._oauthRepository.revokeAllForUser(userId);
+    await this._telegramAssistantLinkRepository.deleteByUserId(userId);
     const orgs = await this._organizationRepository.getOrgsByUserId(userId);
 
     for (const org of orgs) {
@@ -156,8 +160,6 @@ export class UsersService {
       }
     }
 
-    await this._oauthRepository.revokeAllForUser(userId);
-    await this._telegramAssistantLinkRepository.deleteByUserId(userId);
     await this._usersRepository.deleteAccount(userId);
 
     this._logger.log(

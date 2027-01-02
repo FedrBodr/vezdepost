@@ -77,8 +77,16 @@ const memoryPrisma = (): any => {
       }
       const found = field(model, name);
       // a compound unique key, e.g. userId_organizationId
-      if (!found) return matches(model, row, value);
+      if (!found) {
+        if (Object.keys(value).join('_') !== name) {
+          throw new Error(`Unsupported filter ${name}`);
+        }
+        return matches(model, row, value);
+      }
       if (found.kind === 'object') {
+        if (found.isList && Object.keys(value).join() !== 'some') {
+          throw new Error(`Unsupported relation filter ${name}`);
+        }
         const others = related(model, row, name);
         return found.isList
           ? others.some((r) => matches(found.type, r, value.some))
@@ -172,7 +180,10 @@ const memoryPrisma = (): any => {
           ? update({ where: args.where, data: args.update })
           : create({ data: args.create }),
       deleteMany,
-      delete: deleteMany,
+      delete: async (args: Row) => {
+        if (!find(args).length) throw new Error(`${model} to delete not found`);
+        return deleteMany(args);
+      },
     };
   };
 
@@ -389,6 +400,25 @@ beforeEach(async () => {
   } as any);
 });
 
+describe('the in-memory database', () => {
+  it.each<[string, (db: any) => Promise<unknown>]>([
+    ['NOT', (db) => db.user.findMany({ where: { NOT: { id: 'user-1' } } })],
+    ['AND', (db) => db.user.findMany({ where: { AND: [{ id: 'user-1' }] } })],
+    [
+      'a relation filter other than some',
+      (db) => db.user.findMany({ where: { organizations: { none: {} } } }),
+    ],
+    [
+      'deleting a row that is not there',
+      (db) => db.user.delete({ where: { id: 'user-2' } }),
+    ],
+  ])('refuses %s', async (_name, query) => {
+    const db = memoryPrisma();
+    await db.user.create({ data: { id: 'user-1' } });
+    await expect(query(db)).rejects.toThrow();
+  });
+});
+
 describe('access of a connected app', () => {
   it('works for a member, an owner and a super admin in their own organization', async () => {
     const { user: owner, org } = await addOwner();
@@ -599,6 +629,32 @@ describe('a deleted account', () => {
         await prisma.userOrganization.findMany({ where: { userId: user.id } })
       ).map((one: Row) => one.organizationId)
     ).toEqual([org.id]);
+  });
+
+  it.each<[string, () => { mockRejectedValueOnce(value: unknown): unknown }]>([
+    [
+      'the app authorizations',
+      () => vi.spyOn(oauthRepository, 'revokeAllForUser'),
+    ],
+    ['the assistant links', () => vi.spyOn(linkRepository, 'deleteByUserId')],
+  ])('can be deleted again after a failure on %s', async (_name, step) => {
+    const { user, org } = await addOwner();
+    const access = await connect(user, org);
+    step().mockRejectedValueOnce(new Error('database is unavailable'));
+
+    await expect(users.deleteAccount(user.id)).rejects.toThrow(
+      'database is unavailable'
+    );
+    expect(await signedIn(user)).toBe(true);
+
+    await users.deleteAccount(user.id);
+    expect(await access()).toEqual(every(false));
+    expect(
+      await prisma.user.findFirst({ where: { id: user.id } })
+    ).toMatchObject({ deletedAt: expect.any(Date) });
+    expect(
+      await prisma.organization.findFirst({ where: { id: org.id } })
+    ).toMatchObject({ deletedAt: expect.any(Date) });
   });
 
   it('closes the app of the deleted organization for everybody', async () => {
