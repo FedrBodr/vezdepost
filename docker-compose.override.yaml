@@ -49,6 +49,17 @@ services:
       TELEGRAM_STORIES_ORG_IDS: '${TELEGRAM_STORIES_ORG_IDS:-}'
       TELEGRAM_ASSISTANT_TOKEN: '${TELEGRAM_ASSISTANT_TOKEN:-}'
       TELEGRAM_ASSISTANT_BOT_NAME: 'vezde_post_bot'
+      # Second place for the uploads (S3). Off while .env has none of the five;
+      # with some of them it stays off and ops-alerts.sh says so
+      OBJECT_STORAGE_ENDPOINT: '${OBJECT_STORAGE_ENDPOINT:-}'
+      OBJECT_STORAGE_REGION: '${OBJECT_STORAGE_REGION:-}'
+      OBJECT_STORAGE_BUCKET: '${OBJECT_STORAGE_BUCKET:-}'
+      OBJECT_STORAGE_ACCESS_KEY: '${OBJECT_STORAGE_ACCESS_KEY:-}'
+      OBJECT_STORAGE_SECRET_KEY: '${OBJECT_STORAGE_SECRET_KEY:-}'
+      # the month is only for an alert
+      OBJECT_STORAGE_MONTHLY_READ_GB: '${OBJECT_STORAGE_MONTHLY_READ_GB:-170}'
+      OBJECT_STORAGE_ADDRESS_DAILY_GB: '${OBJECT_STORAGE_ADDRESS_DAILY_GB:-10}'
+      OBJECT_STORAGE_FILE_DAILY_GB: '${OBJECT_STORAGE_FILE_DAILY_GB:-20}'
       # Separate MAX bot for the assistant: the channel provider already
       # consumes getUpdates on MAX_TOKEN
       MAX_ASSISTANT_TOKEN: '${MAX_ASSISTANT_TOKEN:-}'

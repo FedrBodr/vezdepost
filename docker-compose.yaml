@@ -20,6 +20,13 @@ services:
       STORAGE_PROVIDER: 'local'
       UPLOAD_DIRECTORY: '/uploads'
       NEXT_PUBLIC_UPLOAD_DIRECTORY: '/uploads'
+      # A second place for the uploads, any S3 compatible storage; works with
+      # STORAGE_PROVIDER 'local'. All five or none, see .env.example
+      OBJECT_STORAGE_ENDPOINT: ''
+      OBJECT_STORAGE_REGION: ''
+      OBJECT_STORAGE_BUCKET: ''
+      OBJECT_STORAGE_ACCESS_KEY: ''
+      OBJECT_STORAGE_SECRET_KEY: ''
 
       # === Cloudflare (R2) Settings
       # STORAGE_PROVIDER: 'cloudflare'

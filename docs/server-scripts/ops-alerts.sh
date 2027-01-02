@@ -5,7 +5,8 @@
 # Each run reports what happened since the previous run: channels that need a
 # refresh, failed and stuck posts, refresh failures from the logs, watchdog
 # restarts, the postiz container being down outside a deploy, Meta not answering
-# through the EU tunnel and new signups.
+# through the EU tunnel, trouble with the object storage of the uploads and new
+# signups.
 # Nothing is sent when nothing happened. The window end is stored only after
 # a successful send, so a failed delivery is retried on the next run.
 set -uo pipefail
@@ -14,6 +15,10 @@ REPO_DIR=${REPO_DIR:-/root/postiz-app}
 STATE_DIR=${STATE_DIR:-/var/lib/vezdepost-ops-alerts}
 WATCHDOG_LOG=${WATCHDOG_LOG:-/var/log/vezdepost-orchestrator-watchdog.log}
 LOG=${LOG:-/var/log/vezdepost-ops-alerts.log}
+# written by the backend once a minute (object.storage.reads.ts)
+OBJECT_READS_FILE=${OBJECT_READS_FILE:-/var/lib/docker/volumes/postiz-app_postiz-config/_data/object-storage/reads.json}
+OBJECT_READS_DAY_GB=20
+OBJECT_FAILURES=5
 STUCK_MINUTES=15
 MAX_TEXT=3900
 
@@ -129,6 +134,56 @@ elif [[ "$deploying" == false ]] && docker exec postiz true 2>/dev/null; then
   fi
 fi
 
+# --- object storage of the uploads, settings and reads --------------------
+# What is wrong now is kept by name, so it is reported once and again only after
+# it was gone. The list changes only after delivery.
+storage_now=()
+storage_alert() {
+  storage_now+=("$1")
+  grep -qxF -- "$1" "$STATE_DIR/object-storage" 2>/dev/null || add_line "$2"
+}
+save_storage_alerts() {
+  printf '%s\n' ${storage_now[@]+"${storage_now[@]}"} > "$STATE_DIR/object-storage"
+}
+storage_read() {
+  sed -nE "s/.*\"$1\":\"?([0-9-]+).*/\1/p" "$OBJECT_READS_FILE" 2>/dev/null | head -n 1
+}
+
+storage_missing=()
+for name in ENDPOINT REGION BUCKET ACCESS_KEY SECRET_KEY; do
+  [[ -n "$(env_value "OBJECT_STORAGE_$name" | tr -d "\"' \r")" ]] ||
+    storage_missing+=("OBJECT_STORAGE_$name")
+done
+if [[ ${#storage_missing[@]} -gt 0 && ${#storage_missing[@]} -lt 5 ]]; then
+  names=$(printf ', %s' "${storage_missing[@]}")
+  storage_alert "partial$names" "🚨 Хранилище файлов выключено: в .env нет ${names:2}. Файлы, которых нет на диске, не открываются"
+elif [[ ${#storage_missing[@]} -eq 0 ]]; then
+  gb=$((1024 * 1024 * 1024))
+  reads_day=$(storage_read day)
+  reads_month=$(storage_read month)
+  day_bytes=$(storage_read dayBytes)
+  month_bytes=$(storage_read monthBytes)
+  month_limit=$(storage_read monthLimitBytes)
+  storage_failures=$(storage_read failures)
+  storage_stopped=$(storage_read stopped)
+  if [[ -n "$month_limit" ]]; then
+    if [[ $day_bytes -gt $((OBJECT_READS_DAY_GB * gb)) ]]; then
+      storage_alert "day $reads_day" "⚠️ $reads_day: за сутки из хранилища файлов прочитано $((day_bytes / gb)) ГБ, обычно меньше $OBJECT_READS_DAY_GB"
+    fi
+    for percent in 100 80 50; do
+      [[ $((month_bytes * 100)) -ge $((month_limit * percent)) ]] || continue
+      storage_alert "month $reads_month $percent" "⚠️ $reads_month: за месяц из хранилища файлов прочитано $((month_bytes / gb)) ГБ из $((month_limit / gb)). Ничего не остановлено, но чтение сверх порога стоит денег"
+      break
+    done
+    if [[ $storage_failures -ge $OBJECT_FAILURES ]]; then
+      storage_alert "failures $reads_day" "🚨 Хранилище файлов не отвечает: отказов за $reads_day — $storage_failures. Проверьте баланс и доступ. Файлы с диска открываются как обычно"
+    fi
+    if [[ $storage_stopped -gt 0 ]]; then
+      storage_alert "stopped $reads_day $storage_stopped" "⚠️ Слишком много скачиваний из хранилища файлов: приостановлено на сутки адресов и файлов — $storage_stopped. Остальные ссылки работают"
+    fi
+  fi
+fi
+
 if [[ "$db_up" == false ]]; then
   add_line '🚨 База postiz-postgres недоступна'
 fi
@@ -234,6 +289,7 @@ if [[ "$first_run" == true ]]; then
 fi
 
 if [[ ${#lines[@]} -eq 0 ]]; then
+  save_storage_alerts
   echo "$until" > "$STATE_DIR/last-run"
   exit 0
 fi
@@ -268,6 +324,7 @@ done
 
 if [[ $delivered -gt 0 ]]; then
   echo "$until" > "$STATE_DIR/last-run"
+  save_storage_alerts
   case $down_flag in
     set) touch "$STATE_DIR/postiz-down" ;;
     clear) rm -f "$STATE_DIR/postiz-down" ;;
