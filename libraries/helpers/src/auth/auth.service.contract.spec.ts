@@ -35,14 +35,16 @@ const count = (pattern: RegExp) =>
 // These lists only shrink.
 describe('token signing contract', () => {
   it('signs with the shared key only where it always did', () => {
-    expect(count(/\.signJWT\b/g)).toEqual({
+    expect(count(/\bsignJWT\b/g)).toEqual({
       'apps/backend/src/api/routes/billing.controller.ts': 1,
+      'libraries/helpers/src/auth/auth.service.ts': 1,
       'libraries/nestjs-libraries/src/integrations/social/nostr.provider.ts': 1,
     });
   });
 
   it('accepts the shared key only for stored and already sent values', () => {
-    expect(count(/\.verifyJWT\b/g)).toEqual({
+    expect(count(/\bverifyJWT\b/g)).toEqual({
+      'libraries/helpers/src/auth/auth.service.ts': 1,
       'libraries/nestjs-libraries/src/integrations/social/nostr.provider.ts': 2,
       'libraries/nestjs-libraries/src/integrations/social/skool.provider.ts': 1,
       'libraries/nestjs-libraries/src/onboarding/onboarding.token.ts': 1,

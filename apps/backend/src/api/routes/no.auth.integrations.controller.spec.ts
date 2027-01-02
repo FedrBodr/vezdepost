@@ -455,11 +455,13 @@ describe('NoAuthIntegrationsController browser extension', () => {
   });
 
   it('refuses a token of another provider and leaves the channel alone', async () => {
-    integration.providerIdentifier = 'telegram';
-    accountId = 'another-account';
+    const other = new SkoolProvider();
+    const otherAuthenticate = vi.spyOn(other, 'authenticate');
+    integrationManager.getSocialIntegration.mockReturnValue(other);
+    integration.providerIdentifier = 'another-extension-provider';
 
     expect(await statusOf(refresh(encode(cookies)))).toBe(400);
-    expect(authenticate).not.toHaveBeenCalled();
+    expect(otherAuthenticate).not.toHaveBeenCalled();
     expect(integrationService.refreshNeeded).not.toHaveBeenCalled();
   });
 

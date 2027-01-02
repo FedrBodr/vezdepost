@@ -91,7 +91,7 @@ with their own key. Give a partner this key, **never `JWT_SECRET`**:
 Print it on the server and hand it over as any other secret:
 
 ```bash
-docker compose exec -T postiz node -e \
+docker exec postiz node -e \
   'console.log(require("crypto").createHmac("sha256", process.env.JWT_SECRET).update("postiz:enterprise").digest("hex"))'
 ```
 
