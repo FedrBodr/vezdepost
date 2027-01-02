@@ -7,8 +7,8 @@ const { empty, pass } = vi.hoisted(() => ({
   empty: (): null => null,
   pass: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock('next/font/google', () => ({
-  Plus_Jakarta_Sans: () => ({ className: 'font' }),
+vi.mock('next/font/local', () => ({
+  default: () => ({ className: 'font' }),
 }));
 vi.mock('next/script', () => ({
   default: (props: Record<string, string>) => (
