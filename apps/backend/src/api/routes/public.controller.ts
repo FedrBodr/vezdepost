@@ -27,6 +27,7 @@ import { promisify } from 'util';
 import { OnlyURL } from '@gitroom/nestjs-libraries/dtos/webhooks/webhooks.dto';
 import { isSafePublicHttpsUrl } from '@gitroom/nestjs-libraries/dtos/webhooks/webhook.url.validator';
 import { ssrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
+import { isStoredUploadUrl } from '@gitroom/helpers/utils/local.upload.path';
 import { CreatePublicCommentDto } from '@gitroom/nestjs-libraries/dtos/comments/add.comment.dto';
 import { OnboardingService } from '@gitroom/nestjs-libraries/database/prisma/onboarding/onboarding.service';
 
@@ -221,6 +222,12 @@ export class PublicController {
     let currentUrl = url;
     let r: globalThis.Response | undefined;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      // Only the videos of our uploads, the media settings read their frames
+      // through here. A redirect has to stay there too
+      if (!isStoredUploadUrl(currentUrl)) {
+        return res.status(400).send('Invalid video URL');
+      }
+
       if (!(await isSafePublicHttpsUrl(currentUrl))) {
         return res.status(400).send('Blocked URL');
       }
@@ -261,8 +268,13 @@ export class PublicController {
       throw new Error(`Upstream error: ${r.statusText}`);
     }
 
-    const type = r.headers.get('content-type') ?? 'application/octet-stream';
-    res.setHeader('Content-Type', type);
+    // Always a video, whatever the storage says
+    res.setHeader('Content-Type', 'video/mp4');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'none'; sandbox; frame-ancestors 'none'"
+    );
 
     const contentRange = r.headers.get('content-range');
     if (contentRange) res.setHeader('Content-Range', contentRange);
