@@ -1,5 +1,5 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { Readable } from 'node:stream';
+import { addAbortSignal, Readable } from 'node:stream';
 import {
   GetObjectCommand,
   HeadObjectCommand,
@@ -213,6 +213,41 @@ export async function describeObject(
   } catch (error: any) {
     if (error?.$metadata?.httpStatusCode === 404) return undefined;
     throw toStorageError(error);
+  }
+}
+
+// The whole object, read without the disk and without a signed link. Breaks off
+// with an error when the storage does, never ends early. Tells when the object
+// that is being read was put there.
+export async function* readObject(
+  key: string,
+  timeoutMs: number,
+  signal?: AbortSignal,
+  onStoredAt?: (at: number) => void
+): AsyncGenerator<Buffer> {
+  const { client, bucket } = objectStorage();
+  let body: Readable | undefined;
+  try {
+    const abortSignal = withinTime(timeoutMs, signal);
+    const found = await client.send(
+      new GetObjectCommand({ Bucket: bucket, Key: key }),
+      { abortSignal }
+    );
+    onStoredAt?.(found.LastModified?.getTime() ?? Infinity);
+    body = found.Body as Readable;
+    // stays also after the reading: an error without a listener ends the process
+    body.on('error', () => undefined);
+    addAbortSignal(abortSignal, body);
+    let size = 0;
+    for await (const chunk of body) {
+      size += chunk.length;
+      yield chunk as Buffer;
+    }
+    if (size !== found.ContentLength) throw new Error('Incomplete');
+  } catch (error) {
+    throw toStorageError(error);
+  } finally {
+    body?.destroy();
   }
 }
 

@@ -18,7 +18,7 @@ import {
 } from '@prisma/client';
 import { GetPostsDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.dto';
 import { GetPostsListDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.list.dto';
-import { groupBy, shuffle, uniqBy } from 'lodash';
+import { chunk, groupBy, shuffle, uniqBy } from 'lodash';
 import { v4 as uuidv4 } from 'uuid';
 import { CreateGeneratedPostsDto } from '@gitroom/nestjs-libraries/dtos/generator/create.generated.posts.dto';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
@@ -33,6 +33,7 @@ import {
 } from '@gitroom/helpers/utils/posts.list.minify';
 import sharp from 'sharp';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
+import type { QueuedPost } from '@gitroom/nestjs-libraries/upload/object.storage.transfer';
 import { Readable } from 'stream';
 import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
 dayjs.extend(utc);
@@ -102,6 +103,73 @@ export class PostsService {
 
   searchForMissingThreeHoursPosts() {
     return this._postRepository.searchForMissingThreeHoursPosts();
+  }
+
+  // Every post that is going to be published, with whatever can name its files
+  async getQueuedPosts(now = Date.now()): Promise<QueuedPost[]> {
+    const posts = new Map(
+      (await this._postRepository.getPostsToPublish()).map((post) => [
+        post.id,
+        post,
+      ])
+    );
+    if (!posts.size) return [];
+
+    // moving a post changes only the first one of its thread, so the comments
+    // can have any state and date
+    const groups = [...new Set([...posts.values()].map(({ group }) => group))];
+    for (const some of chunk(groups, 1000)) {
+      for (const post of await this._postRepository.getPostsOfGroups(some)) {
+        posts.set(post.id, post);
+      }
+    }
+
+    const mediaIds = (image: string | null): string[] => {
+      try {
+        return [JSON.parse(image || '[]')]
+          .flat()
+          .map((media) => media?.id)
+          .filter((id) => id && typeof id === 'string');
+      } catch {
+        return [];
+      }
+    };
+    const files = new Map<string, string[]>();
+    const ids = [
+      ...new Set([...posts.values()].flatMap(({ image }) => mediaIds(image))),
+    ];
+    for (const some of chunk(ids, 1000)) {
+      for (const media of await this._mediaService.getMediaPaths(some)) {
+        files.set(
+          media.id,
+          [media.path, media.thumbnail].filter((path): path is string => !!path)
+        );
+      }
+    }
+
+    return [...posts.values()].map((post) => {
+      let first = post;
+      for (let depth = 0; first.parentPostId && depth < posts.size; depth++) {
+        const parent = posts.get(first.parentPostId);
+        if (!parent) break;
+        first = parent;
+      }
+      const date = first.publishDate.getTime();
+      const interval = (first.intervalInDays || 0) * 24 * 60 * 60 * 1000;
+      return {
+        id: post.id,
+        publishAt:
+          interval && date < now
+            ? date + Math.ceil((now - date) / interval) * interval
+            : date,
+        sources: [
+          post.image,
+          post.settings,
+          post.content,
+          ...mediaIds(post.image).flatMap((id) => files.get(id) ?? []),
+        ].filter((source): source is string => !!source),
+      };
+    });
   }
 
   updatePost(id: string, postId: string, releaseURL: string) {
