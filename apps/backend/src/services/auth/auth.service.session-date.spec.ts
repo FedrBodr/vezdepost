@@ -60,6 +60,7 @@ const setup = (...rows: Row[]) => {
     model: {
       user: {
         findFirst: read,
+        findMany: async (args: Row) => [await read(args)].filter(Boolean),
         findUnique: read,
         update: async ({ where, data, select }: Row) => {
           const row = find(where);

@@ -50,6 +50,10 @@ const setup = (stored?: { providerName: string }) => {
           row && row.providerName === args.where.providerName
             ? project(row, args)
             : null,
+        findMany: async (args: any) =>
+          row && row.providerName === args.where.providerName
+            ? [project(row, args)]
+            : [],
       },
       organization: {
         create: async ({ data, ...args }: any) =>
