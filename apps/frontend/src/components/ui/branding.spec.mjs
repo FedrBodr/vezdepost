@@ -10,17 +10,8 @@ const sourceFiles = (dir) =>
     return /\.tsx?$/.test(name) && !/\.spec\./.test(name) ? [path] : [];
   });
 
+// the sources are checked by foreign.brand.spec.ts
 describe('Vezdepost branding', () => {
-  it('keeps the Postiz brand name out of visible frontend copy', () => {
-    const offenders = sourceFiles(join(root, 'apps/frontend/src')).filter(
-      (file) =>
-        readFileSync(file, 'utf8')
-          .replace(/open-source Postiz project/g, '')
-          .match(/(?<![\w/@-])Postiz\b/)
-    );
-    expect(offenders).toEqual([]);
-  });
-
   it('does not send users to the Postiz CLI or n8n packages', () => {
     const offenders = sourceFiles(join(root, 'apps/frontend/src')).filter(
       (file) =>
@@ -37,9 +28,13 @@ describe('Vezdepost branding', () => {
       'libraries/react-shared-libraries/src/translation/locales'
     );
     for (const lang of readdirSync(locales)) {
-      const values = Object.values(
+      const values = Object.entries(
         JSON.parse(readFileSync(join(locales, lang, 'translation.json'), 'utf8'))
-      ).join('\n');
+      )
+        // the link to the upstream documentation, see postiz.docs.tsx
+        .filter(([key]) => !key.startsWith('postiz_documentation'))
+        .map(([, value]) => value)
+        .join('\n');
       const stripped = values
         .replace(/open-source Postiz project/g, '')
         .replace(/open-source проекта Postiz/g, '');

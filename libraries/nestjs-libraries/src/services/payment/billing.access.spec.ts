@@ -279,7 +279,7 @@ const places: [string, () => unknown, unknown, unknown][] = [
       )
         .addTeamMemberByEmail(org, { email: 'a@example.test' } as any)
         .catch((err) => err.message),
-    'No Postiz account found for this email',
+    'No Vezdepost account found for this email',
     'The organization plan does not include team members',
   ],
   [

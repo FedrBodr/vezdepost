@@ -117,6 +117,14 @@ describe('the last sign-in method on the sign-in and sign-up pages', () => {
     neynarClientId: 'neynar',
     billingEnabled: true,
   };
+  it.each([Login, Register])('does not offer a crypto wallet on %o', (Page) => {
+    variables.value = { isGeneral: true, ...everything };
+    render(<Page lastMethod="WALLET" />);
+    expect(screen.queryByTestId('APPLE')).not.toBeNull();
+    expect(screen.queryByTestId('WALLET')).toBeNull();
+    expect(hint()).toBeNull();
+  });
+
   // a method is mentioned exactly when the page offers it
   it.each([
     ['the usual setup', { isGeneral: true }],
