@@ -22,7 +22,7 @@ const setup = ({ activationRequired = false, user = dbUser() as any } = {}) => {
     getUserByEmail: vi.fn(async () => user),
     getUserById: vi.fn(async () => user),
     activateUser: vi.fn(async () => undefined),
-    updatePassword: vi.fn(async () => ({ id: 'user-1' })),
+    updatePassword: vi.fn(async () => true),
   };
   const orgs = {
     createOrgAndUser: vi.fn(async () => ({
@@ -91,8 +91,12 @@ describe('AuthService tokens', () => {
     expect(() => AuthChecker.verifySessionJWT(token)).toThrow();
     expect(
       await service.forgotReturn({ token, password: 'new-pass' } as any)
-    ).toEqual({ id: 'user-1' });
-    expect(users.updatePassword).toHaveBeenCalledWith('user-1', 'new-pass');
+    ).toBeTruthy();
+    expect(users.updatePassword).toHaveBeenCalledWith(
+      'user-1',
+      'new-pass',
+      null
+    );
   });
 
   it('password reset rejects session, unsubscribe and expired tokens', async () => {

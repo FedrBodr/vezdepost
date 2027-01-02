@@ -212,18 +212,22 @@ export class UsersRepository {
     });
   }
 
-  updatePassword(id: string, password: string) {
-    return this._user.model.user.update({
+  // False when the sign-in details are not the ones of `changedAt` any more
+  async updatePassword(id: string, password: string, changedAt: Date | null) {
+    const { count } = await this._user.model.user.updateMany({
       where: {
         id,
         providerName: Provider.LOCAL,
+        deletedAt: null,
+        sessionsValidAfter: changedAt,
       },
       data: {
         password: AuthService.hashPassword(password),
         sessionsValidAfter: new Date(),
       },
-      select: { id: true },
     });
+
+    return count > 0;
   }
 
   updateTimezone(userId: string, timezoneName: string) {

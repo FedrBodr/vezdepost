@@ -39,6 +39,27 @@ export class UsersService {
     return this._usersRepository.getUserById(id);
   }
 
+  /**
+   * The person a session belongs to, or null when it is not valid any more: it
+   * expired, the account is gone, or the sign-in details changed since.
+   */
+  async getUserBySession(token: string) {
+    let session: ReturnType<typeof AuthService.verifySessionJWT>;
+    try {
+      session = AuthService.verifySessionJWT(token);
+    } catch {
+      return null;
+    }
+
+    const user = await this._usersRepository.getUserById(session.id);
+    if (!user?.activated) {
+      return null;
+    }
+
+    const changedAt = user.sessionsValidAfter?.toISOString();
+    return !changedAt || session.sessionsValidAfter === changedAt ? user : null;
+  }
+
   getUserWithActiveSubscriptionByEmail(email: string, excludeUserId: string) {
     return this._usersRepository.getUserWithActiveSubscriptionByEmail(
       email,
@@ -185,8 +206,8 @@ export class UsersService {
     return this._usersRepository.activateUser(id);
   }
 
-  updatePassword(id: string, password: string) {
-    return this._usersRepository.updatePassword(id, password);
+  updatePassword(id: string, password: string, changedAt: Date | null) {
+    return this._usersRepository.updatePassword(id, password, changedAt);
   }
 
   updateTimezone(userId: string, timezoneName: string) {

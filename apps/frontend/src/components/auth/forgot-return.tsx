@@ -17,6 +17,7 @@ export function ForgotReturn({ token }: { token: string }) {
   const [loading, setLoading] = useState(false);
   const t = useT();
   const [state, setState] = useState(false);
+  const [account, setAccount] = useState<'current' | 'other'>();
   const resolver = useMemo(() => {
     return classValidatorResolver(ForgotReturnPasswordDto);
   }, []);
@@ -30,7 +31,7 @@ export function ForgotReturn({ token }: { token: string }) {
   const fetchData = useFetch();
   const onSubmit: SubmitHandler<Inputs> = async (data) => {
     setLoading(true);
-    const { reset } = await (
+    const { reset, account: openAccount } = await (
       await fetchData('/auth/forgot-return', {
         method: 'POST',
         body: JSON.stringify({
@@ -38,7 +39,7 @@ export function ForgotReturn({ token }: { token: string }) {
         }),
       })
     ).json();
-    setState(true);
+    setLoading(false);
     if (!reset) {
       form.setError('password', {
         type: 'manual',
@@ -46,7 +47,8 @@ export function ForgotReturn({ token }: { token: string }) {
       });
       return false;
     }
-    setLoading(false);
+    setAccount(openAccount);
+    setState(true);
   };
   return (
     <FormProvider {...form}>
@@ -90,15 +92,38 @@ export function ForgotReturn({ token }: { token: string }) {
         ) : (
           <>
             <div className="text-start mt-6">
-              {t(
-                'we_successfully_reset_your_password_you_can_now_login_with_your',
-                'We successfully reset your password. You can now login with your'
-              )}
+              {account === 'current'
+                ? t(
+                    'password_changed_this_account',
+                    'Your password is changed. Sign in again on your other devices.'
+                  )
+                : account === 'other'
+                ? t(
+                    'password_changed_other_account',
+                    'The password is changed. You are signed in to another account here.'
+                  )
+                : t(
+                    'we_successfully_reset_your_password_you_can_now_login_with_your',
+                    'We successfully reset your password. You can now login with your'
+                  )}
             </div>
             <p className="mt-4 text-sm">
-              <Link href="/auth/login" className="underline cursor-pointer">
-                {t('go_back_to_login', 'Go back to login')}
-              </Link>
+              {account === 'current' ? (
+                <Link href="/" className="underline cursor-pointer">
+                  {t('password_changed_back_to_app', 'Back to the app')}
+                </Link>
+              ) : account === 'other' ? (
+                <a href="/auth/logout" className="underline cursor-pointer">
+                  {t(
+                    'password_changed_sign_in_again',
+                    'Sign out and sign in again'
+                  )}
+                </a>
+              ) : (
+                <Link href="/auth/login" className="underline cursor-pointer">
+                  {t('go_back_to_login', 'Go back to login')}
+                </Link>
+              )}
             </p>
           </>
         )}

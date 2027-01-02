@@ -206,11 +206,41 @@ export class AuthController {
   }
 
   @Post('/forgot-return')
-  async forgotReturn(@Body() body: ForgotReturnPasswordDto) {
-    const reset = await this._authService.forgotReturn(body);
-    return {
-      reset: !!reset,
-    };
+  async forgotReturn(
+    @Req() req: Request,
+    @Body() body: ForgotReturnPasswordDto,
+    @Res({ passthrough: true }) response: Response
+  ) {
+    // the browser's own session first; clients without cookies send the header
+    const session = req.cookies?.auth || (req.headers.auth as string);
+    const reset = await this._authService.forgotReturn(body, session);
+    if (!reset) {
+      return { reset: false };
+    }
+
+    const { jwt, account } = reset;
+    // a session that is not valid any more would keep the sign-in page closed
+    if (jwt || (session && !account)) {
+      response.cookie('auth', jwt || '', {
+        domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
+        ...(!process.env.NOT_SECURED
+          ? {
+              secure: true,
+              httpOnly: true,
+              sameSite: 'lax',
+            }
+          : {}),
+        expires: jwt
+          ? new Date(Date.now() + 1000 * 60 * 60 * 24 * 365)
+          : new Date(0),
+      });
+    }
+
+    if (jwt && process.env.NOT_SECURED) {
+      response.header('auth', jwt);
+    }
+
+    return { reset: true, ...(account ? { account } : {}) };
   }
 
   @Get('/oauth-mobile-callback')
