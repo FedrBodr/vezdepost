@@ -63,6 +63,25 @@ STUB
 #!/usr/bin/env bash
 [[ "${DEPLOYING:-0}" == 1 ]]
 STUB
+  # the Meta egress unit (script 53): META_UNIT=1 installed, META_OK=0 does not answer
+  cat > "$CASE/bin/systemctl" <<'STUB'
+#!/usr/bin/env bash
+[[ "$1" == is-enabled && "${META_UNIT:-0}" == 1 ]]
+STUB
+  cat > "$CASE/bin/vezdepost-meta-egress" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$CASE/meta.calls"
+[[ "${META_OK:-1}" == 1 ]] || echo '  the reason of the failure'
+[[ "${META_OK:-1}" == 1 ]]
+STUB
+  # META_HANG=1: the limit ran out
+  cat > "$CASE/bin/timeout" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$CASE/timeout.calls"
+[[ "${META_HANG:-0}" == 0 ]] || { echo '  ok   half of the output'; exit 124; }
+shift 3
+exec "$@"
+STUB
   chmod +x "$CASE/bin/"*
 }
 
@@ -165,6 +184,60 @@ test_container_down_during_deploy_is_silent() {
   [[ ! -e "$CASE/message" ]] || fail 'deploy downtime must not alert'
 }
 
+test_meta_egress_reported_after_two_bad_runs_and_recovery() {
+  setup_case meta
+  echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
+
+  META_UNIT=1 META_OK=0 run_alerts || fail 'first bad run failed'
+  [[ ! -e "$CASE/message" ]] || fail 'one bad run is not an alert'
+
+  if META_UNIT=1 META_OK=0 CURL_REPLY='{"ok":false}' run_alerts; then
+    fail 'failed delivery must exit non-zero'
+  fi
+  rm -f "$CASE/message"
+  META_UNIT=1 META_OK=0 run_alerts || fail 'retry run failed'
+  assert_contains 'Meta через туннель' "$(message)" 'an undelivered alert is repeated'
+  assert_contains 'the reason of the failure' "$(message)" 'names the reason'
+  assert_contains 'systemctl stop vezdepost-meta-egress' "$(message)" 'says how to go direct'
+
+  rm -f "$CASE/message"
+  META_UNIT=1 META_OK=0 run_alerts || fail 'next bad run failed'
+  [[ ! -e "$CASE/message" ]] || fail 'the failure must be reported only once'
+
+  META_UNIT=1 run_alerts || fail 'recovery run failed'
+  assert_contains 'снова отвечает' "$(message)" 'recovery reported'
+}
+
+test_meta_egress_needs_two_bad_runs_in_a_row() {
+  setup_case meta-flap
+  echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
+  for ok in 0 1 0; do META_UNIT=1 META_OK=$ok run_alerts || fail 'flapping run failed'; done
+  [[ ! -e "$CASE/message" ]] || fail 'bad, good, bad is not an alert'
+}
+
+test_meta_egress_check_is_limited_in_time() {
+  setup_case meta-hang
+  echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
+  for _ in 1 2; do META_UNIT=1 META_HANG=1 run_alerts || fail 'run with a hung check failed'; done
+  grep -qx -- '-k 5 90 vezdepost-meta-egress check' "$CASE/timeout.calls" || fail 'the check must have a limit'
+  assert_contains 'Причина: проверка не уложилась в 90 секунд' "$(message)" 'a hung check is a failure with its own reason'
+}
+
+test_meta_egress_is_silent_when_not_in_use() {
+  setup_case meta-off
+  echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
+  touch "$CASE/state/meta-bad"
+
+  META_OK=0 run_alerts || fail 'run without the unit failed'
+  [[ ! -e "$CASE/meta.calls" ]] || fail 'nothing to check without the unit'
+  [[ ! -e "$CASE/state/meta-bad" ]] || fail 'old marks are dropped'
+
+  META_UNIT=1 META_OK=0 DEPLOYING=1 run_alerts || fail 'deploy run failed'
+  META_UNIT=1 META_OK=0 POSTIZ_UP=0 DEPLOYING=1 run_alerts || fail 'deploy run failed'
+  META_UNIT=1 META_OK=0 POSTIZ_UP=0 run_alerts || fail 'down run failed'
+  [[ ! -e "$CASE/meta.calls" ]] || fail 'a deploy or a stopped container must not count as a failure'
+}
+
 test_missing_chat_fails_without_sending() {
   setup_case no-chat
   : > "$CASE/fixtures/chat"
@@ -240,5 +313,9 @@ test_quiet_when_nothing_happened
 test_failed_delivery_keeps_window
 test_container_down_reported_once_and_recovery
 test_container_down_during_deploy_is_silent
+test_meta_egress_reported_after_two_bad_runs_and_recovery
+test_meta_egress_needs_two_bad_runs_in_a_row
+test_meta_egress_check_is_limited_in_time
+test_meta_egress_is_silent_when_not_in_use
 test_missing_chat_fails_without_sending
 echo 'ops-alerts.spec.sh: all tests passed'
