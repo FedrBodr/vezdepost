@@ -37,14 +37,14 @@ const originOf = (url?: string) => {
 
 /**
  * A state-changing request that rides on the `auth` cookie must come from our
- * own pages. Header-authenticated calls (no cookie involved) are not affected.
+ * own pages. Calls without the cookie (only the header) are not affected.
  */
 export const isCrossSiteCookieRequest = (req: Request) => {
   if (SAFE_METHODS.includes(req.method.toUpperCase())) {
     return false;
   }
 
-  if (req.headers.auth || !req.cookies?.auth) {
+  if (!req.cookies?.auth) {
     return false;
   }
 
@@ -75,7 +75,8 @@ export class AuthMiddleware implements NestMiddleware {
     private _userService: UsersService
   ) {}
   async use(req: Request, res: Response, next: NextFunction) {
-    const auth = req.headers.auth || req.cookies.auth;
+    // The browser's own session first; clients without cookies send the header
+    const auth = req.cookies.auth || req.headers.auth;
     if (!auth) {
       throw new HttpForbiddenException();
     }
