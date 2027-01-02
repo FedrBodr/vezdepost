@@ -1,9 +1,9 @@
 import localFont from 'next/font/local';
-import './jakarta.fallback.css';
 
 // The weight 700 of jakarta.font.ts, for the workspace only. It is a separate
 // file because the styles of a module come as a whole: on the sign-in pages and
-// in /m bold text is drawn with 600.
+// in /m bold text is drawn with 600. For the same reason jakarta.fallback.css is
+// not imported here: the root layout already loads it.
 const cyrillicExt = localFont({
   src: [
     {

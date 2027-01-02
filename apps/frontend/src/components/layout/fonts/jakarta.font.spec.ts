@@ -106,6 +106,17 @@ describe('Plus Jakarta Sans', () => {
     }
   });
 
+  it('keeps the weight 700 out of the other pages', () => {
+    // a stylesheet both modules import is built into one file with the weight
+    // 700, and that file is then loaded on the sign-in pages and in /m
+    const styles = (file: string) =>
+      readFileSync(join(dir, file), 'utf8').match(/import '.+\.css'/g);
+    expect(styles('jakarta.font.ts')).toEqual([
+      "import './jakarta.fallback.css'",
+    ]);
+    expect(styles('jakarta.bold.font.ts')).toBeNull();
+  });
+
   it('comes with its license', () => {
     expect(readFileSync(join(dir, 'OFL.txt'), 'utf8')).toContain(
       'The Plus Jakarta Sans Project Authors'
