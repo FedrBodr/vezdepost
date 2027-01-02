@@ -1,5 +1,5 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { Readable } from 'node:stream';
+import { addAbortSignal, Readable } from 'node:stream';
 import {
   GetObjectCommand,
   HeadObjectCommand,
@@ -202,6 +202,38 @@ export async function describeObject(
   }
 }
 
+// The whole object, read without the disk and without a signed link. Breaks off
+// with an error when the storage does, never ends early.
+export async function* readObject(
+  key: string,
+  timeoutMs: number,
+  signal?: AbortSignal
+): AsyncGenerator<Buffer> {
+  const { client, bucket } = objectStorage();
+  let body: Readable | undefined;
+  try {
+    const abortSignal = withinTime(timeoutMs, signal);
+    const found = await client.send(
+      new GetObjectCommand({ Bucket: bucket, Key: key }),
+      { abortSignal }
+    );
+    body = found.Body as Readable;
+    // stays also after the reading: an error without a listener ends the process
+    body.on('error', () => undefined);
+    addAbortSignal(abortSignal, body);
+    let size = 0;
+    for await (const chunk of body) {
+      size += chunk.length;
+      yield chunk as Buffer;
+    }
+    if (size !== found.ContentLength) throw new Error('Incomplete');
+  } catch (error) {
+    throw toStorageError(error);
+  } finally {
+    body?.destroy();
+  }
+}
+
 // Never replaces anything: resolves to false when the key is taken, also by an
 // empty object, or is being written right now.
 export async function storeNewObject(
@@ -212,6 +244,11 @@ export async function storeNewObject(
   signal?: AbortSignal
 ): Promise<boolean> {
   const { client, bucket } = objectStorage();
+  // The SDK does not listen to the body. Without a listener its error ends the
+  // process, and the request waits for the rest of the file; the listener stays,
+  // since a stream can also fail after all is over.
+  const broken = new AbortController();
+  body.on('error', () => broken.abort());
   try {
     await client.send(
       new PutObjectCommand({
@@ -223,7 +260,12 @@ export async function storeNewObject(
         IfNoneMatch: '*',
         Metadata: { sha256: file.sha256, mtime: String(file.mtime) },
       }),
-      { abortSignal: withinTime(timeoutMs, signal) }
+      {
+        abortSignal: AbortSignal.any([
+          withinTime(timeoutMs, signal),
+          broken.signal,
+        ]),
+      }
     );
     return true;
   } catch (error: any) {

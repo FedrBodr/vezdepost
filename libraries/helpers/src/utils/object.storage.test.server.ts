@@ -22,6 +22,8 @@ export async function startObjectStorage() {
   const state: {
     // answers instead of the storage when it returns true
     intercept?: (req: IncomingMessage, res: ServerResponse) => boolean;
+    // runs before the storage looks at the request; "drop" hangs up instead
+    beforeAnswer?: (method: string, key: string) => unknown;
     // the body has arrived, the object is not there yet
     beforeStore?: (key: string, body: Buffer) => unknown;
     // the object is there, the answer has not been sent
@@ -39,6 +41,10 @@ export async function startObjectStorage() {
     );
     requests.push({ method: req.method!, key, url, headers: req.headers });
     if (state.intercept?.(req, res)) return;
+    if ((await state.beforeAnswer?.(req.method!, key)) === 'drop') {
+      req.socket.destroy();
+      return;
+    }
 
     if (req.method === 'PUT') {
       const chunks: Buffer[] = [];

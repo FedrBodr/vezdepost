@@ -6,26 +6,40 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
+  statSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  readObject,
+  storeNewObject,
+} from '@gitroom/helpers/utils/object.storage';
 import { startObjectStorage } from '@gitroom/helpers/utils/object.storage.test.server';
+import {
+  authorizeMediaSource,
+  readMediaSourceBuffer,
+} from '@gitroom/helpers/utils/media.source';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { LocalStorage, removedObjectKey } from './local.storage';
 import {
   ObjectStorageTransfer,
+  parseSyncMark,
   parseTransferMode,
+  QueuedPost,
 } from './object.storage.transfer';
 
 // Runs on the in-memory Redis, or on a real one when REDIS_URL points at it
 const LOCK = 'objectStorageTransferLock';
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
+const GIB = 1024 ** 3;
 
 let nextName = 0;
 const newName = (ext = 'jpg') =>
@@ -445,6 +459,63 @@ describe('ObjectStorageTransfer', () => {
     });
   });
 
+  // An error of a stream that nobody listens to ends the whole process
+  describe('a stream that breaks', () => {
+    const KEY = `${OLD}/${'0f'.repeat(16)}.jpg`;
+    const sums = { size: 200_000, md5: '', sha256: '', mtime: 1 };
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+    it('fails the sending at once when the disk fails', async () => {
+      const broken = Readable.from(
+        (async function* () {
+          yield Buffer.alloc(100_000);
+          throw Object.assign(new Error('EIO'), { code: 'EIO' });
+        })()
+      );
+      const startedAt = Date.now();
+      await expect(
+        storeNewObject(KEY, broken, sums, 60_000)
+      ).rejects.toMatchObject({ code: 'OBJECT_STORAGE_UNAVAILABLE' });
+      expect(Date.now() - startedAt).toBeLessThan(2_000);
+      await settle();
+      expect(storage.objects.has(KEY)).toBe(false);
+    });
+
+    it('can break before, during and after the sending is stopped', async () => {
+      for (const delay of [0, 1, 5, 20]) {
+        const controller = new AbortController();
+        const slow = new Readable({ read() {} });
+        slow.push(Buffer.alloc(1_000));
+        const sending = storeNewObject(
+          KEY,
+          slow,
+          sums,
+          60_000,
+          controller.signal
+        );
+        setTimeout(() => controller.abort(), delay);
+        await expect(sending).rejects.toThrow();
+        slow.emit('error', new Error('late'));
+      }
+      await settle();
+    });
+
+    it('ends the reading when it is stopped between two pieces', async () => {
+      storage.put(KEY, Buffer.alloc(5_000_000));
+      const controller = new AbortController();
+      const reading = (async () => {
+        for await (const _ of readObject(KEY, 60_000, controller.signal)) {
+          controller.abort();
+          await settle();
+        }
+      })();
+      await expect(reading).rejects.toMatchObject({
+        code: 'OBJECT_STORAGE_UNAVAILABLE',
+      });
+      await settle();
+    });
+  });
+
   describe('lock', () => {
     beforeEach(() => mode('copy'));
 
@@ -651,6 +722,661 @@ describe('ObjectStorageTransfer', () => {
       rmSync(file(key));
       await transfer().run();
       expect(stored(key)).toBe('picture');
+    });
+  });
+
+  // How the files leave the disk, and come back for the posts of the queue
+  describe('the mode move', () => {
+    let queue: QueuedPost[];
+    let free: number;
+    const mover = (options = {}) =>
+      transfer({
+        queue: async () => queue,
+        freeBytes: async () => free,
+        ...options,
+      });
+    const utc = (at: number) =>
+      new Date(at).toISOString().replace(/\.\d+Z$/, 'Z');
+    const synced = (at = Date.now() - HOUR, more = {}) =>
+      writeFileSync(
+        join(config, 'copy-synced.json'),
+        JSON.stringify({ startedAt: utc(at), files: 3, bytes: 30, ...more })
+      );
+    // on the disk and in the storage, copied long ago
+    const both = (body = 'picture', age = 60 * DAY, day = OLD) => {
+      const key = onDisk(`${day}/${newName()}`, body, age);
+      inStorage(key, body, age);
+      return key;
+    };
+    const inStorage = (key: string, body = 'picture', age = 60 * DAY) => {
+      storage.put(key, body, {
+        'x-amz-meta-sha256': createHash('sha256').update(body).digest('hex'),
+        'x-amz-meta-mtime': String(Math.floor((Date.now() - age) / 1000)),
+      });
+      storage.objects.get(key)!.storedAt = new Date(Date.now() - 10 * DAY);
+      return key;
+    };
+    const post = (key: string, next = HOUR, id = 'post-1'): QueuedPost => ({
+      id,
+      publishAt: Date.now() + next,
+      sources: [
+        JSON.stringify([
+          { id: 'media', path: `https://app.example.test/uploads/${key}` },
+        ]),
+      ],
+    });
+    const gets = () =>
+      storage.requests.filter(
+        ({ method, key }) => method === 'GET' && key.includes('/')
+      );
+    const isOnDisk = (key: string) => existsSync(file(key));
+    const leftovers = () =>
+      (readdirSync(uploads, { recursive: true }) as string[]).filter((name) =>
+        name.startsWith('.returning/')
+      );
+
+    beforeEach(() => {
+      queue = [];
+      free = 50 * GIB;
+      mode('move');
+      synced();
+    });
+
+    describe('erasing', () => {
+      it('removes from the disk a file that is the same in the storage', async () => {
+        const key = both();
+        await mover().run();
+        expect(isOnDisk(key)).toBe(false);
+        expect(stored(key)).toBe('picture');
+        expect(puts()).toEqual([]);
+        await expect(
+          readMediaSourceBuffer(`https://app.example.test/uploads/${key}`)
+        ).resolves.toEqual(Buffer.from('picture'));
+        expect(status().reads).toMatchObject({ dayBytes: 7, monthBytes: 7 });
+      });
+
+      it('leaves a mark that does not go away with the mode', async () => {
+        await mover().run();
+        const at = readFileSync(join(config, 'moved-at'), 'utf8');
+        expect(Date.parse(at)).toBeGreaterThan(0);
+        mode('off');
+        await mover().run();
+        mode('move\n2026-01-01');
+        await mover().run();
+        expect(readFileSync(join(config, 'moved-at'), 'utf8')).toBe(at);
+      });
+
+      it.each(['copy', 'off', 'move it'])(
+        'removes nothing in %j',
+        async (m) => {
+          mode(m);
+          const key = both();
+          await mover().run();
+          expect(isOnDisk(key)).toBe(true);
+          expect(existsSync(join(config, 'moved-at'))).toBe(false);
+        }
+      );
+
+      it('removes only the given day, and copies every day', async () => {
+        mode(`move\n${OLD.replaceAll('/', '-')}`);
+        const wanted = both();
+        const other = both(
+          'picture',
+          70 * DAY,
+          folderOf(Date.now() - 70 * DAY)
+        );
+        const fresh = onDisk(`${TODAY}/${newName()}`);
+        await mover().run();
+        expect([wanted, other, fresh].map(isOnDisk)).toEqual([
+          false,
+          true,
+          true,
+        ]);
+        expect(storage.objects.has(fresh)).toBe(true);
+      });
+
+      it('removes only what is older than the given days', async () => {
+        mode('move\nolder-than=30');
+        const old = both('picture', 31 * DAY);
+        const newer = both('picture', 29 * DAY);
+        await mover().run();
+        expect([old, newer].map(isOnDisk)).toEqual([false, true]);
+      });
+
+      it('keeps the files of the last three days', async () => {
+        const fresh = both('picture', 3 * DAY - HOUR);
+        const old = both('picture', 3 * DAY + HOUR);
+        await mover().run();
+        expect([fresh, old].map(isOnDisk)).toEqual([true, false]);
+      });
+
+      it('keeps a file whose sum is not the same, and tells', async () => {
+        const key = both('picture');
+        storage.objects.get(key)!.body = Buffer.from('pictura');
+        await mover().run();
+        expect(isOnDisk(key)).toBe(true);
+        expect(status().alerts.mismatched).toBeTruthy();
+        const read = gets().length;
+        await mover().run();
+        // and is not read again every five minutes
+        expect(gets().length).toBe(read);
+      });
+
+      it.each([
+        ['does not answer', 503],
+        ['refuses the key', 403],
+      ])('keeps the files when the storage %s', async (_name, code) => {
+        const key = both();
+        storage.fail(code);
+        await mover().run();
+        expect(isOnDisk(key)).toBe(true);
+      });
+
+      it('keeps the file when the storage breaks off in the middle', async () => {
+        const key = both('a'.repeat(100_000));
+        storage.state.intercept = (req, res) => {
+          if (req.method !== 'GET' || !req.url!.includes(key)) return false;
+          res.writeHead(200, { 'Content-Length': 100_000 });
+          res.write('a'.repeat(50_000), () => res.destroy());
+          return true;
+        };
+        await mover().run();
+        expect(isOnDisk(key)).toBe(true);
+      });
+
+      it('asks for the mode once more after the file is read', async () => {
+        const key = both();
+        storage.state.beforeAnswer = (method, name) => {
+          if (method === 'GET' && name === key) mode('off');
+        };
+        await mover().run();
+        expect(isOnDisk(key)).toBe(true);
+      });
+
+      it('keeps everything when Redis is silent', async () => {
+        const key = both();
+        vi.spyOn(ioRedis, 'get').mockImplementation(
+          (() => new Promise(() => undefined)) as any
+        );
+        await mover({ redisTimeoutMs: 50 }).run();
+        expect(isOnDisk(key)).toBe(true);
+      });
+
+      it('keeps everything when the queue is not known', async () => {
+        const key = both();
+        const waiting = onDisk(`${TODAY}/${newName()}`);
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const queue = async () => {
+          throw new Error('the database is away');
+        };
+        await mover({ queue }).run();
+        expect(isOnDisk(key)).toBe(true);
+        // the copying does not depend on it
+        expect(storage.objects.has(waiting)).toBe(true);
+        const now = Date.now();
+        vi.spyOn(Date, 'now').mockReturnValue(now + 31 * 60_000);
+        await mover({ queue }).run();
+        expect(status().alerts.queue).toBeTruthy();
+        // nobody has told where the queue is
+        await transfer().run();
+        expect(isOnDisk(key)).toBe(true);
+      });
+
+      it('ends a pass in the middle of a long day', async () => {
+        const keys = Array.from({ length: 12 }, () => both());
+        const { more } = await mover({ sliceMs: 0 }).run();
+        expect(more).toBe(true);
+        expect(keys.filter(isOnDisk).length).toBeGreaterThan(0);
+        for (let i = 0; i < 20; i++) await mover({ sliceMs: 0 }).run();
+        expect(keys.filter(isOnDisk)).toEqual([]);
+      });
+
+      it('tells beforehand how much would leave the disk', async () => {
+        mode('copy');
+        both('12345');
+        both('123');
+        const held = both();
+        queue = [post(held, 30 * DAY)];
+        both('fresh', DAY, TODAY);
+        await mover().run();
+        expect(status().folders[OLD]).toMatchObject({
+          erasable: { files: 2, bytes: 8 },
+          held: 1,
+        });
+      });
+    });
+
+    describe('the copy of the bucket', () => {
+      const now = Date.parse('2027-01-13T12:00:00Z');
+      const text = (mark: any) => JSON.stringify(mark);
+      const good = { startedAt: '2027-01-13T01:00:00Z', files: 2, bytes: 12 };
+
+      it('is known by its mark', () => {
+        expect(parseSyncMark(text(good), now)).toBe(Date.parse(good.startedAt));
+      });
+
+      it.each([
+        ['nothing', ''],
+        ['a half', '{"startedAt":'],
+        ['null', 'null'],
+        ['no time', text({ files: 2, bytes: 12 })],
+        ['no files', text({ ...good, files: undefined })],
+        ['zero files', text({ ...good, files: 0 })],
+        ['a text for a number', text({ ...good, bytes: '12' })],
+        ['a part of a byte', text({ ...good, bytes: 1.5 })],
+        [
+          'another zone',
+          text({ ...good, startedAt: '2027-01-13T01:00:00+03:00' }),
+        ],
+        [
+          'an impossible day',
+          text({ ...good, startedAt: '2027-02-31T01:00:00Z' }),
+        ],
+        ['the future', text({ ...good, startedAt: '2027-01-13T12:00:01Z' })],
+        ['four days ago', text({ ...good, startedAt: '2027-01-10T11:59:59Z' })],
+      ])('is not taken from %s', (_name, mark) => {
+        expect(parseSyncMark(mark, now)).toBeUndefined();
+      });
+
+      it.each([
+        ['there is no mark', () => rmSync(join(config, 'copy-synced.json'))],
+        ['the mark is damaged', () => synced(Date.now() - HOUR, { files: 0 })],
+        ['the mark is old', () => synced(Date.now() - 3 * DAY - HOUR)],
+      ])('keeps every file on the disk when %s', async (_name, change) => {
+        change();
+        const key = both();
+        await mover().run();
+        expect(isOnDisk(key)).toBe(true);
+        expect(gets()).toEqual([]);
+      });
+
+      it('has to be younger than the object', async () => {
+        const before = both();
+        const after = both();
+        synced(Date.now() - DAY);
+        storage.objects.get(after)!.storedAt = new Date(Date.now() - DAY + 1);
+        await mover().run();
+        expect([before, after].map(isOnDisk)).toEqual([false, true]);
+
+        // the next copy lets it go without waiting for the next day
+        synced(Date.now() - 1000);
+        storage.objects.get(after)!.storedAt = new Date(Date.now() - 2 * HOUR);
+        await mover().run();
+        expect(isOnDisk(after)).toBe(false);
+      });
+
+      it('is missed after four days', async () => {
+        await mover().run();
+        expect(status().alerts.synced).toBeUndefined();
+        rmSync(join(config, 'copy-synced.json'));
+        const now = Date.now();
+        vi.spyOn(Date, 'now').mockReturnValue(now + 3 * DAY);
+        await mover().run();
+        expect(status().alerts.synced).toBeUndefined();
+        vi.spyOn(Date, 'now').mockReturnValue(now + 4 * DAY);
+        await mover().run();
+        expect(status().alerts.synced).toBeTruthy();
+      });
+    });
+
+    describe('little space', () => {
+      const later = (ms: number) => {
+        const now = Date.now();
+        vi.restoreAllMocks();
+        vi.spyOn(Date, 'now').mockReturnValue(now + ms);
+      };
+
+      it('changes nothing for ten minutes, as in a deploy', async () => {
+        const key = both('picture', 2 * HOUR, TODAY);
+        free = 4 * GIB;
+        await mover().run();
+        later(10 * 60_000);
+        await mover().run();
+        expect(isOnDisk(key)).toBe(true);
+        free = 9 * GIB;
+        later(10 * 60_000);
+        await mover().run();
+        free = 4 * GIB;
+        later(55 * 60_000);
+        await mover().run();
+        expect(isOnDisk(key)).toBe(true);
+        expect(status().alerts.space).toBeUndefined();
+      });
+
+      it('shortens the term to an hour, and nothing else', async () => {
+        const key = both('picture', 2 * HOUR, TODAY);
+        const queued = both('picture', 2 * HOUR, TODAY);
+        const spoiled = both('picture', 2 * HOUR, TODAY);
+        storage.objects.get(spoiled)!.body = Buffer.from('pictura');
+        const unsynced = both('picture', 2 * HOUR, TODAY);
+        storage.objects.get(unsynced)!.storedAt = new Date();
+        queue = [post(queued, 20 * DAY)];
+        free = 4 * GIB;
+        const one = mover();
+        await one.run();
+        later(61 * 60_000);
+        synced(Date.now() - HOUR);
+        await one.run();
+        expect([key, queued, spoiled, unsynced].map(isOnDisk)).toEqual([
+          false,
+          true,
+          true,
+          true,
+        ]);
+        expect(status().alerts.space).toBeTruthy();
+      });
+    });
+
+    describe('the queue', () => {
+      it.each([
+        ['a picture', (url: string) => JSON.stringify([{ path: url }])],
+        [
+          'a cover',
+          (url: string) => JSON.stringify({ thumbnail: { path: url } }),
+        ],
+        ['the text', (url: string) => `<p><img src="${url}"></p>`],
+        ['a path', (url: string) => `[{"path":"${new URL(url).pathname}"}]`],
+        ['an escaped address', (url: string) => url.replaceAll('/', '\\/')],
+        ['an encoded address', (url: string) => encodeURIComponent(url)],
+      ])('keeps a file named in %s', async (_name, write) => {
+        const key = both();
+        const free = both();
+        queue = [
+          {
+            id: 'post-1',
+            publishAt: Date.now() + 30 * DAY,
+            sources: [write(`https://app.example.test/uploads/${key}`)],
+          },
+        ];
+        await mover().run();
+        expect([key, free].map(isOnDisk)).toEqual([true, false]);
+      });
+
+      it('brings back a file three days before the post', async () => {
+        const at = Math.floor((Date.now() - 60 * DAY) / 1000);
+        const soon = inStorage(`${OLD}/${newName()}`);
+        const later = inStorage(`${OLD}/${newName()}`);
+        queue = [post(soon, 3 * DAY - HOUR), post(later, 30 * DAY, 'post-2')];
+        await mover().run();
+        expect([soon, later].map(isOnDisk)).toEqual([true, false]);
+        expect(readFileSync(file(soon), 'utf8')).toBe('picture');
+        // its own age, or it would stay for three more days after the post
+        expect(Math.abs(statSync(file(soon)).mtimeMs / 1000 - at)).toBeLessThan(
+          5
+        );
+        expect(leftovers()).toEqual([]);
+        expect(status()).toMatchObject({ queueMissing: {}, alerts: {} });
+
+        // the post is out
+        queue = [];
+        mode('move\nolder-than=1');
+        await mover().run();
+        expect(isOnDisk(soon)).toBe(false);
+      });
+
+      it('takes a post that is late, and not one from last year', async () => {
+        const late = inStorage(`${OLD}/${newName()}`);
+        const stuck = inStorage(`${OLD}/${newName()}`);
+        queue = [post(late, -HOUR), post(stuck, -300 * DAY, 'post-2')];
+        await mover().run();
+        expect([late, stuck].map(isOnDisk)).toEqual([true, false]);
+      });
+
+      it('brings the nearest first, and stops at 10 GB', async () => {
+        const keys = [3, 1, 2].map((days) => {
+          const key = inStorage(`${OLD}/${newName()}`);
+          queue.push(post(key, days * DAY - HOUR, `post-${days}`));
+          return key;
+        });
+        let asked = 0;
+        await mover({
+          freeBytes: async () => (++asked > 2 ? 9 : 11) * GIB,
+        }).run();
+        expect(keys.map(isOnDisk)).toEqual([false, true, false]);
+        expect(status().alerts.returns).toMatch(/2/);
+      });
+
+      it('leaves the big videos where they are', async () => {
+        const key = inStorage(`large/${OLD}/${newName('mp4')}`);
+        queue = [post(key)];
+        await mover().run();
+        expect(isOnDisk(key)).toBe(false);
+        expect(status()).toMatchObject({ queueMissing: {}, alerts: {} });
+      });
+
+      it('tells once about a post with a removed file', async () => {
+        const empty = inStorage(`${OLD}/${newName()}`, '');
+        const nowhere = `${OLD}/${newName()}`;
+        queue = [post(empty), post(nowhere, HOUR, 'post-2')];
+        await mover().run();
+        expect(isOnDisk(empty)).toBe(false);
+        expect(Object.keys(status().alerts).sort()).toEqual([
+          'post:post-1',
+          'post:post-2',
+        ]);
+        expect(JSON.stringify(status().alerts)).not.toMatch(/[\da-f]{32}/);
+        const now = Date.now();
+        vi.spyOn(Date, 'now').mockReturnValue(now + 40 * 60_000);
+        queue = [post(empty), post(nowhere, HOUR, 'post-2')];
+        await mover().run();
+        // not "a file of the queue is not on the disk"
+        expect(status().alerts.missing).toBeUndefined();
+      });
+
+      it('tells about a file that does not come back for half an hour', async () => {
+        const key = inStorage(`${OLD}/${newName()}`);
+        storage.objects.get(key)!.headers!['x-amz-meta-sha256'] = 'another';
+        queue = [post(key)];
+        await mover().run();
+        expect(isOnDisk(key)).toBe(false);
+        expect(leftovers()).toEqual([]);
+        expect(status().alerts.missing).toBeUndefined();
+        const now = Date.now();
+        vi.spyOn(Date, 'now').mockReturnValue(now + 31 * 60_000);
+        queue = [post(key)];
+        await mover().run();
+        expect(status().alerts.missing).toMatch(/1/);
+      });
+
+      it('never shows a half of a file under its name', async () => {
+        const key = inStorage(`${OLD}/${newName()}`, 'a'.repeat(100_000));
+        queue = [post(key)];
+        storage.state.intercept = (req, res) => {
+          if (req.method !== 'GET' || !req.url!.includes(key)) return false;
+          res.writeHead(200, { 'Content-Length': 100_000 });
+          res.write('a'.repeat(50_000), () => res.destroy());
+          return true;
+        };
+        await mover().run();
+        expect(isOnDisk(key)).toBe(false);
+        expect(leftovers()).toEqual([]);
+      });
+
+      it('goes out without the storage and with little space', async () => {
+        const key = both();
+        queue = [post(key)];
+        storage.fail(503);
+        free = 4 * GIB;
+        const one = mover();
+        await one.run();
+        const now = Date.now();
+        vi.spyOn(Date, 'now').mockReturnValue(now + 2 * HOUR);
+        await one.run();
+        vi.restoreAllMocks();
+        // the post is checked and read, and nginx has the file for a platform
+        // that downloads it itself
+        const url = `https://app.example.test/uploads/${key}`;
+        await authorizeMediaSource(url);
+        await expect(readMediaSourceBuffer(url)).resolves.toEqual(
+          Buffer.from('picture')
+        );
+        expect(isOnDisk(key)).toBe(true);
+      });
+
+      it('takes away the leftovers of an hour ago', async () => {
+        mkdirSync(join(uploads, '.returning'));
+        for (const [name, age] of [
+          ['old', 2 * HOUR],
+          ['new', HOUR / 2],
+        ] as const) {
+          onDisk(`.returning/${name}`, 'half', age);
+        }
+        await mover().run();
+        expect(leftovers()).toEqual(['.returning/new']);
+      });
+    });
+
+    describe('a file removed while it comes back', () => {
+      const remove = (key: string) =>
+        new LocalStorage(uploads).removeFile(
+          `https://app.example.test/uploads/${key}`
+        );
+
+      // every request of the pass is a place where the removal can fall in, and
+      // where the process can die
+      const steps = [1, 2, 3, 4, 5, 6, 7];
+      it.each(
+        steps.flatMap((step) => [
+          [step, 'goes on', true] as const,
+          [step, 'dies', true] as const,
+          [step, 'goes on', false] as const,
+        ])
+      )(
+        'is gone: request %i, the pass %s, the storage takes the removal: %s',
+        async (step, fate, takes) => {
+          const key = inStorage(`${OLD}/${newName()}`);
+          queue = [post(key)];
+          let seen = 0;
+          let removing = false;
+          storage.state.beforeAnswer = async (method, name) => {
+            if (removing) {
+              return method === 'PUT' && !takes ? 'drop' : undefined;
+            }
+            if (++seen !== step) return;
+            removing = true;
+            await remove(key).catch(() => undefined);
+            removing = false;
+            if (fate === 'dies') storage.fail(503);
+          };
+          await mover().run();
+          if (seen < step) await remove(key);
+          storage.state.beforeAnswer = undefined;
+          storage.state.intercept = undefined;
+          await mover().run();
+          expect(isOnDisk(key)).toBe(false);
+          expect(storage.objects.get(key)!.body).toHaveLength(0);
+        },
+        60_000
+      );
+
+      it.each([
+        ['before the file got its name', false],
+        ['after the file got its name', true],
+      ])('is gone when the process died %s', async (_name, named) => {
+        const key = inStorage(`${OLD}/${newName()}`, '');
+        if (named) onDisk(key, 'picture', 60 * DAY);
+        writeFileSync(join(config, 'returning.json'), JSON.stringify([key]));
+        mode('off');
+        await mover().run();
+        expect(isOnDisk(key)).toBe(false);
+        expect(
+          JSON.parse(readFileSync(join(config, 'returning.json'), 'utf8'))
+        ).toEqual([]);
+      });
+
+      it('stays on the disk when it was not removed', async () => {
+        const key = both();
+        writeFileSync(join(config, 'returning.json'), JSON.stringify([key]));
+        queue = [post(key)];
+        await mover().run();
+        expect(isOnDisk(key)).toBe(true);
+      });
+
+      // another bucket, or a lost one: the file on the disk may be the only one
+      it('stays on the disk when the storage knows nothing of it', async () => {
+        const key = onDisk(`${OLD}/${newName()}`, 'picture', 60 * DAY);
+        writeFileSync(join(config, 'returning.json'), JSON.stringify([key]));
+        mode('off');
+        await mover().run();
+        expect(isOnDisk(key)).toBe(true);
+      });
+
+      it('comes back when restore-object has brought it back', async () => {
+        const key = inStorage(`${OLD}/${newName()}`);
+        await remove(key);
+        inStorage(key);
+        const object = storage.objects.get(key)!;
+        object.headers!['x-amz-meta-restored-at'] = 'now';
+        object.storedAt = new Date(Date.now() + 1000);
+        queue = [post(key)];
+        await mover().run();
+        expect(isOnDisk(key)).toBe(true);
+      });
+    });
+
+    // docs/server-scripts/60-return-uploads-to-disk.sh
+    describe('the return of everything', () => {
+      beforeEach(() => mode('off'));
+
+      it('shows the numbers and then brings what is missing', async () => {
+        const missing = [1, 2, 3].map(() => inStorage(`${OLD}/${newName()}`));
+        const present = both('on the disk');
+        inStorage(`${OLD}/${newName()}`, '');
+        inStorage(`large/${OLD}/${newName('mp4')}`);
+        inStorage(`2000/01/01/${newName()}`);
+        inStorage('notes/readme.txt');
+        await expect(mover().returnAll(false)).resolves.toMatchObject({
+          missing: 3,
+          bytes: 21,
+          returned: 0,
+        });
+        expect(missing.some(isOnDisk)).toBe(false);
+        await expect(mover().returnAll(true)).resolves.toMatchObject({
+          missing: 3,
+          returned: 3,
+          failed: 0,
+        });
+        expect(missing.every(isOnDisk)).toBe(true);
+        expect(readFileSync(file(present), 'utf8')).toBe('on the disk');
+        expect(existsSync(join(uploads, 'large'))).toBe(false);
+        expect(existsSync(join(uploads, '2000'))).toBe(false);
+        expect(existsSync(join(uploads, 'notes'))).toBe(false);
+        await expect(mover().returnAll(true)).resolves.toMatchObject({
+          missing: 0,
+        });
+      });
+
+      it('leaves out a file whose sum is wrong', async () => {
+        const key = inStorage(`${OLD}/${newName()}`);
+        storage.objects.get(key)!.body = Buffer.from('pictura');
+        await expect(mover().returnAll(true)).resolves.toMatchObject({
+          returned: 0,
+          failed: 1,
+        });
+        expect(isOnDisk(key)).toBe(false);
+      });
+
+      it('leaves 15 GB free', async () => {
+        for (let i = 0; i < 10; i++) inStorage(`${OLD}/${newName()}`);
+        free = 15 * GIB + 20;
+        await expect(mover().returnAll(true)).resolves.toMatchObject({
+          missing: 10,
+          returned: 0,
+          noSpace: true,
+        });
+      });
+
+      it('is refused while the transfer is on or busy', async () => {
+        mode('move');
+        await expect(mover().returnAll(true)).rejects.toThrow('off');
+        rmSync(join(config, 'mode'));
+        await expect(mover().returnAll(true)).rejects.toThrow('off');
+        mode('off');
+        await ioRedis.set(LOCK, 'other', 'PX', 60_000);
+        await expect(mover({ lockWaitMs: 50 }).returnAll(true)).rejects.toThrow(
+          'pass'
+        );
+      });
     });
   });
 });
