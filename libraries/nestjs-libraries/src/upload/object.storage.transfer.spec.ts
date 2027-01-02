@@ -13,7 +13,9 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { storeNewObject } from '@gitroom/helpers/utils/object.storage';
 import { startObjectStorage } from '@gitroom/helpers/utils/object.storage.test.server';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { LocalStorage, removedObjectKey } from './local.storage';
@@ -442,6 +444,48 @@ describe('ObjectStorageTransfer', () => {
       vi.spyOn(Date, 'now').mockReturnValue(now + DAY);
       await mover.run();
       expect(storage.objects.has(key)).toBe(true);
+    });
+  });
+
+  // An error of a stream that nobody listens to ends the whole process
+  describe('a stream that breaks', () => {
+    const KEY = `${OLD}/${'0f'.repeat(16)}.jpg`;
+    const sums = { size: 200_000, md5: '', sha256: '', mtime: 1 };
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+    it('fails the sending at once when the disk fails', async () => {
+      const broken = Readable.from(
+        (async function* () {
+          yield Buffer.alloc(100_000);
+          throw Object.assign(new Error('EIO'), { code: 'EIO' });
+        })()
+      );
+      const startedAt = Date.now();
+      await expect(
+        storeNewObject(KEY, broken, sums, 60_000)
+      ).rejects.toMatchObject({ code: 'OBJECT_STORAGE_UNAVAILABLE' });
+      expect(Date.now() - startedAt).toBeLessThan(2_000);
+      await settle();
+      expect(storage.objects.has(KEY)).toBe(false);
+    });
+
+    it('can break before, during and after the sending is stopped', async () => {
+      for (const delay of [0, 1, 5, 20]) {
+        const controller = new AbortController();
+        const slow = new Readable({ read() {} });
+        slow.push(Buffer.alloc(1_000));
+        const sending = storeNewObject(
+          KEY,
+          slow,
+          sums,
+          60_000,
+          controller.signal
+        );
+        setTimeout(() => controller.abort(), delay);
+        await expect(sending).rejects.toThrow();
+        slow.emit('error', new Error('late'));
+      }
+      await settle();
     });
   });
 

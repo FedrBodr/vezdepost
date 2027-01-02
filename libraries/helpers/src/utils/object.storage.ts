@@ -212,6 +212,11 @@ export async function storeNewObject(
   signal?: AbortSignal
 ): Promise<boolean> {
   const { client, bucket } = objectStorage();
+  // The SDK does not listen to the body. Without a listener its error ends the
+  // process, and the request waits for the rest of the file; the listener stays,
+  // since a stream can also fail after all is over.
+  const broken = new AbortController();
+  body.on('error', () => broken.abort());
   try {
     await client.send(
       new PutObjectCommand({
@@ -223,7 +228,12 @@ export async function storeNewObject(
         IfNoneMatch: '*',
         Metadata: { sha256: file.sha256, mtime: String(file.mtime) },
       }),
-      { abortSignal: withinTime(timeoutMs, signal) }
+      {
+        abortSignal: AbortSignal.any([
+          withinTime(timeoutMs, signal),
+          broken.signal,
+        ]),
+      }
     );
     return true;
   } catch (error: any) {
