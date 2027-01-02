@@ -165,6 +165,7 @@ describe('production configuration', () => {
       expect(example).toContain(`#${variable}=""`);
     }
     for (const [name, value] of [
+      ['MONTHLY_WARN_GB', 100],
       ['MONTHLY_READ_GB', 170],
       ['ADDRESS_DAILY_GB', 10],
       ['ADDRESS_DAILY_REQUESTS', 10000],

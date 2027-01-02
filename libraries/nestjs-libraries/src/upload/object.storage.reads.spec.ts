@@ -60,6 +60,7 @@ describe('bytes read from the object storage', () => {
       dayBytes: 120,
       month: '2027-01',
       monthBytes: 120,
+      monthWarnBytes: 100 * GB,
       monthLimitBytes: 170 * GB,
       failures: 0,
       stopped: 0,
@@ -197,6 +198,9 @@ describe('bytes read from the object storage', () => {
     vi.stubEnv('OBJECT_STORAGE_MONTHLY_READ_GB', '50');
     await syncObjectReads(file);
     expect(saved().monthLimitBytes).toBe(50 * GB);
+    vi.stubEnv('OBJECT_STORAGE_MONTHLY_WARN_GB', '7');
+    await syncObjectReads(file);
+    expect(saved().monthWarnBytes).toBe(7 * GB);
     vi.stubEnv('OBJECT_STORAGE_MONTHLY_READ_GB', 'many');
     await syncObjectReads(file);
     expect(saved().monthLimitBytes).toBe(170 * GB);

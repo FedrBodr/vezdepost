@@ -26,7 +26,7 @@ import { startObjectStorage } from './object.storage.test.server';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
-  return { ...actual, stat: vi.fn(actual.stat) };
+  return { ...actual, stat: vi.fn(actual.stat), open: vi.fn(actual.open) };
 });
 
 const KEY = `2027/01/02/${'0f'.repeat(16)}.jpg`;
@@ -301,30 +301,31 @@ describe('media source in two places', () => {
     expect(storage.requests).toEqual([]);
   });
 
-  describe('a stream that nobody waits for', () => {
-    const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
-    // an error without a listener ends the whole process
-    const fatal = async (scenario: () => Promise<unknown>) => {
-      const caught: unknown[] = [];
-      const events = ['uncaughtException', 'unhandledRejection'] as const;
-      const listeners = events.map((event) => process.listeners(event as any));
-      for (const event of events) {
+  const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  // an error without a listener ends the whole process
+  const fatal = async (scenario: () => Promise<unknown>) => {
+    const caught: unknown[] = [];
+    const events = ['uncaughtException', 'unhandledRejection'] as const;
+    const listeners = events.map((event) => process.listeners(event as any));
+    for (const event of events) {
+      process.removeAllListeners(event);
+      process.on(event as any, (error: unknown) => caught.push(error));
+    }
+    try {
+      await scenario().catch(() => undefined);
+      await pause(100);
+    } finally {
+      events.forEach((event, index) => {
         process.removeAllListeners(event);
-        process.on(event as any, (error: unknown) => caught.push(error));
-      }
-      try {
-        await scenario().catch(() => undefined);
-        await pause(100);
-      } finally {
-        events.forEach((event, index) => {
-          process.removeAllListeners(event);
-          for (const listener of listeners[index]) {
-            process.on(event as any, listener as any);
-          }
-        });
-      }
-      return caught;
-    };
+        for (const listener of listeners[index]) {
+          process.on(event as any, listener as any);
+        }
+      });
+    }
+    return caught;
+  };
+
+  describe('a stream that nobody waits for', () => {
     // sends a half, then breaks the connection, or goes on when it must not
     const half = (then: 'breaks' | 'goes on') => {
       storage.state.intercept = (_req, res) => {
@@ -382,6 +383,45 @@ describe('media source in two places', () => {
         ).resolves.toEqual([]);
       }
     );
+  });
+
+  it('does not end the process when the disk fails and nobody listens', async () => {
+    onDisk('from disk');
+    const open = vi.mocked(fsPromises.open) as any;
+    const real = open.getMockImplementation();
+    open.mockImplementation(async (path: string) => {
+      const handle = await real(path);
+      handle.read = async () => {
+        throw Object.assign(new Error('i/o error'), { code: 'EIO' });
+      };
+      return handle;
+    });
+    const range = { start: 0, end: 3, totalSize: 9 };
+    const failed = vi.fn();
+    const reads = [
+      (consume: any) => withMediaSourceStream(URL_OF_KEY, {}, consume),
+      (consume: any) => withMediaSourceRange(URL_OF_KEY, range, consume),
+    ];
+    try {
+      await expect(
+        fatal(async () => {
+          for (const read of reads) {
+            await read(async ({ stream }: MediaSourceStream) => {
+              stream.resume();
+              await pause(30);
+            });
+            // who reads it still gets the error
+            await read(drain).catch(failed);
+          }
+        })
+      ).resolves.toEqual([]);
+      expect(failed.mock.calls.map(([error]) => error.code)).toEqual([
+        'EIO',
+        'EIO',
+      ]);
+    } finally {
+      open.mockImplementation(real);
+    }
   });
 
   it('refuses a range the storage answers differently', async () => {

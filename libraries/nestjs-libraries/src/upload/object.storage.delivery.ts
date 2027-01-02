@@ -22,11 +22,9 @@ import {
   syncObjectReads,
 } from './object.storage.reads';
 
-// At once: read for everybody and for one address, waiting for that, and open
-// at all. A client that stopped taking its file is open but not read.
+// At once, for everybody and for one address
 const MAX_READS = 20;
 const MAX_ADDRESS_READS = 8;
-const MAX_OPEN = 300;
 const SYNC_MS = 60_000;
 // how often the limits look at a file that is being read
 const COUNT_BYTES = 16 * 1024 * 1024;
@@ -90,7 +88,9 @@ function requestedRange(
   req: Request,
   { size, etag, modified }: StoredObject
 ): { start: number; end: number } | 'refused' | undefined {
-  const range = /^bytes=(.*)$/i.exec(req.headers.range || '')?.[1].trim();
+  const range = /^bytes=(.*)$/i
+    .exec(req.headers.range || '')?.[1]
+    .replace(/ /g, '');
   if (range === undefined || range.includes(',')) return undefined;
   const condition = req.headers['if-range'];
   if (condition && condition !== etag && condition !== httpDate(modified)) {
@@ -109,7 +109,7 @@ class ClientGoneError extends Error {
 }
 
 type Place = { address: string; paused: boolean };
-type Waiting = { address: string; admit: () => void };
+type Waiting = { address: string; resumes: boolean; admit: () => void };
 
 // Serves an upload that has left the disk. Nothing of the storage is visible
 // from outside: the headers are ours and an error has no details.
@@ -120,10 +120,18 @@ export class ObjectStorageDelivery implements OnModuleInit, OnModuleDestroy {
   silenceMs = 30_000;
   waitMs = 120_000;
   pauseMs = 1_000;
-  maxWaiting = 100;
+  // Started and not finished: read now or paused. Each of them keeps a connection
+  // to the storage and some 2 MB, so there is an end to it.
+  maxHeld = 100;
+  maxAddressHeld = 30;
+  // The rest waits. One address has maxAddressOpen of both, a small part of it.
+  maxWaiting = 300;
   maxAddressOpen = 60;
   private queue: Waiting[] = [];
-  private addresses = new Map<string, { reading: number; open: number }>();
+  private addresses = new Map<
+    string,
+    { reading: number; held: number; open: number }
+  >();
   private sync?: ReturnType<typeof setInterval>;
 
   async onModuleInit() {
@@ -191,7 +199,11 @@ export class ObjectStorageDelivery implements OnModuleInit, OnModuleDestroy {
   }
 
   private usage(address: string) {
-    const usage = this.addresses.get(address) || { reading: 0, open: 0 };
+    const usage = this.addresses.get(address) || {
+      reading: 0,
+      held: 0,
+      open: 0,
+    };
     this.addresses.set(address, usage);
     return usage;
   }
@@ -203,6 +215,14 @@ export class ObjectStorageDelivery implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  private canStart(address: string) {
+    return (
+      this.canRead(address) &&
+      this.reading + this.paused < this.maxHeld &&
+      this.usage(address).held < this.maxAddressHeld
+    );
+  }
+
   private startReading(address: string) {
     this.reading++;
     this.usage(address).reading++;
@@ -211,11 +231,53 @@ export class ObjectStorageDelivery implements OnModuleInit, OnModuleDestroy {
   private stopReading(address: string) {
     this.reading--;
     this.usage(address).reading--;
-    // the first one in the queue whose address may read more
-    const next = this.queue.findIndex((waiting) =>
-      this.canRead(waiting.address)
-    );
-    if (next >= 0) this.queue.splice(next, 1)[0].admit();
+  }
+
+  // Lets in everybody in the queue who may go on now, the first ones first
+  private admit() {
+    for (let index = 0; index < this.queue.length; ) {
+      const { address, resumes, admit } = this.queue[index];
+      if (resumes ? this.canRead(address) : this.canStart(address)) {
+        this.queue.splice(index, 1);
+        admit();
+      } else {
+        index++;
+      }
+    }
+  }
+
+  // Resolves to false when the client left or has waited for too long
+  // `start` counts the place at the very moment it is given
+  private inQueue(
+    res: Response,
+    address: string,
+    resumes: boolean,
+    start: () => void
+  ) {
+    return new Promise<boolean>((resolve) => {
+      const settle = (free: boolean) => {
+        clearTimeout(timer);
+        res.off('close', leave);
+        resolve(free);
+      };
+      const waiting: Waiting = {
+        address,
+        resumes,
+        admit: () => {
+          start();
+          settle(true);
+        },
+      };
+      const leave = () => {
+        this.queue.splice(this.queue.indexOf(waiting), 1);
+        settle(false);
+      };
+      const timer = setTimeout(leave, this.waitMs);
+      res.once('close', leave);
+      // a file that was started goes before the new ones
+      if (resumes) this.queue.unshift(waiting);
+      else this.queue.push(waiting);
+    });
   }
 
   // A page asks for dozens of files at once, and a browser does not repeat a
@@ -227,55 +289,37 @@ export class ObjectStorageDelivery implements OnModuleInit, OnModuleDestroy {
     address: string
   ): Promise<Place | undefined> {
     const usage = this.usage(address);
-    const place = { address, paused: false };
-    const open = this.reading + this.paused + this.queue.length;
+    const free = this.canStart(address);
     if (
       res.destroyed ||
       usage.open >= this.maxAddressOpen ||
-      open >= MAX_OPEN ||
-      (!this.canRead(address) && this.queue.length >= this.maxWaiting)
+      (!free && this.queue.length >= this.maxWaiting)
     ) {
       this.forget(address);
       return undefined;
     }
     usage.open++;
-    if (this.canRead(address)) {
+    const start = () => {
       this.startReading(address);
-      return place;
+      usage.held++;
+    };
+    if (free) start();
+    else if (!(await this.inQueue(res, address, false, start))) {
+      usage.open--;
+      this.forget(address);
+      return undefined;
     }
-
-    const admitted = await new Promise<boolean>((resolve) => {
-      const settle = (free: boolean) => {
-        clearTimeout(timer);
-        res.off('close', leave);
-        resolve(free);
-      };
-      const waiting = {
-        address,
-        admit: () => {
-          this.startReading(address);
-          settle(true);
-        },
-      };
-      const leave = () => {
-        this.queue.splice(this.queue.indexOf(waiting), 1);
-        settle(false);
-      };
-      const timer = setTimeout(leave, this.waitMs);
-      res.once('close', leave);
-      this.queue.push(waiting);
-    });
-    if (admitted) return place;
-    usage.open--;
-    this.forget(address);
-    return undefined;
+    return { address, paused: false };
   }
 
   private leavePlace(place: Place) {
     if (place.paused) this.paused--;
     else this.stopReading(place.address);
-    this.usage(place.address).open--;
+    const usage = this.usage(place.address);
+    usage.open--;
+    usage.held--;
     this.forget(place.address);
+    this.admit();
   }
 
   private forget(address: string) {
@@ -390,6 +434,7 @@ export class ObjectStorageDelivery implements OnModuleInit, OnModuleDestroy {
       place.paused = true;
       this.paused++;
       this.stopReading(place.address);
+      this.admit();
     }, this.pauseMs);
     let silence: ReturnType<typeof setTimeout> | undefined;
     let done: () => void;
@@ -402,17 +447,21 @@ export class ObjectStorageDelivery implements OnModuleInit, OnModuleDestroy {
         res.once(event, done);
         res.once('close', gone);
       });
-      if (place.paused) {
-        // it goes on at once: it has waited for its place already
-        place.paused = false;
-        this.paused--;
-        this.startReading(place.address);
-      }
     } finally {
       clearTimeout(pause);
       clearTimeout(silence);
       res.off(event, done!);
       res.off('close', gone!);
+    }
+    if (!place.paused) return;
+    const resume = () => {
+      this.startReading(place.address);
+      place.paused = false;
+      this.paused--;
+    };
+    if (this.canRead(place.address)) resume();
+    else if (!(await this.inQueue(res, place.address, true, resume))) {
+      throw new ClientGoneError();
     }
   }
 }

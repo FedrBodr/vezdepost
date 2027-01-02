@@ -165,6 +165,7 @@ elif [[ ${#storage_missing[@]} -eq 0 ]]; then
   day_bytes=$(storage_read dayBytes)
   day_requests=$(storage_read dayRequests)
   month_bytes=$(storage_read monthBytes)
+  month_warn=$(storage_read monthWarnBytes)
   month_limit=$(storage_read monthLimitBytes)
   storage_failures=$(storage_read failures)
   storage_refused=$(storage_read refused)
@@ -176,11 +177,11 @@ elif [[ ${#storage_missing[@]} -eq 0 ]]; then
     if [[ $day_requests -gt $OBJECT_REQUESTS_DAY ]]; then
       storage_alert "requests $reads_day" "⚠️ $reads_day: запросов к хранилищу файлов за сутки: $day_requests, обычно меньше $OBJECT_REQUESTS_DAY. Запросы платные"
     fi
-    for percent in 100 80 50; do
-      [[ $((month_bytes * 100)) -ge $((month_limit * percent)) ]] || continue
-      storage_alert "month $reads_month $percent" "⚠️ $reads_month: за месяц из хранилища файлов прочитано $((month_bytes / gb)) ГБ из $((month_limit / gb)). Ничего не остановлено, но чтение сверх порога стоит денег"
-      break
-    done
+    if [[ $month_bytes -gt $month_limit ]]; then
+      storage_alert "month $reads_month limit" "🚨 $reads_month: за месяц из хранилища файлов прочитано $((month_bytes / gb)) ГБ при пороге $((month_limit / gb)). Ничего не остановлено, каждый следующий гигабайт платный"
+    elif [[ $month_bytes -gt $month_warn ]]; then
+      storage_alert "month $reads_month warn" "⚠️ $reads_month: за месяц из хранилища файлов прочитано $((month_bytes / gb)) ГБ, бесплатны $((month_warn / gb)). Ничего не остановлено, дальше чтение платное"
+    fi
     if [[ $storage_refused -gt 0 ]]; then
       storage_alert "refused $reads_day" "🚨 Хранилище файлов не принимает наш ключ ($reads_day). Возможны три причины: долг на счёте, ключ отозван, изменены права. Старые файлы не открываются, удаление файлов не проходит. Файлы с диска работают как обычно"
     elif [[ $storage_failures -ge $OBJECT_FAILURES ]]; then

@@ -118,6 +118,9 @@ async function openLocalStream(
   range: { start?: number; end?: number } = {}
 ) {
   const stream = (await open(localPath)).createReadStream(range);
+  // whoever reads it gets the error; if nobody does any more, it must not end the
+  // process
+  stream.on('error', () => undefined);
   return Object.assign(stream, { path: localPath });
 }
 

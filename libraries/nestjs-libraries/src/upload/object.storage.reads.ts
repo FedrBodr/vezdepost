@@ -165,6 +165,7 @@ type ObjectReads = {
   stopped: number;
   month: string;
   monthBytes: number;
+  monthWarnBytes: number;
   monthLimitBytes: number;
 };
 
@@ -199,6 +200,7 @@ export async function syncObjectReads(file = OBJECT_READS_FILE) {
         month,
         saved.month === month ? saved.monthBytes : 0
       ),
+      monthWarnBytes: setting('OBJECT_STORAGE_MONTHLY_WARN_GB', 100) * GB,
       monthLimitBytes: setting('OBJECT_STORAGE_MONTHLY_READ_GB', 170) * GB,
     };
     await mkdir(dirname(file), { recursive: true });

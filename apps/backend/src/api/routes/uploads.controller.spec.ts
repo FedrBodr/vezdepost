@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { connect } from 'node:net';
-import { request } from 'node:http';
+import { IncomingMessage, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
@@ -120,6 +120,7 @@ describe('serving uploads from the object storage', () => {
     ['bytes=-5', '56789', 'bytes 5-9/10'],
     ['bytes=-50', '0123456789', 'bytes 0-9/10'],
     ['bytes=8-50', '89', 'bytes 8-9/10'],
+    ['bytes= 2 - 3', '23', 'bytes 2-3/10'],
   ])('sends the range %s', async (range, text, contentRange) => {
     const response = await get(KEY, { Range: range });
     expect(response.status).toBe(206);
@@ -437,14 +438,17 @@ describe('serving uploads from the object storage', () => {
       headers: { 'X-Forwarded-For': address },
     });
     call.on('error', () => undefined);
+    let stream: IncomingMessage;
     const answered = new Promise<number>((done) =>
       call.on('response', (response) => {
+        stream = response;
+        response.on('error', () => undefined);
         response.pause();
         done(response.statusCode!);
       })
     );
     call.end();
-    return { call, answered };
+    return { call, answered, response: () => stream };
   };
   const hold = async (count: number) => {
     const held = Array.from({ length: count }, () => open());
@@ -541,7 +545,7 @@ describe('serving uploads from the object storage', () => {
   });
 
   it('refuses at once when too many are waiting already', async () => {
-    expect(delivery.maxWaiting).toBe(100);
+    expect(delivery.maxWaiting).toBe(300);
     delivery.maxWaiting = 10;
     delivery.pauseMs = 60_000;
     endless();
@@ -583,6 +587,94 @@ describe('serving uploads from the object storage', () => {
     for (const { call } of videos) call.destroy();
     await vi.waitFor(() => expect(delivery.paused).toBe(0));
     expect(delivery.reading).toBe(0);
+  });
+
+  it('lets two greedy addresses take neither all places nor the whole queue', async () => {
+    expect(delivery.maxWaiting).toBeGreaterThanOrEqual(
+      4 * delivery.maxAddressOpen
+    );
+    delivery.maxAddressOpen = 10;
+    delivery.maxWaiting = 40;
+    delivery.pauseMs = 60_000;
+    endless();
+    const greedy = ['192.0.2.6', '192.0.2.7'].flatMap((address) =>
+      Array.from({ length: 10 }, () => open(address))
+    );
+    await vi.waitFor(() => expect(delivery.reading).toBe(16));
+    await vi.waitFor(() => expect(delivery.waiting).toBe(4));
+    const others = Array.from({ length: 5 }, () => open());
+    await vi.waitFor(() => expect(delivery.waiting).toBe(5));
+    expect(delivery.reading).toBe(20);
+    others[0].call.destroy();
+    greedy[0].call.destroy();
+    await Promise.all(others.slice(1).map((other) => other.answered)).then(
+      (statuses) => expect(new Set(statuses)).toEqual(new Set([200]))
+    );
+    for (const { call } of [...greedy, ...others]) call.destroy();
+    await vi.waitFor(() => expect(delivery.reading).toBe(0));
+    expect(delivery.waiting).toBe(0);
+  });
+
+  it(
+    'never reads more than 20 files at once, also when all clients go on together',
+    { timeout: 20_000 },
+    async () => {
+      delivery.pauseMs = 30;
+      endless();
+      const clients = Array.from({ length: 30 }, (_, index) =>
+        open(`192.0.2.${10 + (index % 5)}`)
+      );
+      await Promise.all(clients.map((client) => client.answered));
+      await vi.waitFor(() => expect(delivery.paused).toBe(30));
+      let most = 0;
+      const watch = setInterval(() => {
+        most = Math.max(most, delivery.reading);
+      }, 1);
+      const received = clients.map(() => 0);
+      clients.forEach(({ response }, index) => {
+        response().on('data', (chunk: Buffer) => {
+          received[index] += chunk.length;
+          most = Math.max(most, delivery.reading);
+        });
+        response().resume();
+        // and some of them stop again
+        if (index % 3 === 0) setTimeout(() => response().pause(), 100);
+      });
+      // everybody gets further than what was on the way already
+      await vi.waitFor(
+        () =>
+          expect(
+            Math.min(...received.filter((_, index) => index % 3))
+          ).toBeGreaterThan(2 * 1024 * 1024),
+        { timeout: 15_000 }
+      );
+      clearInterval(watch);
+      expect(most).toBeLessThanOrEqual(20);
+      for (const { call } of clients) call.destroy();
+      await vi.waitFor(() =>
+        expect(delivery.paused + delivery.reading).toBe(0)
+      );
+      expect(delivery.waiting).toBe(0);
+    }
+  );
+
+  it('keeps no more files open than it may, and lets the next one in', async () => {
+    expect([delivery.maxHeld, delivery.maxAddressHeld]).toEqual([100, 30]);
+    delivery.maxHeld = 5;
+    delivery.maxAddressHeld = 3;
+    delivery.pauseMs = 20;
+    endless();
+    const one = Array.from({ length: 4 }, () => open('192.0.2.8'));
+    await vi.waitFor(() => expect(delivery.paused).toBe(3));
+    expect(delivery.waiting).toBe(1);
+    const others = Array.from({ length: 3 }, () => open());
+    await vi.waitFor(() => expect(delivery.paused).toBe(5));
+    expect(delivery.waiting).toBe(2);
+    for (const { call } of one.slice(0, 3)) call.destroy();
+    await vi.waitFor(() => expect(delivery.waiting).toBe(0));
+    await vi.waitFor(() => expect(delivery.paused).toBe(4));
+    for (const { call } of [...one, ...others]) call.destroy();
+    await vi.waitFor(() => expect(delivery.paused + delivery.reading).toBe(0));
   });
 
   it('opens no more files for one address than it may', async () => {

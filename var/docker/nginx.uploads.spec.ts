@@ -199,6 +199,7 @@ describe.skipIf(!image)('nginx in front of the uploads', () => {
     ['GET', {}],
     ['HEAD', {}, 'HEAD'],
     ['bytes=0-0', { Range: 'bytes=0-0' }],
+    ['bytes= 2 - 3', { Range: 'bytes= 2 - 3' }],
     ['bytes=5-', { Range: 'bytes=5-' }],
     ['bytes=-5', { Range: 'bytes=-5' }],
     ['a range after the end', { Range: 'bytes=10-' }],

@@ -319,8 +319,8 @@ ENV
 # day GB, month GB, failures, stopped, [day]; REFUSED is how many were 401 or 403, REQUESTS how many were made
 storage_reads() {
   local gb=$((1024 * 1024 * 1024)) day=${5:-2027-01-02}
-  printf '{"updatedAt":"%sT10:00:00.000Z","day":"%s","dayBytes":%s,"dayRequests":%s,"failures":%s,"refused":%s,"stopped":%s,"month":"%s","monthBytes":%s,"monthLimitBytes":%s}' \
-    "$day" "$day" $(($1 * gb)) "${REQUESTS:-30000}" "$3" "${REFUSED:-0}" "$4" "${day%-*}" $(($2 * gb)) $((170 * gb)) > "$CASE/reads.json"
+  printf '{"updatedAt":"%sT10:00:00.000Z","day":"%s","dayBytes":%s,"dayRequests":%s,"failures":%s,"refused":%s,"stopped":%s,"month":"%s","monthBytes":%s,"monthWarnBytes":%s,"monthLimitBytes":%s}' \
+    "$day" "$day" $(($1 * gb)) "${REQUESTS:-30000}" "$3" "${REFUSED:-0}" "$4" "${day%-*}" $(($2 * gb)) $((100 * gb)) $((170 * gb)) > "$CASE/reads.json"
 }
 
 # runs once more and prints what was sent this time
@@ -338,7 +338,7 @@ test_storage_is_silent_when_unused_or_fine() {
 
   storage_case storage-fine
   [[ -z "$(next_message)" ]] || fail 'no file with the reads yet'
-  storage_reads 20 84 4 0
+  storage_reads 20 100 4 0
   [[ -z "$(next_message)" ]] || fail 'nothing to say below the limits'
   echo '{"day":' > "$CASE/reads.json"
   [[ -z "$(next_message)" ]] || fail 'a broken file is not an alert'
@@ -362,21 +362,19 @@ test_storage_reads_reported_once_per_day_and_month() {
   storage_case storage-reads
   storage_reads 21 60 0 0
   assert_contains 'за сутки из хранилища файлов прочитано 21 ГБ' "$(next_message)" 'a day over the limit'
-  storage_reads 30 84 0 0
-  [[ -z "$(next_message)" ]] || fail 'the same day is reported once'
-  storage_reads 30 85 0 0
-  assert_contains 'за месяц из хранилища файлов прочитано 85 ГБ из 170' "$(next_message)" 'half of the month'
   storage_reads 30 100 0 0
-  [[ -z "$(next_message)" ]] || fail 'half is reported once'
-  storage_reads 1 136 0 0 2027-01-03
-  assert_contains '136 ГБ из 170' "$(next_message)" '80 percent'
-  storage_reads 1 171 0 0 2027-01-03
-  assert_contains '171 ГБ из 170' "$(next_message)" 'the whole month'
+  [[ -z "$(next_message)" ]] || fail 'the same day is reported once'
+  storage_reads 30 101 0 0
+  assert_contains 'за месяц из хранилища файлов прочитано 101 ГБ, бесплатны 100' "$(next_message)" 'more than is free'
+  storage_reads 1 169 0 0 2027-01-03
   [[ -z "$(next_message)" ]] || fail 'reported once'
+  storage_reads 1 171 0 0 2027-01-03
+  assert_contains '171 ГБ при пороге 170' "$(next_message)" 'the threshold'
+  [[ -z "$(next_message)" ]] || fail 'the threshold is reported once'
   storage_reads 1 1 0 0 2027-02-01
   [[ -z "$(next_message)" ]] || fail 'a new month is silent'
-  storage_reads 1 90 0 0 2027-02-20
-  assert_contains '90 ГБ из 170' "$(next_message)" 'and is counted anew'
+  storage_reads 1 101 0 0 2027-02-20
+  assert_contains '101 ГБ, бесплатны 100' "$(next_message)" 'and is counted anew'
 }
 
 test_storage_requests_reported_once_a_day() {
