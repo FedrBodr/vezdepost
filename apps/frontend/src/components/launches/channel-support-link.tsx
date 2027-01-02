@@ -1,4 +1,5 @@
 import React, { type ReactNode } from 'react';
+import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useChannelConnectAnalytics } from './channel-connect.analytics';
 
@@ -16,6 +17,8 @@ export const ChannelSupportLink = ({
   children,
 }: ChannelSupportLinkProps) => {
   const t = useT();
+  const contact = useVariables().supportUrl || 'mailto:fedrbodr@gmail.com';
+  const isEmail = /^mailto:/i.test(contact);
   const { requestClicked } = useChannelConnectAnalytics();
   const analyticsPlatform = platform ?? 'unspecified';
   const displayPlatform = platform === 'x' ? 'X' : platform;
@@ -32,7 +35,14 @@ export const ChannelSupportLink = ({
   return (
     <a
       className={className}
-      href={`mailto:fedrbodr@gmail.com?subject=${encodeURIComponent(subject)}`}
+      href={
+        isEmail
+          ? `${contact}${
+              contact.includes('?') ? '&' : '?'
+            }subject=${encodeURIComponent(subject)}`
+          : contact
+      }
+      {...(!isEmail && { target: '_blank', rel: 'noopener noreferrer' })}
       onClick={() => {
         try {
           requestClicked(analyticsPlatform, source);

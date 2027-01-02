@@ -25,6 +25,8 @@ interface VariableContextInterface {
   maxAssistantEnabled?: boolean;
   legalRequisites?: string;
   privacyPolicyUrl?: string;
+  siteUrl?: string;
+  supportUrl?: string;
   neynarClientId: string;
   appleClientId: string;
   isSecured: boolean;
@@ -66,6 +68,8 @@ const VariableContext = createContext({
   maxAssistantEnabled: false,
   legalRequisites: '',
   privacyPolicyUrl: '',
+  siteUrl: '',
+  supportUrl: '',
   facebookPixel: '',
   neynarClientId: '',
   appleClientId: '',

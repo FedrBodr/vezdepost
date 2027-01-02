@@ -17,6 +17,7 @@ import { UserAgent } from '@gitroom/nestjs-libraries/user/user.agent';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import { Request, Response } from 'express';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
+import { siteUrl, urlLabel } from '@gitroom/helpers/utils/site.url';
 import { getCookieUrlFromDomain } from '@gitroom/helpers/subdomain/subdomain.management';
 import { AgentGraphInsertService } from '@gitroom/nestjs-libraries/agent/agent.graph.insert.service';
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
@@ -188,12 +189,15 @@ export class PublicController {
       return;
     }
 
+    const site = siteUrl(process.env.SITE_URL);
     res
       .status(200)
       .type('html')
       .send(
         page(
-          '<p>Готово — письма-подсказки больше не придут.</p><p><a href="https://vezdepost.ru">vezdepost.ru</a></p>'
+          `<p>Готово — письма-подсказки больше не придут.</p><p><a href="${site}">${urlLabel(
+            site
+          )}</a></p>`
         )
       );
   }

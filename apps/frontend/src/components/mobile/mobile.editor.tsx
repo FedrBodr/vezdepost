@@ -10,6 +10,8 @@ import Paragraph from '@tiptap/extension-paragraph';
 import HardBreak from '@tiptap/extension-hard-break';
 import { History } from '@tiptap/extension-history';
 import { Placeholder } from '@tiptap/extensions';
+import { useVariables } from '@gitroom/react/helpers/variable.context';
+import { siteUrl, urlLabel } from '@gitroom/helpers/utils/site.url';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import {
   PlainTextPasteExtension,
@@ -147,6 +149,7 @@ const LinkSheet: FC<{
   onCancel: () => void;
 }> = ({ initial, canRemove, invalid, onDone, onRemove, onCancel }) => {
   const t = useT();
+  const site = urlLabel(siteUrl(useVariables().siteUrl));
   const [url, setUrl] = useState(initial);
   return (
     <form
@@ -180,7 +183,8 @@ const LinkSheet: FC<{
         <div role="alert" className="text-[13px] text-amber-400">
           {t(
             'mobile_editor_link_invalid',
-            'Enter a website address, for example vezdepost.ru'
+            'Enter a website address, for example {{site}}',
+            { site }
           )}
         </div>
       )}
@@ -278,7 +282,7 @@ export const MobileEditor: FC<{
       }
       // A bare domain ("vk.com") gets https://: the server keeps only
       // http(s) links, so a scheme-less href would be dropped on save.
-      // "vezdepost.ru:8080" is a host with a port, not a scheme.
+      // "example.com:8080" is a host with a port, not a scheme.
       const hasScheme =
         /^[a-z][a-z0-9+.-]*:/i.test(typed) &&
         !/^[a-z0-9-]+(\.[a-z0-9-]+)+:\d{1,5}([/?#]|$)/i.test(typed);

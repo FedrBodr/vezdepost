@@ -1344,7 +1344,7 @@
   "mobile_draft_unfinished": "Файл не успел загрузиться — добавьте его ещё раз",
   "mobile_draft_media_gone": "Файл удалён из медиатеки",
   "mobile_editor_link_address": "Адрес ссылки",
-  "mobile_editor_link_invalid": "Нужен адрес сайта, например vezdepost.ru",
+  "mobile_editor_link_invalid": "Нужен адрес сайта, например {{site}}",
   "mobile_editor_link_done": "Готово",
   "mobile_editor_link_remove": "Убрать ссылку",
   "mobile_editor_link_cancel": "Отмена",

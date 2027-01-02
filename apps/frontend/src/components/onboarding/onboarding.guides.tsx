@@ -1,6 +1,8 @@
 'use client';
 
 import React, { FC } from 'react';
+import { useVariables } from '@gitroom/react/helpers/variable.context';
+import { siteUrl, urlLabel } from '@gitroom/helpers/utils/site.url';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { TelegramAssistantButton } from '@gitroom/frontend/components/layout/telegram.assistant.button';
 import { MaxAssistantButton } from '@gitroom/frontend/components/layout/max.assistant.button';
@@ -10,37 +12,41 @@ export const onboardingGuides = [
   {
     key: 'telegram',
     label: 'Telegram',
-    url: 'https://vezdepost.ru/blog/otlozhennyj-post-v-telegram/',
+    path: '/blog/otlozhennyj-post-v-telegram/',
   },
   {
     key: 'max',
     label: 'MAX',
-    url: 'https://vezdepost.ru/blog/otlozhennyj-post-v-max/',
+    path: '/blog/otlozhennyj-post-v-max/',
   },
   {
     key: 'vk',
     label: 'VK',
-    url: 'https://vezdepost.ru/blog/otlozhennye-posty-vk/',
+    path: '/blog/otlozhennye-posty-vk/',
   },
 ] as const;
 
-const GuideLinks: FC = () => (
-  <>
-    {onboardingGuides.map((guide, index) => (
-      <React.Fragment key={guide.key}>
-        {index > 0 && ', '}
-        <a
-          href={guide.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="underline hover:text-textColor"
-        >
-          {guide.label}
-        </a>
-      </React.Fragment>
-    ))}
-  </>
-);
+const GuideLinks: FC = () => {
+  const site = siteUrl(useVariables().siteUrl);
+
+  return (
+    <>
+      {onboardingGuides.map((guide, index) => (
+        <React.Fragment key={guide.key}>
+          {index > 0 && ', '}
+          <a
+            href={`${site}${guide.path}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline hover:text-textColor"
+          >
+            {guide.label}
+          </a>
+        </React.Fragment>
+      ))}
+    </>
+  );
+};
 
 export const OnboardingChannelHint: FC = () => {
   const t = useT();
@@ -72,6 +78,7 @@ export const OnboardingDoneStep: FC<{
   onFinish: () => void;
 }> = ({ onBack, onFinish }) => {
   const t = useT();
+  const { supportUrl } = useVariables();
 
   return (
     <div className="flex flex-col gap-[24px] flex-1">
@@ -106,12 +113,12 @@ export const OnboardingDoneStep: FC<{
             'Something not working? Write to us, we will help:'
           )}{' '}
           <a
-            href="https://t.me/FedrBodr"
+            href={supportUrl || 'https://t.me/FedrBodr'}
             target="_blank"
             rel="noopener noreferrer"
             className="underline hover:text-textColor"
           >
-            Telegram
+            {supportUrl ? urlLabel(supportUrl) : 'Telegram'}
           </a>
         </div>
       </div>
