@@ -242,8 +242,6 @@ describe('ObjectStorageTransfer', () => {
         alerts: {},
       });
       expect(status().full.finishedAt).toBeTruthy();
-      mode('copy\n');
-      await transfer().run();
       expect(status().bucket).toMatchObject({ files: 1, bytes: 7 });
     });
 
@@ -302,7 +300,6 @@ describe('ObjectStorageTransfer', () => {
       storage.state.pageSize = 2;
       for (let i = 0; i < 7; i++) onDisk(`${OLD}/${newName()}`);
       await transfer().run();
-      mode('copy\n');
       await transfer().run();
       expect(puts()).toHaveLength(7);
       expect(status().bucket.files).toBe(7);
@@ -326,10 +323,11 @@ describe('ObjectStorageTransfer', () => {
       await transfer().run();
       expect(keys.every((key) => storage.objects.has(key))).toBe(true);
       expect(lists().length).toBeLessThanOrEqual(4);
-      // counted on the way, as it was before this pass has sent anything
+      // with what was sent on the way
+      const sent = keys.reduce((all, key) => all + stored(key)!.length, 0);
       expect(status().bucket).toMatchObject({
-        files: 3,
-        bytes: 15,
+        files: 15,
+        bytes: 15 + sent,
         largeBytes: 5,
       });
 
@@ -805,6 +803,29 @@ describe('ObjectStorageTransfer', () => {
       await ioRedis.set(removedObjectKey(key), Date.now(), 'EX', 1000);
       await transfer().run();
       isGone(key);
+    });
+
+    it('does not stop the others when it cannot be finished', async () => {
+      const bad = `${OLD}/${newName()}`;
+      const good = `${OLD}/${newName()}`;
+      for (const key of [bad, good]) {
+        storage.put(key, 'picture');
+        await ioRedis.set(removedObjectKey(key), Date.now(), 'EX', 1000);
+      }
+      const fresh = onDisk(`${TODAY}/${newName()}`);
+      storage.state.intercept = (req, res) =>
+        req.method === 'HEAD' &&
+        req.url!.includes(bad) &&
+        !!res.writeHead(403).end();
+      await transfer().run();
+      isGone(good);
+      expect(storage.objects.has(fresh)).toBe(true);
+      // and it is not forgotten
+      expect(status().failingSince).toBeTruthy();
+      storage.state.intercept = undefined;
+      await transfer().run();
+      isGone(bad);
+      expect(status().failingSince).toBeUndefined();
     });
 
     it('is asked about for an hour, and not all day', async () => {

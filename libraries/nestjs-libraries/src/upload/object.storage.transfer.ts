@@ -188,7 +188,7 @@ class BucketWalk {
     }
   }
 
-  private count(objects: ListedObject[]) {
+  private count(objects: Array<Pick<ListedObject, 'key' | 'size'>>) {
     const { seen } = this._full;
     for (const { key, size } of objects) {
       if (size) seen.files++;
@@ -197,15 +197,15 @@ class BucketWalk {
     }
   }
 
-  /** The objects of the day; they count once the day is done. */
+  /** The objects of the day; they and what was sent count once it is done. */
   async of(day: string) {
     // above every name of the day and below the next day
     const last = `${day}/~`;
     const objects = await this.until(last);
     return {
       objects: objects.filter(({ key }) => key.startsWith(`${day}/`)),
-      done: () => {
-        this.count(objects);
+      done: (sent: DiskFile[]) => {
+        this.count([...objects, ...sent]);
         this._full.after = last;
       },
     };
@@ -379,11 +379,12 @@ export class ObjectStorageTransfer {
 
     let more = false;
     try {
-      await this.finishRemovals(pass.proceed);
+      const finished = await this.finishRemovals(pass.proceed);
       if (mode.kind !== 'off') {
         more = await this.copyAll(pass);
       }
-      delete status.failingSince;
+      if (finished) delete status.failingSince;
+      else status.failingSince ||= new Date(startedAt).toISOString();
     } catch (error) {
       if (signal.aborted) return { more: false };
       if (error instanceof PassStopped) {
@@ -405,7 +406,8 @@ export class ObjectStorageTransfer {
 
   // A copy that was on its way when the file was removed can land on top of the
   // empty object, and the process that sent it may be gone
-  private async finishRemovals(proceed: () => Promise<void>) {
+  private async finishRemovals(proceed: () => Promise<void>): Promise<boolean> {
+    let failures = 0;
     const prefix = removedObjectKey('');
     const keys = new Set<string>();
     let cursor = '0';
@@ -426,12 +428,23 @@ export class ObjectStorageTransfer {
       if (!removedAt || checkedAt! - removedAt > REMOVAL_SETTLES_MS) return;
       await proceed();
       const now = Date.now();
-      const object = await describeObject(key);
-      if (object?.size && !this.isRestored(object, removedAt)) {
-        await replaceObjectWithEmpty(key);
+      try {
+        const object = await describeObject(key);
+        if (object?.size && !this.isRestored(object, removedAt)) {
+          await replaceObjectWithEmpty(key);
+        }
+        this._removalsChecked.set(key, now);
+      } catch (error) {
+        // the next pass tries it again; one file does not stop the others
+        if (
+          !(error instanceof ObjectStorageUnavailableError) ||
+          ++failures >= FAILURES_IN_A_DAY
+        ) {
+          throw error;
+        }
       }
-      this._removalsChecked.set(key, now);
     });
+    return !failures;
   }
 
   // restore-object has brought it back after the removal
@@ -619,6 +632,7 @@ export class ObjectStorageTransfer {
       }
     }
 
+    const sent: DiskFile[] = [];
     let settled = true;
     let complete = true;
     let failures = 0;
@@ -667,10 +681,13 @@ export class ObjectStorageTransfer {
       await pass.proceed();
       pass.worked++;
       try {
-        const sent = await this.copyFile(file, signal);
+        const outcome = await this.copyFile(file, signal);
         taken();
-        if (sent === 'changed') changed.add(file.name);
-        if (sent !== 'taken') return;
+        if (outcome === 'changed') changed.add(file.name);
+        if (outcome !== 'taken') {
+          sent.push(file);
+          return;
+        }
       } catch (error) {
         if (isMissing(error)) return;
         failed(error);
@@ -680,7 +697,7 @@ export class ObjectStorageTransfer {
     report.changed = [...changed];
 
     if (complete) {
-      listed?.done();
+      listed?.done(sent);
       if (settled) this._settled.set(day, signature);
     }
     return {
