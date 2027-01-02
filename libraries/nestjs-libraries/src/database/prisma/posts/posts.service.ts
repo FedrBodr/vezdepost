@@ -446,9 +446,19 @@ export class PostsService {
     }
   }
 
+  // For the texts that don't come through CreatePostDto
+  cleanContent(content: string) {
+    this.checkContentDepth([{ value: [{ content }] }]);
+    return sanitizePostContent(content);
+  }
+
   // The text for the public preview shows the pictures of our storage only,
-  // the stored text stays as it is
+  // the stored text stays as it is. Texts stored before the limit may be nested
+  // deeper than it, the preview shows them up to a wider one.
   publicPreviewContent(content: string) {
+    if (postContentDepth(content || '') > POST_CONTENT_MAX_DEPTH * 8) {
+      return { content: '' };
+    }
     const { content: clean, removed } = removeForeignImages(
       sanitizePostContent(content),
       isStoredUploadUrl
@@ -1832,7 +1842,7 @@ export class PostsService {
                 value: [
                   ...toPost.list.map((l) => ({
                     id: '',
-                    content: l.post,
+                    content: this.cleanContent(l.post),
                     delay: 0,
                     image: [],
                   })),

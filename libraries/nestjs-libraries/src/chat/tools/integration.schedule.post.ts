@@ -148,9 +148,13 @@ If validation fails, the result contains output.errors describing what to fix; t
           (context?.requestContext as any)?.get('organization') as string
         ).id;
         const finalOutput = [];
-        this._postsService.checkContentDepth(
-          inputData.socialPost.map((p) => ({ value: p.postsAndComments }))
-        );
+        try {
+          this._postsService.checkContentDepth(
+            inputData.socialPost.map((p: any) => ({ value: p.postsAndComments }))
+          );
+        } catch (err: any) {
+          return { errors: err.message };
+        }
 
         const integrations = {} as Record<string, Integration>;
         for (const platform of inputData.socialPost) {

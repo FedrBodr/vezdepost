@@ -76,6 +76,12 @@ describe('postContentDepth', () => {
     const deep = '<span>'.repeat(5000) + 'x' + '</span>'.repeat(5000);
     expect(postContentDepth(deep)).toBe(5001);
   });
+
+  it.each(['template', 'noscript'])('counts what is inside of %s', (tag) => {
+    expect(
+      postContentDepth(`<p>a</p><${tag}>${'<div>'.repeat(40)}x`)
+    ).toBeGreaterThan(40);
+  });
 });
 
 describe('removeForeignImages', () => {

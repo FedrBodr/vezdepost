@@ -1,3 +1,4 @@
+import { isStoredUploadUrl } from '@gitroom/helpers/utils/local.upload.path';
 import { Dub } from '@gitroom/nestjs-libraries/short-linking/providers/dub';
 import { Empty } from '@gitroom/nestjs-libraries/short-linking/providers/empty';
 import { ShortLinking } from '@gitroom/nestjs-libraries/short-linking/short-linking.interface';
@@ -78,7 +79,11 @@ export class ShortLinkService {
         // Process each URL asynchronously
         await Promise.all(
           urls.map(async (url) => {
-            if (url.indexOf(ShortLinkService.provider.shortLinkDomain) === -1) {
+            if (
+              url.indexOf(ShortLinkService.provider.shortLinkDomain) === -1 &&
+              // the address of a picture in the text has to stay its own
+              !isStoredUploadUrl(url)
+            ) {
               replacementMap[url] =
                 await ShortLinkService.provider.convertLinkToShortLink(id, url);
             } else {

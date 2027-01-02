@@ -111,7 +111,8 @@ export const POST_CONTENT_MAX_DEPTH = 32;
 export const postContentDepth = (value: string): number => {
   let max = 0;
   const stack: Array<{ node: Node; depth: number }> = [
-    { node: parseFragment(value), depth: 0 },
+    // read the way DOMPurify reads it: with the content of noscript
+    { node: parseFragment(value, { scriptingEnabled: false }), depth: 0 },
   ];
   while (stack.length) {
     const { node, depth } = stack.pop()!;
@@ -120,6 +121,9 @@ export const postContentDepth = (value: string): number => {
       for (const child of node.childNodes) {
         stack.push({ node: child, depth: depth + 1 });
       }
+    }
+    if ('content' in node) {
+      stack.push({ node: node.content as Node, depth: depth + 1 });
     }
   }
   return max;

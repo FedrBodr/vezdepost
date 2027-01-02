@@ -6,6 +6,11 @@ import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integ
 import { selectPostValidationFailure } from './post.validation';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PostsService } from './posts.service';
+import dayjs from 'dayjs';
+import isoWeek from 'dayjs/plugin/isoWeek';
+
+// the app extends it at start
+dayjs.extend(isoWeek);
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -1376,5 +1381,33 @@ describe('PostsService pictures in the text', () => {
     expect(
       service.publicPreviewContent(`<p>x</p>${ours}${foreign}`)
     ).toEqual({ content: `<p>x</p>${ours}`, hiddenImages: 1 });
+  });
+
+  it('shows a stored text nested deeper than the limit, up to a point', () => {
+    const { service } = setup();
+    const nested = (levels: number) =>
+      '<span>'.repeat(levels) + 'x' + '</span>'.repeat(levels);
+
+    expect(service.publicPreviewContent(nested(100))).toEqual({
+      content: nested(100),
+    });
+    expect(service.publicPreviewContent(nested(3000))).toEqual({ content: '' });
+  });
+
+  it('cleans the drafts made from an article', async () => {
+    const { service, saved } = setup();
+    (service as any)._integrationService.getIntegrationsList = vi
+      .fn()
+      .mockResolvedValue([{ id: 'slack-1', providerIdentifier: 'slack' }]);
+
+    await service.generatePostsDraft('org-1', {
+      week: 50,
+      year: 2099,
+      url: 'https://example.com',
+      posts: [
+        { list: [{ post: `one<video poster="https://a.example/p.png"></video>${foreign}` }] },
+      ],
+    } as any);
+    expect(saved()[0][0]).toBe('one');
   });
 });

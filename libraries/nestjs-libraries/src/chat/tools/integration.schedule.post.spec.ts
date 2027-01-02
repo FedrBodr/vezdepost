@@ -155,7 +155,7 @@ describe('IntegrationSchedulePostTool validation', () => {
       throw new Error('nested too deep');
     });
 
-    await expect(execute(tool)).rejects.toThrow('nested too deep');
+    await expect(execute(tool)).resolves.toEqual({ errors: 'nested too deep' });
     expect(postsService.checkContentDepth).toHaveBeenCalledWith([
       { value: socialPost.postsAndComments },
     ]);

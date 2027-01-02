@@ -291,10 +291,11 @@ export class AutopostService {
           {
             id: makeId(10),
             delay: 0,
-            content:
+            content: this._postsService.cleanContent(
               state.description.replace(/\n/g, '\n\n') +
-              '\n\n' +
-              state.load.url,
+                '\n\n' +
+                state.load.url
+            ),
             image: !state.image
               ? []
               : [
