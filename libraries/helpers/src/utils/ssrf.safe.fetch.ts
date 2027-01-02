@@ -42,6 +42,12 @@ export type SafeRemoteStream = {
   headers: Headers;
 };
 
+export class RemoteMediaStatusError extends Error {
+  constructor(readonly status: number) {
+    super(`Remote media request failed with ${status}`);
+  }
+}
+
 export function isBlockedIPv4(ip: string): boolean {
   const [a, b] = ip.split('.').map(Number);
   if ([a, b].some((part) => Number.isNaN(part))) return true;
@@ -454,9 +460,7 @@ export async function withSafeRemoteStream<T>(
   const acceptedStatuses = options.acceptedStatuses ?? [200];
   if (!acceptedStatuses.includes(opened.response.status)) {
     await disposeOpenResponse(opened);
-    throw new Error(
-      `Remote media request failed with ${opened.response.status}`
-    );
+    throw new RemoteMediaStatusError(opened.response.status);
   }
   try {
     options.validateResponse?.(opened.response);
@@ -504,9 +508,7 @@ export async function fetchRemoteMetadata(
   const opened = await openRemoteResponse(url, { ...options, method: 'HEAD' });
   try {
     if (opened.response.status !== 200) {
-      throw new Error(
-        `Remote media request failed with ${opened.response.status}`
-      );
+      throw new RemoteMediaStatusError(opened.response.status);
     }
     const size = responseSize(opened.response);
     if (
