@@ -299,6 +299,11 @@ watchdog `.github/workflows/vezdepost-uptime-watchdog.yml` (secret
 Добавить получателя во все серверные списки:
 `docs/server-scripts/49-add-alert-recipient.sh <chat_id>`, затем `--test`.
 Список chat id в `.env` пишется только в кавычках (`"111,222"`): `check-alerts.sh` делает `source .env`.
+Off-box watchdog (`deploy/uptime-watchdog.sh`, тест `deploy/uptime-watchdog.spec.ts`)
+открывает обе главные и `https://app.vezdepost.ru/api/`: этот адрес отвечает
+`App is running!` только при живом backend. Доставку проверяет ручной запуск с
+галочкой `test_message`. Расписание GitHub берёт файл из `main`, а `prod` туда не
+вливается: правку после `prod` повторяют отдельным PR в `main`.
 Получатель должен нажать Start у обоих ботов (`vezde_post_bot` и
 `fedrbodr_postiz_bot`), иначе Telegram ответит `chat not found`.
 

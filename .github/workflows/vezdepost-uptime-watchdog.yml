@@ -12,14 +12,25 @@
 #        TELEGRAM_BOT_TOKEN       (a bot token; the alert bot is fine)
 #        TELEGRAM_ALERT_CHAT_ID   (chat id to notify, or a comma-separated list)
 #   3. Settings > Actions: ensure Actions are enabled for this fork.
+#   4. Actions > this workflow > Run workflow, tick "Only send a test message":
+#      the run is green only if Telegram accepted it for every chat. A chat gets
+#      messages only after its owner pressed Start in the bot.
 # Without the secrets the job still runs and fails loudly (visible in the
 # Actions tab) but sends no Telegram message.
+#
+# The probe itself is deploy/uptime-watchdog.sh. prod is never merged into main,
+# so a change of either file goes to prod first and then, as is, to main.
 name: Vezdepost uptime watchdog
 
 on:
   schedule:
     - cron: '*/10 * * * *' # every ~10 min (GitHub may delay under load)
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      test_message:
+        description: 'Only send a test message to every chat'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,34 +38,16 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: deploy
+          persist-credentials: false
+
       - name: Probe production endpoints
         env:
           TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TG_CHAT: ${{ secrets.TELEGRAM_ALERT_CHAT_ID }}
-        run: |
-          set -u
-          alert() {
-            echo "ALERT: $1"
-            [ -n "${TG_TOKEN:-}" ] || return 0
-            # comma-separated chat ids: spaces, empty items, invalid ids and
-            # duplicates dropped; the token goes to curl via stdin, not argv
-            chats=$(printf '%s' "${TG_CHAT:-}" | tr ',' '\n' | tr -d " \t\r\"'" |
-              grep -E '^-?[0-9]+$' | awk '!seen[$0]++' || true)
-            for chat in $chats; do
-              printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$TG_TOKEN" |
-                curl -s -m 10 -o /dev/null -K - \
-                  --data-urlencode "chat_id=${chat}" \
-                  --data-urlencode "text=[vezdepost][off-box] $1" || true
-            done
-          }
-          fail=0
-          for url in https://app.vezdepost.ru/ https://vezdepost.ru/; do
-            code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' -L "$url" || echo 000)
-            echo "$url -> $code"
-            if [ "$code" -lt 200 ] || [ "$code" -ge 500 ]; then
-              alert "$url returned HTTP $code (host may be down or unreachable)"
-              fail=1
-            fi
-          done
-          exit $fail
+          TEST_MESSAGE: ${{ inputs.test_message }}
+        run: bash deploy/uptime-watchdog.sh
