@@ -66,6 +66,7 @@ jobs:
         run: |
           bash docs/server-scripts/53-configure-integration-key.spec.sh
           bash docs/server-scripts/54-integration-secrets.spec.sh
+          bash docs/server-scripts/ops-alerts.spec.sh
 
       - name: Push the schema to the test database
         run: pnpm run prisma-db-push
