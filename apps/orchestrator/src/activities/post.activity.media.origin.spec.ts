@@ -91,7 +91,9 @@ const createHarness = (identifier: string) => {
 
 describe('media address for platforms that download files themselves', () => {
   beforeEach(() => {
+    vi.stubEnv('BILLING_PROVIDER', '');
     vi.stubEnv('STRIPE_SECRET_KEY', '');
+    vi.stubEnv('STRIPE_PUBLISHABLE_KEY', '');
     vi.stubEnv('STORAGE_PROVIDER', 'local');
     vi.stubEnv('UPLOAD_DIRECTORY', '/uploads');
     vi.stubEnv('FRONTEND_URL', APP);
