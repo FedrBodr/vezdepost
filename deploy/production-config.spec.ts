@@ -161,6 +161,33 @@ describe('production configuration', () => {
     expect(readme).toContain('52-configure-youtube-orgs.sh');
   });
 
+  it('keeps the object storage off until all of its settings are in .env', () => {
+    const base = readRootFile('docker-compose.yaml');
+    const override = readRootFile('docker-compose.override.yaml');
+    const example = readRootFile('.env.example');
+
+    for (const name of ['ENDPOINT', 'REGION', 'BUCKET', 'ACCESS_KEY', 'SECRET_KEY']) {
+      const variable = `OBJECT_STORAGE_${name}`;
+      expect(base).toContain(`      ${variable}: ''`);
+      expect(override).toContain(`      ${variable}: '\${${variable}:-}'`);
+      expect(example).toContain(`#${variable}=""`);
+    }
+    for (const [name, value] of [
+      ['MONTHLY_WARN_GB', 100],
+      ['MONTHLY_READ_GB', 170],
+      ['ADDRESS_DAILY_GB', 10],
+      ['ADDRESS_DAILY_REQUESTS', 10000],
+      ['FILE_DAILY_GB', 20],
+    ]) {
+      const variable = `OBJECT_STORAGE_${name}`;
+      expect(override).toContain(`      ${variable}: '\${${variable}:-${value}}'`);
+      expect(example).toContain(`#${variable}="${value}"`);
+    }
+    // the files themselves stay where the previous image looks for them
+    expect(base).toContain("STORAGE_PROVIDER: 'local'");
+    expect(override).not.toContain('STORAGE_PROVIDER:');
+  });
+
   it('requires Pinterest credentials and documents the Trial OAuth setup', () => {
     const override = readRootFile('docker-compose.override.yaml');
     const readme = readRootFile('deploy/README.md');

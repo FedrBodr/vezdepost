@@ -14,6 +14,7 @@ import {
   withMediaSourceRange,
   withMediaSourceStream,
 } from '@gitroom/helpers/utils/media.source';
+import { ObjectStorageUnavailableError } from '@gitroom/helpers/utils/object.storage';
 import {
   SAFE_REMOTE_IMAGE_FETCH_BODY_TIMEOUT_MS,
   SAFE_REMOTE_IMAGE_FETCH_MAX_BYTES,
@@ -28,8 +29,10 @@ import { pipeline } from 'stream/promises';
 
 // media.source bounds every remote read with idle and body deadlines and
 // reports a stalled transfer with one of these messages; undici's own
-// TimeoutError covers the header phase.
+// TimeoutError covers the header phase. A storage of ours that did not answer is
+// the same case: nothing is wrong with the file.
 const isReadTimeout = (err: any) =>
+  err instanceof ObjectStorageUnavailableError ||
   err?.name === 'TimeoutError' ||
   err?.cause?.name === 'TimeoutError' ||
   /aborted by (idle )?timeout|body download timeout|timed out/i.test(
@@ -337,6 +340,11 @@ export abstract class SocialAbstract {
         return this.readOrFetch(path, options, true);
       }
 
+      // the activity ends the post: only it knows if a part is already out
+      if (err instanceof ObjectStorageUnavailableError) {
+        throw err;
+      }
+
       throw new BadBody(
         '',
         JSON.stringify({ path: stripQuery(path) }),
@@ -348,12 +356,19 @@ export abstract class SocialAbstract {
 
   // Resolves the total byte size of the media without loading it into memory:
   // a HEAD request for remote URLs, a stat for local uploads.
-  protected async mediaSize(path: string, identifier = ''): Promise<number> {
+  protected async mediaSize(
+    path: string,
+    identifier = '',
+    retried = false
+  ): Promise<number> {
     setHeartbeatDetails(`media size ${stripQuery(path)}`);
     let size: number | undefined;
     try {
       size = (await getMediaSourceMetadata(path)).size;
     } catch (err) {
+      if (err instanceof ObjectStorageUnavailableError && !retried) {
+        return this.mediaSize(path, identifier, true);
+      }
       throw toMediaError(err, identifier);
     }
     // A zero/unknown size would poison chunk-count math downstream.
@@ -403,6 +418,11 @@ export abstract class SocialAbstract {
       // so read the same range once more before giving up.
       if (!retried) {
         return this.mediaChunk(path, start, end, identifier, true);
+      }
+
+      // the activity ends the post: only it knows if a part is already out
+      if (err instanceof ObjectStorageUnavailableError) {
+        throw err;
       }
 
       // BadBody rather than a retryable error: the read already retried

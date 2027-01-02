@@ -45,6 +45,17 @@ jobs:
           pnpm exec vitest run
           --exclude '**/local.media.processor*.spec.ts'
 
+      # the prod image has the nginx of Debian 12, 1.22 too
+      - name: Vitest, nginx and Caddy in front of the uploads
+        env:
+          NGINX_TEST_IMAGE: nginx:1.22
+          CADDY_TEST_IMAGE: caddy:2
+        run: >-
+          docker pull -q "$NGINX_TEST_IMAGE" &&
+          docker pull -q "$CADDY_TEST_IMAGE" &&
+          pnpm exec vitest run var/docker/nginx.uploads.spec.ts
+          deploy/caddy-client-address.spec.ts
+
       # The encoder runs at nice 19: next to the other specs it gets no CPU and
       # the tests time out, so these files run alone.
       # Excluded, one test: "converts HDR footage to SDR". The ffmpeg 8 of the

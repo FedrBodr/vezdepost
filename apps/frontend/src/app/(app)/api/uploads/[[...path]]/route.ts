@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createReadStream, statSync } from 'fs';
+import { createReadStream, Stats, statSync } from 'fs';
 import { resolve, sep } from 'path';
 // @ts-ignore
 import mime from 'mime';
@@ -36,7 +36,15 @@ export const GET = async (
   if (filePath !== base && !filePath.startsWith(base + sep)) {
     return new NextResponse('Not found', { status: 404 });
   }
-  const fileStats = statSync(filePath);
+  let fileStats: Stats | undefined;
+  try {
+    fileStats = statSync(filePath);
+  } catch {
+    /**the file is not there**/
+  }
+  if (!fileStats?.isFile()) {
+    return new NextResponse('Not found', { status: 404 });
+  }
   const contentType = mime.getType(filePath) || 'application/octet-stream';
 
   // Honor ranged requests: providers that push video in chunks (TikTok,

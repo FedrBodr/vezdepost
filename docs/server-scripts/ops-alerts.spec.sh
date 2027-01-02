@@ -88,6 +88,7 @@ STUB
 run_alerts() {
   PATH="$CASE/bin:$PATH" CASE="$CASE" REPO_DIR="$CASE/repo" \
     STATE_DIR="$CASE/state" WATCHDOG_LOG="$CASE/watchdog.log" \
+    OBJECT_READS_FILE="$CASE/reads.json" \
     LOG="$CASE/alerts.log" bash "$SCRIPT"
 }
 
@@ -303,6 +304,124 @@ test_one_blocked_chat_does_not_repeat_for_others() {
   assert_not_contains "$TOKEN" "$(cat "$CASE/alerts.log")" 'token not logged'
 }
 
+storage_case() {
+  setup_case "$1"
+  echo '2027-01-02 10:00:00' > "$CASE/state/last-run"
+  cat >> "$CASE/repo/.env" <<'ENV'
+OBJECT_STORAGE_ENDPOINT=https://storage.example.test
+OBJECT_STORAGE_REGION=region-1
+OBJECT_STORAGE_BUCKET=bucket
+OBJECT_STORAGE_ACCESS_KEY=test-access
+OBJECT_STORAGE_SECRET_KEY=test-secret
+ENV
+}
+
+# day GB, month GB, failures, stopped, [day]; REFUSED is how many were 401 or 403, REQUESTS how many were made
+storage_reads() {
+  local gb=$((1024 * 1024 * 1024)) day=${5:-2027-01-02}
+  printf '{"updatedAt":"%sT10:00:00.000Z","day":"%s","dayBytes":%s,"dayRequests":%s,"failures":%s,"refused":%s,"stopped":%s,"month":"%s","monthBytes":%s,"monthWarnBytes":%s,"monthLimitBytes":%s}' \
+    "$day" "$day" $(($1 * gb)) "${REQUESTS:-30000}" "$3" "${REFUSED:-0}" "$4" "${day%-*}" $(($2 * gb)) $((100 * gb)) $((170 * gb)) > "$CASE/reads.json"
+}
+
+# runs once more and prints what was sent this time
+next_message() {
+  rm -f "$CASE/message"
+  run_alerts || fail 'run failed'
+  message
+}
+
+test_storage_is_silent_when_unused_or_fine() {
+  setup_case storage-unused
+  echo '2027-01-02 10:00:00' > "$CASE/state/last-run"
+  printf 'OBJECT_STORAGE_BUCKET=\nOBJECT_STORAGE_REGION=""\n' >> "$CASE/repo/.env"
+  [[ -z "$(next_message)" ]] || fail 'empty variables are not a mistake'
+
+  storage_case storage-fine
+  [[ -z "$(next_message)" ]] || fail 'no file with the reads yet'
+  storage_reads 20 100 4 0
+  [[ -z "$(next_message)" ]] || fail 'nothing to say below the limits'
+  echo '{"day":' > "$CASE/reads.json"
+  [[ -z "$(next_message)" ]] || fail 'a broken file is not an alert'
+}
+
+test_storage_partial_settings_reported_once() {
+  storage_case storage-partial
+  sed -i.bak -e '/BUCKET/d' -e 's/^OBJECT_STORAGE_REGION=.*/OBJECT_STORAGE_REGION=""/' "$CASE/repo/.env"
+  local text
+  text=$(next_message)
+  assert_contains 'OBJECT_STORAGE_REGION, OBJECT_STORAGE_BUCKET' "$text" 'names what is missing'
+  assert_not_contains 'test-secret' "$text" 'values are not sent'
+  [[ -z "$(next_message)" ]] || fail 'reported once'
+  mv "$CASE/repo/.env.bak" "$CASE/repo/.env"
+  [[ -z "$(next_message)" ]] || fail 'silent when repaired'
+  sed -i.bak '/BUCKET/d' "$CASE/repo/.env"
+  assert_contains 'OBJECT_STORAGE_BUCKET' "$(next_message)" 'reported again after a repair'
+}
+
+test_storage_reads_reported_once_per_day_and_month() {
+  storage_case storage-reads
+  storage_reads 21 60 0 0
+  assert_contains 'за сутки из хранилища файлов прочитано 21 ГБ' "$(next_message)" 'a day over the limit'
+  storage_reads 30 100 0 0
+  [[ -z "$(next_message)" ]] || fail 'the same day is reported once'
+  storage_reads 30 101 0 0
+  assert_contains 'за месяц из хранилища файлов прочитано 101 ГБ, бесплатны 100' "$(next_message)" 'more than is free'
+  storage_reads 1 169 0 0 2027-01-03
+  [[ -z "$(next_message)" ]] || fail 'reported once'
+  storage_reads 1 171 0 0 2027-01-03
+  assert_contains '171 ГБ при пороге 170' "$(next_message)" 'the threshold'
+  [[ -z "$(next_message)" ]] || fail 'the threshold is reported once'
+  storage_reads 1 1 0 0 2027-02-01
+  [[ -z "$(next_message)" ]] || fail 'a new month is silent'
+  storage_reads 1 101 0 0 2027-02-20
+  assert_contains '101 ГБ, бесплатны 100' "$(next_message)" 'and is counted anew'
+}
+
+test_storage_requests_reported_once_a_day() {
+  storage_case storage-requests
+  REQUESTS=30001 storage_reads 1 1 0 0
+  assert_contains 'запросов к хранилищу файлов за сутки: 30001' "$(next_message)" 'too many requests'
+  REQUESTS=90000 storage_reads 1 1 0 0
+  [[ -z "$(next_message)" ]] || fail 'reported once a day'
+}
+
+test_storage_failures_and_stops_reported() {
+  storage_case storage-failures
+  storage_reads 1 1 5 0
+  assert_contains 'Хранилище файлов не отвечает' "$(next_message)" 'failures'
+  storage_reads 1 1 50 0
+  [[ -z "$(next_message)" ]] || fail 'failures are reported once a day'
+  storage_reads 1 1 50 1
+  assert_contains 'на сутки' "$(next_message)" 'a stop'
+  [[ -z "$(next_message)" ]] || fail 'the same stop is reported once'
+  storage_reads 1 1 50 2
+  assert_contains 'на сутки' "$(next_message)" 'one more stop'
+}
+
+test_storage_refused_key_reported_from_the_first_time() {
+  storage_case storage-refused
+  REFUSED=1 storage_reads 1 1 1 0
+  assert_contains 'не принимает наш ключ' "$(next_message)" 'one refusal is enough'
+  REFUSED=40 storage_reads 1 1 40 0
+  [[ -z "$(next_message)" ]] || fail 'reported once a day'
+  REFUSED=1 storage_reads 1 1 1 0 2027-01-03
+  assert_contains 'не принимает наш ключ' "$(next_message)" 'and again the next day'
+}
+
+test_storage_alert_survives_a_failed_delivery() {
+  storage_case storage-delivery
+  storage_reads 21 1 0 0
+  CURL_REPLY='{"ok":false}' run_alerts && fail 'delivery should fail'
+  assert_contains '21 ГБ' "$(next_message)" 'sent with the next run'
+}
+
+test_storage_is_silent_when_unused_or_fine
+test_storage_partial_settings_reported_once
+test_storage_reads_reported_once_per_day_and_month
+test_storage_requests_reported_once_a_day
+test_storage_failures_and_stops_reported
+test_storage_refused_key_reported_from_the_first_time
+test_storage_alert_survives_a_failed_delivery
 test_first_run_announces_without_backlog
 test_sends_to_every_listed_chat
 test_single_chat_id_still_works
