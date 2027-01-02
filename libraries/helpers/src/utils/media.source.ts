@@ -38,6 +38,7 @@ import {
   objectStorageConfig,
   objectStorageKey,
   reportObjectRead,
+  reportObjectRequest,
   signObjectUrl,
 } from './object.storage';
 
@@ -174,7 +175,9 @@ async function readObject<T>(
   options: MediaSourceOptions,
   read: (url: string, options: MediaSourceOptions) => Promise<T>
 ): Promise<T> {
-  return read(await signObjectUrl(method, key), {
+  const url = await signObjectUrl(method, key);
+  reportObjectRequest();
+  return read(url, {
     bodyTimeoutMs: OBJECT_BODY_TIMEOUT_MS,
     headerTimeoutMs: OBJECT_HEADER_TIMEOUT_MS,
     ...options,

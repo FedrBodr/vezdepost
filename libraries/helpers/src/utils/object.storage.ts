@@ -88,6 +88,12 @@ export const onObjectRead = (listener: (bytes: number) => void) => {
   onRead = listener;
 };
 export const reportObjectRead = (bytes: number) => onRead?.(bytes);
+// So is every request, also for a file that is not there
+let onRequest: (() => void) | undefined;
+export const onObjectRequest = (listener: () => void) => {
+  onRequest = listener;
+};
+export const reportObjectRequest = () => onRequest?.();
 
 // The key of a file is its path inside of the uploads, the same as in its link
 export function objectStorageKey(file: string): string | undefined {

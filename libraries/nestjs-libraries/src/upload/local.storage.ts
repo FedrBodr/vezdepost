@@ -13,8 +13,8 @@ import {
   replaceObjectWithEmpty,
 } from '@gitroom/helpers/utils/object.storage';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
-// counts what the posts read from the object storage, in every process
-import './object.storage.reads';
+// also counts what the posts read from the object storage, in every process
+import { inTime } from './object.storage.reads';
 import { parseDataUrl } from '@gitroom/nestjs-libraries/upload/data.url';
 import { QUICKTIME_MIME } from '@gitroom/helpers/utils/quicktime.constants';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -40,27 +40,19 @@ export const LOCAL_STORAGE_ALLOWED_MIME = new Set<string>([
 // else tells a deleted file from a moved one.
 const REMOVED_OBJECT_SECONDS = 24 * 60 * 60;
 export const removedObjectKey = (key: string) => `objectStorageRemoved:${key}`;
-// Redis itself waits for a lost connection forever
-const MARK_TIMEOUT_MS = 5_000;
 
 async function markRemoved(key: string) {
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await Promise.race([
+    await inTime(
       ioRedis.set(
         removedObjectKey(key),
         Date.now(),
         'EX',
         REMOVED_OBJECT_SECONDS
-      ),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(reject, MARK_TIMEOUT_MS);
-      }),
-    ]);
+      )
+    );
   } catch {
     throw new ObjectStorageUnavailableError('the mark was not saved');
-  } finally {
-    clearTimeout(timer);
   }
 }
 

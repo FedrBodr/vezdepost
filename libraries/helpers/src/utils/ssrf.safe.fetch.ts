@@ -67,7 +67,7 @@ export function isBlockedIPv4(ip: string): boolean {
   );
 }
 
-function ipv6Hextets(ip: string): number[] | undefined {
+export function ipv6Hextets(ip: string): number[] | undefined {
   let normalized = ip.toLowerCase().split('%', 1)[0];
   if (normalized.includes('.')) {
     const separator = normalized.lastIndexOf(':');

@@ -26,7 +26,12 @@ import {
 } from 'vitest';
 import { startObjectStorage } from '@gitroom/helpers/utils/object.storage.test.server';
 import { ObjectStorageDelivery } from '@gitroom/nestjs-libraries/upload/object.storage.delivery';
-import { UploadsController } from '@gitroom/backend/api/routes/uploads.controller';
+import compression from 'compression';
+import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
+import {
+  UploadsController,
+  compressible,
+} from '@gitroom/backend/api/routes/uploads.controller';
 
 // Runs the real nginx with var/docker/nginx.conf. The prod image has the nginx
 // of Debian 12, which is 1.22:
@@ -45,6 +50,8 @@ const STORED = key('b');
 const REFERENCE = `
     server {
         listen 5001;
+        gzip on;
+        gzip_types text/plain text/css application/json application/javascript text/xml application/xml application/xml+rss text/javascript;
         location /uploads/ {
             alias /uploads/;
             add_header X-Content-Type-Options "nosniff" always;
@@ -121,6 +128,7 @@ describe.skipIf(!image)('nginx in front of the uploads', () => {
       providers: [{ provide: ObjectStorageDelivery, useValue: delivery }],
     }).compile();
     app = module.createNestApplication({ logger: false });
+    app.use(compression({ filter: compressible }));
     await app.listen(0, '0.0.0.0');
     const { port } = app.getHttpServer().address() as AddressInfo;
 
@@ -169,6 +177,8 @@ describe.skipIf(!image)('nginx in front of the uploads', () => {
       'x-amz-meta-mtime': String(mtime),
     });
     served.mockClear();
+    // the Redis of the specs is a map in memory
+    (ioRedis as any).data.clear();
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -200,6 +210,7 @@ describe.skipIf(!image)('nginx in front of the uploads', () => {
     ],
     ['another If-None-Match', { 'If-None-Match': '"other"' }],
     ['If-Range with a date', { Range: 'bytes=0-1', 'If-Range': MODIFIED }],
+    ['Accept-Encoding', { 'Accept-Encoding': 'gzip, br' }],
     ['If-Range with a tag', { Range: 'bytes=0-1', 'If-Range': '"other"' }],
   ];
 
@@ -236,6 +247,36 @@ describe.skipIf(!image)('nginx in front of the uploads', () => {
     }
   );
 
+  it.each(['mp3', 'bmp'])(
+    'sends a .%s of the storage like one of the disk, not compressed',
+    async (extension) => {
+      const sound = 'sound '.repeat(1_000);
+      const disk = key('d', extension);
+      const stored = key('e', extension);
+      writeFileSync(join(directory, 'uploads', disk), sound);
+      utimesSync(join(directory, 'uploads', disk), mtime, mtime);
+      storage.put(stored, sound, {
+        ETag: '"stored"',
+        'x-amz-meta-mtime': String(mtime),
+      });
+      for (const range of [undefined, 'bytes=1000-3999']) {
+        const headers = {
+          'Accept-Encoding': 'gzip, br',
+          ...(range ? { Range: range } : {}),
+        };
+        const expected = await ask('reference', disk, headers);
+        expect(await ask('current', stored, headers)).toEqual({
+          ...expected,
+          headers: {
+            ...expected.headers,
+            etag: '"stored"',
+            'cache-control': 'public, max-age=3600',
+          },
+        });
+      }
+    }
+  );
+
   it('recognizes the tag of a file of the storage', async () => {
     const response = await ask('current', STORED, {
       'If-None-Match': '"stored"',
@@ -252,7 +293,7 @@ describe.skipIf(!image)('nginx in front of the uploads', () => {
     ['a file of the storage', STORED],
   ])('answers as before without the variables: %s', async (_name, path) => {
     without();
-    for (const method of ['GET', 'HEAD', 'POST']) {
+    for (const method of ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'OPTIONS']) {
       expect(await ask('current', path, {}, method)).toEqual(
         await ask('reference', path, {}, method)
       );
@@ -269,6 +310,7 @@ describe.skipIf(!image)('nginx in front of the uploads', () => {
 
   it('does not bother the backend with other methods', async () => {
     expect((await ask('current', STORED, {}, 'POST')).status).toBe(404);
+    expect((await ask('current', STORED, {}, 'PUT')).status).toBe(405);
     expect(served).not.toHaveBeenCalled();
   });
 
