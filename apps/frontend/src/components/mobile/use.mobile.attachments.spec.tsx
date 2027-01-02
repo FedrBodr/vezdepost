@@ -8,11 +8,21 @@ type Call = {
   finish: (media: { id: string; path: string } | null) => void;
   fail: (message: string) => void;
 };
-const uploads = vi.hoisted(() => ({ calls: [] as any[], resumed: [] as any[] }));
-vi.mock('@gitroom/react/translation/get.transation.service.client', () => {
-  const t = (_key: string, fallback: string) => fallback;
-  return { useT: () => t };
-});
+const uploads = vi.hoisted(() => ({
+  calls: [] as any[],
+  resumed: [] as any[],
+}));
+vi.mock(
+  '@gitroom/react/translation/get.transation.service.client',
+  async () => {
+    const { default: ru } = await import(
+      '@gitroom/react/translation/locales/ru/translation.json'
+    );
+    const t = (key: string, fallback: string) =>
+      (ru as Record<string, string>)[key] || fallback;
+    return { useT: () => t };
+  }
+);
 vi.mock('@gitroom/frontend/components/mobile/use.mobile.upload', () => {
   // Like the real one: null as soon as the signal fires.
   const start = (name: string, options: any, list: any[]) =>

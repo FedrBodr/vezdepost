@@ -120,6 +120,16 @@ Cookie без отметки осталась с прежних времён. `e
 новичков по `vp_first_touch` — у давних вошедших этой cookie нет. Спека:
 `docs/superpowers/specs/2026-12-29-app-language-choice-design.md`.
 
+### Тексты интерфейса (WOK-1189)
+
+Запасной текст в `t('ключ', 'текст')` — всегда английский. Каждый новый ключ
+сразу пишем в `en/translation.json` и `ru/translation.json`; значения передаём
+переменными `{{name}}`, а не вклеиваем в запасной текст. За этим следит
+`translation.completeness.spec.ts`; там же список вызовов, где ключ собирается
+на ходу. Вне компонентов, где нет `useT`, берём `i18next.t` (как
+`delete.dialog.ts`). Причина: раньше русский запасной текст видели и нерусские,
+а английский — русские. В тестах экранов `/m` тексты берутся из словаря `ru`.
+
 ### Видео с iPhone: MOV → MP4 (WOK-903)
 
 `/media/upload-simple` (`/m`) и `/media/upload-server` (обычный редактор,
@@ -278,7 +288,7 @@ Cron раз в 5 минут запускает `docs/server-scripts/ops-alerts.s
 список через запятую; окно сдвигается, если доставлено хотя бы в один чат). В сообщении: отвалившиеся
 каналы (`refreshNeeded`), ошибки публикации, посты, зависшие в `QUEUE` дольше
 15 минут, `Refresh failed for` из логов, рестарты от watchdog, падение
-контейнера вне деплоя, новые регистрации. Если событий нет, скрипт молчит.
+контейнера вне деплоя, Meta не отвечает через туннель ЕС (скрипт 53), новые регистрации. Если событий нет, скрипт молчит.
 Установка: `ssh vezdepost 'bash /root/postiz-app/docs/server-scripts/33-install-ops-alerts.sh'`,
 лог: `/var/log/vezdepost-ops-alerts.log`, состояние:
 `/var/lib/vezdepost-ops-alerts/`. Тест: `bash docs/server-scripts/ops-alerts.spec.sh`.

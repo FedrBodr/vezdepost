@@ -109,6 +109,7 @@ export function RegisterAfter({
     neynarClientId,
     appleClientId,
     billingEnabled,
+    privacyPolicyUrl,
   } = useVariables();
   const [loading, setLoading] = useState(false);
   const router = useRouter();
@@ -244,7 +245,7 @@ export function RegisterAfter({
                 )}
                 &nbsp;
                 <a
-                  href="https://vezdepost.ru/privacy"
+                  href={privacyPolicyUrl || 'https://vezdepost.ru/privacy'}
                   target="_blank"
                   rel="noopener noreferrer nofollow"
                   className="underline hover:font-bold"

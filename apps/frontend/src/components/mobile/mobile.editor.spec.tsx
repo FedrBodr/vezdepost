@@ -23,9 +23,17 @@ import {
 import { createCanonicalEditorExtensions } from '@gitroom/frontend/components/new-launch/platform.editor.extensions';
 
 vi.stubGlobal('React', React);
-vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
-  useT: () => (_key: string, fallback: string) => fallback,
-}));
+vi.mock(
+  '@gitroom/react/translation/get.transation.service.client',
+  async () => {
+    const { default: ru } = await import(
+      '@gitroom/react/translation/locales/ru/translation.json'
+    );
+    const t = (key: string, fallback: string) =>
+      (ru as Record<string, string>)[key] || fallback;
+    return { useT: () => t };
+  }
+);
 
 import {
   createMobileEditorExtensions,
@@ -43,8 +51,7 @@ const desktopEditor = (content = '') => {
     identifier: 'telegram',
     settings: {},
     media: [],
-  })
-    .fields[0];
+  }).fields[0];
   return new Editor({
     extensions: [
       Document,
@@ -202,7 +209,9 @@ describe('MobileEditor panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Жирный' }));
     expect(lastHtml(onChange)).toBe('<p><strong>Привет</strong> мир</p>');
     expect(
-      screen.getByRole('button', { name: 'Жирный' }).getAttribute('aria-pressed')
+      screen
+        .getByRole('button', { name: 'Жирный' })
+        .getAttribute('aria-pressed')
     ).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Курсив' }));
     expect(lastHtml(onChange)).toBe(
@@ -287,7 +296,7 @@ describe('MobileEditor panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Готово' }));
     expect(lastHtml(onChange)).toContain('href="https://vezdepost.ru">мир</a>');
     expect(
-      (document.querySelector('form input') as HTMLInputElement | null)
+      document.querySelector('form input') as HTMLInputElement | null
     ).toBeNull();
   });
 
@@ -316,7 +325,9 @@ describe('MobileEditor panel', () => {
     expect(lastHtml(onChange)).toBe(
       '<ul><li><p>один</p></li><li><p>два</p></li></ul>'
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Нумерованный список' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Нумерованный список' })
+    );
     expect(lastHtml(onChange)).toBe(
       '<ol><li><p>один</p></li><li><p>два</p></li></ol>'
     );

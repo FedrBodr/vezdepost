@@ -98,7 +98,6 @@ export class ListmonkProvider extends SocialAbstract implements SocialProvider {
     const body: { url: string; username: string; password: string } =
       JSON.parse(Buffer.from(params.code, 'base64').toString());
 
-    console.log(body);
     try {
       const basic = Buffer.from(body.username + ':' + body.password).toString(
         'base64'
@@ -123,8 +122,15 @@ export class ListmonkProvider extends SocialAbstract implements SocialProvider {
         picture: data['app.logo_url'] || '',
         username: data['app.site_name'],
       };
-    } catch (e) {
-      console.log(e);
+    } catch (e: any) {
+      // The reason is enough here, the whole error object is not needed
+      console.error('Failed to verify Listmonk connection:', {
+        name: e?.name,
+        type: e?.type,
+        status: e?.details?.[0]?.status,
+        cause: e?.cause?.name,
+        code: e?.cause?.code,
+      });
       return 'Invalid credentials';
     }
   }

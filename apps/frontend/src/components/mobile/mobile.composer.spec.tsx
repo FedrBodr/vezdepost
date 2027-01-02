@@ -31,15 +31,34 @@ const list = vi.hoisted(() => ({
 
 const user = vi.hoisted(() => ({ id: 'user-1', orgId: 'org-1' }));
 const confirm = vi.hoisted(() => vi.fn());
+vi.mock('@gitroom/react/translation/i18next', async () => {
+  const { default: ru } = await import(
+    '@gitroom/react/translation/locales/ru/translation.json'
+  );
+  return {
+    default: {
+      t: (key: string, fallback: string) =>
+        (ru as Record<string, string>)[key] || fallback,
+    },
+  };
+});
 vi.mock('@gitroom/frontend/components/layout/user.context', () => ({
   useUser: () => user,
 }));
 vi.mock('@gitroom/react/helpers/delete.dialog', () => ({
   deleteDialog: confirm,
 }));
-vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
-  useT: () => (_key: string, fallback: string) => fallback,
-}));
+vi.mock(
+  '@gitroom/react/translation/get.transation.service.client',
+  async () => {
+    const { default: ru } = await import(
+      '@gitroom/react/translation/locales/ru/translation.json'
+    );
+    const t = (key: string, fallback: string) =>
+      (ru as Record<string, string>)[key] || fallback;
+    return { useT: () => t };
+  }
+);
 vi.mock(
   '@gitroom/frontend/components/launches/helpers/use.integration.list',
   () => ({ useIntegrationList: () => list })
@@ -91,7 +110,7 @@ const openApp = () => {
 };
 
 const response = (body: unknown, status = 200) =>
-  ({ ok: status < 400, status, json: async () => body }) as Response;
+  ({ ok: status < 400, status, json: async () => body } as Response);
 const deferred = <T,>() => {
   let resolve: (value: T) => void = () => undefined;
   let reject: (error: Error) => void = () => undefined;
@@ -283,9 +302,7 @@ describe('the draft after a reload', () => {
     const before = localStorage.getItem(KEY);
     const setItem = vi.spyOn(Storage.prototype, 'setItem');
     openApp();
-    expect(
-      setItem.mock.calls.filter(([key]) => key === KEY).length
-    ).toBe(0);
+    expect(setItem.mock.calls.filter(([key]) => key === KEY).length).toBe(0);
     setItem.mockRestore();
     expect(localStorage.getItem(KEY)).toBe(before);
     expect(textbox().value).toBe('Привет');

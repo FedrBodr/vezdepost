@@ -52,6 +52,12 @@ export class PermissionsService {
       !process.env.STRIPE_PUBLISHABLE_KEY
     ) {
       for (const [action, section] of requestedPermission) {
+        if (
+          section === Sections.ADMIN &&
+          !['ADMIN', 'SUPERADMIN'].includes(permission)
+        ) {
+          continue;
+        }
         can(action, section);
       }
       return build({

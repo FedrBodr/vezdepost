@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const sendAssistantText = vi.hoisted(() => vi.fn());
 vi.mock('@gitroom/nestjs-libraries/onboarding/onboarding.bot', () => ({
@@ -42,6 +42,19 @@ describe('OnboardingActivity', () => {
     process.env.EMAIL_REPLY_TO = 'author@example.test';
     sendAssistantText.mockReset();
     sendAssistantText.mockResolvedValue('telegram');
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('sends nothing for a running chain once the hints are turned off', async () => {
+    vi.stubEnv('DISABLE_ONBOARDING_EMAILS', 'true');
+    const { activity, emailService } = createActivity();
+
+    await expect(
+      activity.sendOnboardingStep('user-1', 'welcome')
+    ).resolves.toEqual([]);
+    expect(emailService.sendEmailSync).not.toHaveBeenCalled();
+    expect(sendAssistantText).not.toHaveBeenCalled();
   });
 
   it('emails the step with the reply-to address and mirrors it to the bot', async () => {

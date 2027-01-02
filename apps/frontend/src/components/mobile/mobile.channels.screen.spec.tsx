@@ -10,9 +10,17 @@ const list = vi.hoisted(() => ({
 }));
 const addProvider = vi.hoisted(() => vi.fn());
 
-vi.mock('@gitroom/react/translation/get.transation.service.client', () => ({
-  useT: () => (_key: string, fallback: string) => fallback,
-}));
+vi.mock(
+  '@gitroom/react/translation/get.transation.service.client',
+  async () => {
+    const { default: ru } = await import(
+      '@gitroom/react/translation/locales/ru/translation.json'
+    );
+    const t = (key: string, fallback: string) =>
+      (ru as Record<string, string>)[key] || fallback;
+    return { useT: () => t };
+  }
+);
 vi.mock(
   '@gitroom/frontend/components/launches/helpers/use.integration.list',
   () => ({
@@ -22,11 +30,14 @@ vi.mock(
 vi.mock('@gitroom/frontend/components/mobile/use.mobile.add.provider', () => ({
   useMobileAddProvider: () => addProvider,
 }));
-vi.mock('@gitroom/frontend/components/layout/telegram.assistant.button', () => ({
-  TelegramAssistantButton: () => (
-    <button type="button">Постить из Telegram</button>
-  ),
-}));
+vi.mock(
+  '@gitroom/frontend/components/layout/telegram.assistant.button',
+  () => ({
+    TelegramAssistantButton: () => (
+      <button type="button">Постить из Telegram</button>
+    ),
+  })
+);
 
 import { MobileChannelsScreen } from './mobile.channels.screen';
 
@@ -59,7 +70,12 @@ describe('MobileChannelsScreen', () => {
   it('lists channels with their status and flags channels that need reconnection', () => {
     list.data = [
       channel({ id: '1', name: 'Мой VK' }),
-      channel({ id: '2', name: 'Канал', identifier: 'telegram', refreshNeeded: true }),
+      channel({
+        id: '2',
+        name: 'Канал',
+        identifier: 'telegram',
+        refreshNeeded: true,
+      }),
       channel({ id: '3', name: 'Старый', identifier: 'x', disabled: true }),
     ];
     render(<MobileChannelsScreen />);

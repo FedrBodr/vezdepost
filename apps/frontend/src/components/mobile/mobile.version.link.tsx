@@ -17,7 +17,7 @@ export const MobileVersionLink: FC<{ enabled?: boolean }> = ({ enabled }) => {
       onClick={() => setCookie(DESKTOP_COOKIE, '', -1)}
       className="text-[13px] whitespace-nowrap hover:text-newTextColor"
     >
-      {t('mobile_version_link', 'Мобильная версия')}
+      {t('mobile_version_link', 'Mobile version')}
     </a>
   );
 };

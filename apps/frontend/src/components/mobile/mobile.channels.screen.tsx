@@ -36,15 +36,15 @@ export const MobileChannelsScreen: FC = () => {
 
   const statusLabel = {
     active: {
-      text: t('mobile_channel_active', 'Активен'),
+      text: t('mobile_channel_active', 'Active'),
       className: 'text-green-400',
     },
     reconnect: {
-      text: t('mobile_channel_reconnect', 'Нужно переподключить'),
+      text: t('mobile_channel_reconnect', 'Needs reconnecting'),
       className: 'text-amber-400',
     },
     disabled: {
-      text: t('mobile_channel_disabled', 'Отключён'),
+      text: t('mobile_channel_disabled', 'Disabled'),
       className: 'text-textItemBlur',
     },
   };
@@ -52,16 +52,16 @@ export const MobileChannelsScreen: FC = () => {
   return (
     <div className="flex flex-col gap-[16px] pt-[16px]">
       <h1 className="text-[22px] font-[600]">
-        {t('mobile_channels_title', 'Каналы')}
+        {t('mobile_channels_title', 'Channels')}
       </h1>
 
       {isLoading ? (
         <p className="text-textItemBlur text-[15px]">
-          {t('mobile_loading', 'Загружаем…')}
+          {t('mobile_loading', 'Loading…')}
         </p>
       ) : channels.length === 0 ? (
         <p className="text-textItemBlur text-[15px]">
-          {t('mobile_channels_empty', 'Пока нет каналов')}
+          {t('mobile_channels_empty', 'No channels yet')}
         </p>
       ) : (
         <ul className="flex flex-col gap-[8px]">
@@ -101,17 +101,17 @@ export const MobileChannelsScreen: FC = () => {
         onClick={addChannel}
         className="h-[48px] rounded-[12px] bg-btnPrimary text-btnText text-[15px] font-[600]"
       >
-        {t('mobile_add_channel', 'Добавить канал')}
+        {t('mobile_add_channel', 'Add channel')}
       </button>
 
       <section className="mt-[16px] flex flex-col gap-[8px] rounded-[12px] bg-newBgColorInner p-[16px]">
         <h2 className="text-[16px] font-[600]">
-          {t('mobile_assistant_title', 'Ассистент в мессенджере')}
+          {t('mobile_assistant_title', 'Assistant in your messenger')}
         </h2>
         <p className="text-[13px] text-textItemBlur">
           {t(
             'mobile_assistant_hint',
-            'Отправьте боту фото и текст — он опубликует их в выбранные каналы.'
+            'Send the bot a photo and text — it will publish them to the channels you choose.'
           )}
         </p>
         <div className="flex flex-wrap gap-[8px]">

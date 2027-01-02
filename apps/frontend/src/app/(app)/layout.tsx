@@ -79,6 +79,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           telegramBotName={process.env.TELEGRAM_BOT_NAME!}
           maxBotName={process.env.MAX_BOT_NAME!}
           legalRequisites={process.env.LEGAL_REQUISITES || ''}
+          privacyPolicyUrl={process.env.PRIVACY_POLICY_URL || ''}
           maxAssistantEnabled={
             !!process.env.MAX_ASSISTANT_TOKEN &&
             !!process.env.MAX_ASSISTANT_BOT_NAME
@@ -90,6 +91,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           disableXAnalytics={!!process.env.DISABLE_X_ANALYTICS}
           sentryDsn={process.env.NEXT_PUBLIC_SENTRY_DSN!}
           extensionId={process.env.EXTENSION_ID || ''}
+          sourceCodeUrl={process.env.SOURCE_CODE_URL || ''}
           googleAdsId={process.env.NEXT_PUBLIC_GTM_ID}
           googleAdsTrialTracking={process.env.NEXT_PUBLIC_TRACKING_TRIAL}
           language={language}

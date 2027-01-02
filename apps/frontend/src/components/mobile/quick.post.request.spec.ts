@@ -1,4 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('@gitroom/react/translation/i18next', async () => {
+  const { default: ru } = await import(
+    '@gitroom/react/translation/locales/ru/translation.json'
+  );
+  return {
+    default: {
+      t: (key: string, fallback: string) =>
+        (ru as Record<string, string>)[key] || fallback,
+    },
+  };
+});
 import {
   draftProblem,
   emptyDraft,
@@ -72,7 +84,9 @@ describe('localDateTimeToIso', () => {
 
 describe('toQuickPostBody html', () => {
   it('sends the editor html only when there is some', () => {
-    expect(toQuickPostBody({ ...valid(), html: '<p><b>Привет</b></p>' })).toMatchObject({
+    expect(
+      toQuickPostBody({ ...valid(), html: '<p><b>Привет</b></p>' })
+    ).toMatchObject({
       text: 'Привет',
       html: '<p><b>Привет</b></p>',
     });

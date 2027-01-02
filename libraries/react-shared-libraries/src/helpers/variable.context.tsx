@@ -24,6 +24,7 @@ interface VariableContextInterface {
   maxBotName: string;
   maxAssistantEnabled?: boolean;
   legalRequisites?: string;
+  privacyPolicyUrl?: string;
   neynarClientId: string;
   appleClientId: string;
   isSecured: boolean;
@@ -35,6 +36,7 @@ interface VariableContextInterface {
   mediaProcessing: boolean;
   sentryDsn: string;
   extensionId: string;
+  sourceCodeUrl?: string;
   googleAdsId?: string;
   googleAdsTrialTracking?: string;
   recaptchaSiteKey?: string;
@@ -63,6 +65,7 @@ const VariableContext = createContext({
   maxBotName: '',
   maxAssistantEnabled: false,
   legalRequisites: '',
+  privacyPolicyUrl: '',
   facebookPixel: '',
   neynarClientId: '',
   appleClientId: '',
@@ -74,6 +77,7 @@ const VariableContext = createContext({
   mediaProcessing: false,
   sentryDsn: '',
   extensionId: '',
+  sourceCodeUrl: '',
   recaptchaSiteKey: '',
 } as VariableContextInterface);
 export const VariableContextComponent: FC<

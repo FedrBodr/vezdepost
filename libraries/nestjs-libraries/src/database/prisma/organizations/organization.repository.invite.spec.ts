@@ -5,6 +5,7 @@ const setup = ({
   usedBy = null as unknown,
   first = { id: 'org-1', deletedAt: null } as unknown,
   subscription = null as unknown,
+  deletedAt = null as unknown,
 } = {}) => {
   const user = {
     findFirst: vi.fn(async () => usedBy),
@@ -12,7 +13,7 @@ const setup = ({
   };
   const organization = {
     findFirst: vi.fn(async ({ orderBy }: any) =>
-      orderBy ? first : { subscription }
+      orderBy ? first : { subscription, deletedAt }
     ),
   };
   const userOrganization = {
@@ -92,5 +93,16 @@ describe('OrganizationRepository.addUserToOrg', () => {
       await repository.addUserToOrg('user-2', 'invite-1', 'org-1', 'USER')
     ).toBe(false);
     expect(userOrganization.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses an invite of a deleted organization', async () => {
+    const { repository, user, userOrganization } = setup({
+      deletedAt: new Date(),
+    });
+    expect(
+      await repository.addUserToOrg('user-2', 'invite-1', 'org-2', 'USER')
+    ).toBe(false);
+    expect(userOrganization.create).not.toHaveBeenCalled();
+    expect(user.update).not.toHaveBeenCalled();
   });
 });

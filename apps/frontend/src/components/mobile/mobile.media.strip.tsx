@@ -90,13 +90,13 @@ export const MobileMediaStrip: FC<{
   const stage = ({ phase, percent }: PendingFile) => {
     switch (phase) {
       case 'waiting':
-        return t('mobile_file_waiting', 'Ждёт');
+        return t('mobile_file_waiting', 'Waiting');
       case 'sending':
         return `${percent} %`;
       case 'saving':
-        return t('mobile_file_saving', 'Сохраняем…');
+        return t('mobile_file_saving', 'Saving…');
       case 'processing':
-        return t('mobile_file_processing', 'Обработка');
+        return t('mobile_file_processing', 'Processing');
     }
   };
   const onFiles = (event: ChangeEvent<HTMLInputElement>) => {
@@ -109,7 +109,7 @@ export const MobileMediaStrip: FC<{
       {media.map((item) => (
         <Tile
           key={item.id}
-          closeLabel={t('mobile_remove_media', 'Убрать')}
+          closeLabel={t('mobile_remove_media', 'Remove')}
           onClose={() => onRemove(item.id)}
         >
           {isVideo(item.path) ? (
@@ -126,7 +126,7 @@ export const MobileMediaStrip: FC<{
       {pending.map((file) => (
         <Tile
           key={file.key}
-          closeLabel={t('mobile_cancel_file', 'Отменить загрузку')}
+          closeLabel={t('mobile_cancel_file', 'Cancel upload')}
           onClose={() => onCancel(file.key)}
         >
           <div className="w-full h-full flex items-center justify-center text-[12px] text-newTextColor">
@@ -147,7 +147,7 @@ export const MobileMediaStrip: FC<{
           multiple
           onChange={onFiles}
           className="sr-only"
-          aria-label={t('mobile_add_media', 'Добавить фото или видео')}
+          aria-label={t('mobile_add_media', 'Add a photo or video')}
         />
       </label>
     </div>
