@@ -82,6 +82,12 @@ echo "$*" >> "$CASE/timeout.calls"
 shift 3
 exec "$@"
 STUB
+  # CERT_OK=0: no connection, no certificate or it expires within a week
+  cat > "$CASE/bin/openssl" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$CASE/openssl.calls"
+[[ "$1" != x509 || "${CERT_OK:-1}" == 1 ]]
+STUB
   chmod +x "$CASE/bin/"*
 }
 
@@ -238,6 +244,29 @@ test_meta_egress_is_silent_when_not_in_use() {
   [[ ! -e "$CASE/meta.calls" ]] || fail 'a deploy or a stopped container must not count as a failure'
 }
 
+test_meta_media_host_reported_after_two_bad_runs_and_recovery() {
+  setup_case media
+  echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
+
+  CERT_OK=0 run_alerts || fail 'run without the setting failed'
+  [[ ! -e "$CASE/openssl.calls" ]] || fail 'nothing to check while Meta gets direct links'
+
+  echo 'META_MEDIA_ORIGIN=https://media.example.test' >> "$CASE/repo/.env"
+  CERT_OK=0 run_alerts || fail 'first bad run failed'
+  [[ ! -e "$CASE/message" ]] || fail 'one bad run is not an alert'
+  CERT_OK=0 run_alerts || fail 'second bad run failed'
+  assert_contains 'media.example.test' "$(message)" 'names the host'
+  assert_contains 'links off' "$(message)" 'says how to go direct'
+  grep -q -- '-connect media.example.test:443' "$CASE/openssl.calls" || fail 'the host from .env is checked'
+
+  rm -f "$CASE/message"
+  CERT_OK=0 run_alerts || fail 'next bad run failed'
+  [[ ! -e "$CASE/message" ]] || fail 'the failure must be reported only once'
+
+  run_alerts || fail 'recovery run failed'
+  assert_contains 'снова отвечает' "$(message)" 'recovery reported'
+}
+
 test_missing_chat_fails_without_sending() {
   setup_case no-chat
   : > "$CASE/fixtures/chat"
@@ -317,5 +346,6 @@ test_meta_egress_reported_after_two_bad_runs_and_recovery
 test_meta_egress_needs_two_bad_runs_in_a_row
 test_meta_egress_check_is_limited_in_time
 test_meta_egress_is_silent_when_not_in_use
+test_meta_media_host_reported_after_two_bad_runs_and_recovery
 test_missing_chat_fails_without_sending
 echo 'ops-alerts.spec.sh: all tests passed'
