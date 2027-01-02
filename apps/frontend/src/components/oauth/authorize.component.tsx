@@ -12,6 +12,7 @@ interface AuthorizeAccess {
   allowed: boolean;
   own: boolean;
   email: string;
+  organizationId: string;
   organization: string;
 }
 
@@ -43,7 +44,7 @@ export const OAuthAuthorize: FC<{ logged: boolean }> = ({ logged }) => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState('');
   const [selfHosted, setSelfHosted] = useState(false);
 
   const clientId = searchParams.get('client_id');
@@ -53,10 +54,11 @@ export const OAuthAuthorize: FC<{ logged: boolean }> = ({ logged }) => {
   const codeChallenge = searchParams.get('code_challenge');
   const codeChallengeMethod = searchParams.get('code_challenge_method');
   const resource = searchParams.get('resource');
-  const { data: access, error: accessError } = useAuthorizeAccess(
-    clientId,
-    logged
-  );
+  const {
+    data: access,
+    error: accessError,
+    mutate: refreshAccess,
+  } = useAuthorizeAccess(clientId, logged);
 
   useEffect(() => {
     if (!clientId || !responseType) {
@@ -113,7 +115,8 @@ export const OAuthAuthorize: FC<{ logged: boolean }> = ({ logged }) => {
   const handleAction = useCallback(
     async (action: 'approve' | 'deny') => {
       setSubmitting(true);
-      setFailed(false);
+      setFailed('');
+      let reason = 'failed';
       try {
         const result = await (
           await fetch('/oauth/authorize', {
@@ -122,6 +125,7 @@ export const OAuthAuthorize: FC<{ logged: boolean }> = ({ logged }) => {
               client_id: clientId,
               state,
               action,
+              ...(access ? { organization_id: access.organizationId } : {}),
               ...(redirectUri ? { redirect_uri: redirectUri } : {}),
               ...(codeChallenge ? { code_challenge: codeChallenge } : {}),
               ...(codeChallengeMethod
@@ -135,13 +139,25 @@ export const OAuthAuthorize: FC<{ logged: boolean }> = ({ logged }) => {
           window.location.href = result.redirect;
           return;
         }
+        if (result.error === 'organization_changed') {
+          reason = result.error;
+        }
       } catch {
         // shown below, like an answer without a redirect
       }
-      setFailed(true);
+      await refreshAccess().catch((): void => undefined);
+      setFailed(reason);
       setSubmitting(false);
     },
-    [clientId, state, redirectUri, codeChallenge, codeChallengeMethod]
+    [
+      clientId,
+      state,
+      redirectUri,
+      codeChallenge,
+      codeChallengeMethod,
+      access,
+      refreshAccess,
+    ]
   );
 
   // Sign in (or sign up) and land back on this same request
@@ -365,12 +381,17 @@ export const OAuthAuthorize: FC<{ logged: boolean }> = ({ logged }) => {
                   )}
                 </div>
               )}
-              {failed && (
+              {!!failed && !refused && (
                 <div role="alert" className="text-[14px] text-red-400">
-                  {t(
-                    'oauth_failed',
-                    'Authorization failed. Start connecting again.'
-                  )}
+                  {failed === 'organization_changed'
+                    ? t(
+                        'oauth_organization_changed',
+                        'The organization was switched while this screen was open. Check it and try again.'
+                      )
+                    : t(
+                        'oauth_failed',
+                        'Authorization failed. Start connecting again.'
+                      )}
                 </div>
               )}
 

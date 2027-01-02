@@ -76,7 +76,13 @@ beforeEach(() => {
   info = app('web', 'claude.ai');
   infoOk = true;
   access = () =>
-    json({ allowed: true, own: true, email: 'a@b.c', organization: 'Org' });
+    json({
+      allowed: true,
+      own: true,
+      email: 'a@b.c',
+      organizationId: 'org-1',
+      organization: 'Org',
+    });
   answer = () => json({ statusCode: 400, message: 'raw' }, false);
   fetchMock.mockImplementation(async (url: string, options?: any) => {
     if (url === ACCESS) return access();
@@ -230,6 +236,63 @@ describe('answering', () => {
     fireEvent.click(authorizeButton());
     await screen.findByText('Authorization failed. Start connecting again.');
     expect(authorizeButton().disabled).toBe(false);
+  });
+
+  it('sends the organization from the screen and shows a new one', async () => {
+    const sent = () =>
+      fetchMock.mock.calls
+        .filter(([, options]) => options?.method === 'POST')
+        .map(([, options]) => JSON.parse(options.body).organization_id);
+    answer = () => json({ error: 'organization_changed' }, false);
+    show();
+    await screen.findByText('Org');
+    access = () =>
+      json({
+        allowed: true,
+        own: true,
+        email: 'a@b.c',
+        organizationId: 'org-2',
+        organization: 'New',
+      });
+    fireEvent.click(authorizeButton());
+    await screen.findByText(
+      'The organization was switched while this screen was open. Check it and try again.'
+    );
+    await screen.findByText('New');
+    expect(
+      screen.queryByText('Authorization failed. Start connecting again.')
+    ).toBeNull();
+    fireEvent.click(authorizeButton());
+    await waitFor(() => expect(sent()).toEqual(['org-1', 'org-2']));
+  });
+
+  it('only explains the refusal when the new organization does not fit', async () => {
+    info = app('organization', 'example.com');
+    answer = () => json({ error: 'organization_changed' }, false);
+    show();
+    await screen.findByText('Org');
+    access = () =>
+      json({
+        allowed: false,
+        own: false,
+        email: 'a@b.c',
+        organizationId: 'org-2',
+        organization: 'New',
+      });
+    fireEvent.click(authorizeButton());
+    await screen.findByText(/created in another organization/);
+    // the answer is shown after the organization, give it a chance to appear
+    await act(async () => undefined);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
+
+  it('does not approve again until the organization is known', async () => {
+    show();
+    await screen.findByText('Org');
+    access = () => json({ statusCode: 500 }, false);
+    fireEvent.click(authorizeButton());
+    await screen.findByText('We could not check access. Reload the page.');
+    expect(authorizeButton().disabled).toBe(true);
   });
 });
 

@@ -35,7 +35,12 @@ export class OAuthController {
     private _mcpRelayService: McpRelayService
   ) {}
 
-  // Dynamic Client Registration (RFC 7591), used by MCP clients like Claude
+  // Dynamic Client Registration (RFC 7591), used by MCP clients like Claude.
+  // The limit is wide for hosted clients, the block is shorter than the window
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({
+    default: { limit: 100, ttl: 600000, blockDuration: 60000 },
+  })
   @Post('/register')
   @HttpCode(201)
   async register(@Body() body: RegisterClientDto) {
@@ -211,6 +216,14 @@ export class OAuthAuthorizedController {
         redirectUrl.searchParams.set('state', body.state);
       }
       return { redirect: redirectUrl.toString() };
+    }
+
+    // The organization may have been switched after the screen was opened
+    if (body.organization_id !== org.id) {
+      throw new HttpException(
+        { error: 'organization_changed' },
+        HttpStatus.CONFLICT
+      );
     }
 
     const code = await this._oauthService.createAuthorizationCode(

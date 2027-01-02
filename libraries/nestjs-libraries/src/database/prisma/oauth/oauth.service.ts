@@ -27,9 +27,10 @@ const isVerifiedHost = (host: string, verifiedDomains: string[]) =>
   );
 
 // Restricted mode for external apps: an empty DCR list allows nothing instead
-// of everything. Off by default (self-hosted)
+// of everything. Off when unset, empty or "false" (self-hosted), any other
+// value turns it on
 export const restrictOAuthApps = () =>
-  process.env.OAUTH_RESTRICT_APPS === 'true';
+  !['', 'false'].includes(process.env.OAUTH_RESTRICT_APPS || '');
 
 const envList = (name: string) =>
   (process.env[name] || '')
@@ -47,7 +48,9 @@ export const oauthAppsConfigIssues = () => {
   const mode = process.env.OAUTH_RESTRICT_APPS;
   return [
     ...(mode && !['true', 'false'].includes(mode)
-      ? ['OAUTH_RESTRICT_APPS must be "true" or "false", it is ignored now']
+      ? [
+          'OAUTH_RESTRICT_APPS must be "true" or "false", the restricted mode is on now',
+        ]
       : []),
     ...Object.entries(dcrListFormats).flatMap(([name, format]) =>
       envList(name)
@@ -92,7 +95,30 @@ export class OAuthService {
     return rest;
   }
 
+  // In restricted mode an app from the settings needs https, or http on this
+  // device, like a self-registered one
+  private assertAppAddress(redirectUrl: string) {
+    let url: URL;
+    try {
+      url = new URL(redirectUrl);
+    } catch {
+      return this.rejectCallback('Invalid redirectUrl');
+    }
+
+    if (
+      restrictOAuthApps() &&
+      url.protocol !== 'https:' &&
+      !isLoopbackUrl(url)
+    ) {
+      this.rejectCallback(
+        'redirectUrl must use https (http is allowed for loopback only)'
+      );
+    }
+  }
+
   async createApp(orgId: string, dto: CreateOAuthAppDto) {
+    this.assertAppAddress(dto.redirectUrl);
+
     const existing = await this._oauthRepository.getAppByOrgId(orgId);
     if (existing) {
       throw new HttpException(
@@ -118,6 +144,10 @@ export class OAuthService {
   }
 
   async updateApp(orgId: string, dto: UpdateOAuthAppDto) {
+    if (dto.redirectUrl) {
+      this.assertAppAddress(dto.redirectUrl);
+    }
+
     return this._oauthRepository.updateApp(orgId, {
       ...(dto.name && { name: dto.name }),
       ...(dto.description !== undefined && { description: dto.description }),
@@ -432,6 +462,7 @@ export class OAuthService {
       allowed: this.allowsOrganization(app, org.id),
       own: app.organizationId === org.id,
       email: user.email,
+      organizationId: org.id,
       organization: org.name,
     };
   }

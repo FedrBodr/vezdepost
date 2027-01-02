@@ -1,5 +1,9 @@
 import 'reflect-metadata';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
+import { CreateOAuthAppDto } from '@gitroom/nestjs-libraries/dtos/oauth/create-oauth-app.dto';
+import { UpdateOAuthAppDto } from '@gitroom/nestjs-libraries/dtos/oauth/update-oauth-app.dto';
 import { oauthAppsConfigIssues, OAuthService } from './oauth.service';
 
 const repository = {
@@ -7,6 +11,9 @@ const repository = {
   deleteStaleDynamicApps: vi.fn(),
   getAppByClientId: vi.fn(),
   findByAccessToken: vi.fn(),
+  getAppByOrgId: vi.fn(),
+  createApp: vi.fn(),
+  updateApp: vi.fn(),
 };
 const service = new OAuthService(repository as any);
 
@@ -105,6 +112,25 @@ describe('registering a client in restricted mode', () => {
   );
 });
 
+describe('the value of OAUTH_RESTRICT_APPS', () => {
+  const outside = () => register('https://other.example.com/cb');
+
+  beforeEach(() => env({ DCR_VERIFIED_DOMAINS: undefined }));
+
+  it.each([undefined, '', 'false'])('%j keeps the mode off', async (value) => {
+    env({ OAUTH_RESTRICT_APPS: value });
+    await expect(outside()).resolves.toHaveProperty('client_id');
+  });
+
+  it.each(['true', 'TRUE', 'True', '1', '0', 'no', 'False', ' '])(
+    '%j turns the mode on',
+    async (value) => {
+      env({ OAUTH_RESTRICT_APPS: value });
+      await expect(outside()).rejects.toMatchObject({ status: 400 });
+    }
+  );
+});
+
 describe('registering a client by default', () => {
   beforeEach(() => env({ OAUTH_RESTRICT_APPS: undefined }));
 
@@ -199,6 +225,13 @@ describe('oauthAppsConfigIssues', () => {
     expect(oauthAppsConfigIssues().join('\n')).toContain(name);
   });
 
+  it('says that the mode is on for an unknown value', () => {
+    env({ OAUTH_RESTRICT_APPS: 'TRUE', DCR_VERIFIED_DOMAINS: undefined });
+    expect(oauthAppsConfigIssues()).toEqual([
+      expect.stringMatching(/^OAUTH_RESTRICT_APPS .*the restricted mode is on/),
+    ]);
+  });
+
   it('reports open registration without the mode and the domains', () => {
     env({ OAUTH_RESTRICT_APPS: undefined, DCR_VERIFIED_DOMAINS: undefined });
     expect(oauthAppsConfigIssues()).toEqual([
@@ -256,6 +289,88 @@ describe('apps created in the settings', () => {
     env({ OAUTH_TRUSTED_CLIENT_IDS: 'pca_a' });
     expect(() => service.validateSelfHostedRequest(app, options)).not.toThrow();
   });
+});
+
+describe('saving the address of an app', () => {
+  const create = (redirectUrl: string) =>
+    service.createApp('org-1', { name: 'App', redirectUrl });
+  const update = (redirectUrl: string) =>
+    service.updateApp('org-1', { redirectUrl });
+
+  beforeEach(() => {
+    vi.stubEnv('JWT_SECRET', 'test');
+    repository.getAppByOrgId.mockResolvedValue(null);
+    repository.createApp.mockResolvedValue({ id: 'app-1' });
+    repository.updateApp.mockResolvedValue({ id: 'app-1' });
+  });
+
+  it.each([
+    'https://tool.example.com/cb',
+    'http://localhost:3000/cb',
+    'http://127.0.0.1:3000/cb',
+    'http://[::1]:3000/cb',
+  ])('accepts %s', async (url) => {
+    await create(url);
+    await update(url);
+    expect(repository.createApp).toHaveBeenCalledTimes(1);
+    expect(repository.updateApp).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['http://tool.example.com/cb', 'http://localhost.example.com/cb'])(
+    'refuses %s in restricted mode only',
+    async (url) => {
+      const refusal = {
+        status: 400,
+        response: { error: 'invalid_redirect_uri' },
+      };
+      await expect(create(url)).rejects.toMatchObject(refusal);
+      await expect(update(url)).rejects.toMatchObject(refusal);
+      expect(repository.createApp).not.toHaveBeenCalled();
+      expect(repository.updateApp).not.toHaveBeenCalled();
+
+      env({ OAUTH_RESTRICT_APPS: undefined });
+      await create(url);
+      await update(url);
+      expect(repository.createApp).toHaveBeenCalledTimes(1);
+      expect(repository.updateApp).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it('refuses an address that can not be opened', async () => {
+    env({ OAUTH_RESTRICT_APPS: undefined });
+    await expect(create('https://a:99999/cb')).rejects.toMatchObject({
+      status: 400,
+    });
+    expect(repository.createApp).not.toHaveBeenCalled();
+  });
+
+  it('changes the name without the address', async () => {
+    await service.updateApp('org-1', { name: 'New' });
+    expect(repository.updateApp).toHaveBeenCalledWith('org-1', { name: 'New' });
+  });
+
+  it.each([CreateOAuthAppDto, UpdateOAuthAppDto])(
+    'needs a full web address in %o',
+    (dto) => {
+      const errors = (redirectUrl: string) =>
+        validateSync(plainToInstance(dto as any, { name: 'App', redirectUrl }));
+      for (const url of [
+        'https://tool.example.com/cb',
+        'http://localhost:3000/cb',
+        'http://intranet/cb',
+      ]) {
+        expect(errors(url), url).toEqual([]);
+      }
+      for (const url of [
+        'tool.example.com/cb',
+        'localhost:3000/cb',
+        '//tool.example.com/cb',
+        'ftp://tool.example.com/cb',
+      ]) {
+        expect(errors(url), url).toHaveLength(1);
+      }
+    }
+  );
 });
 
 describe('describeApp', () => {

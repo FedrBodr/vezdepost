@@ -1,6 +1,9 @@
 import 'reflect-metadata';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OAuthService } from '@gitroom/nestjs-libraries/database/prisma/oauth/oauth.service';
+import { Reflector } from '@nestjs/core';
+import { ThrottlerStorageService } from '@nestjs/throttler';
+import { ThrottlerRealIpGuard } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 import { OAuthAuthorizedController, OAuthController } from './oauth.controller';
 
 const repository = {
@@ -25,7 +28,11 @@ const own = { id: 'org-1', name: 'Org', apiKey: 'key' } as any;
 const other = { id: 'org-2', name: 'Other' } as any;
 
 const answer = (action: 'approve' | 'deny', org: any) =>
-  controller.approveOrDeny({ client_id: 'pca_1', action }, user, org);
+  controller.approveOrDeny(
+    { client_id: 'pca_1', action, organization_id: org.id },
+    user,
+    org
+  );
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -64,6 +71,35 @@ describe('answering an authorization request', () => {
     await expect(answer('approve', other)).resolves.toHaveProperty('redirect');
   });
 
+  it.each([['org-2'], [undefined]])(
+    'does not approve when the screen showed the organization %j',
+    async (organization_id) => {
+      await expect(
+        controller.approveOrDeny(
+          { client_id: 'pca_1', action: 'approve', organization_id },
+          user,
+          own
+        )
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { error: 'organization_changed' },
+      });
+      expect(repository.createAuthorization).not.toHaveBeenCalled();
+    }
+  );
+
+  it('denies without the organization', async () => {
+    await expect(
+      controller.approveOrDeny(
+        { client_id: 'pca_1', action: 'deny' },
+        user,
+        own
+      )
+    ).resolves.toEqual({
+      redirect: 'https://chatgpt.com/cb?error=access_denied',
+    });
+  });
+
   it('approves any app by default', async () => {
     vi.stubEnv('OAUTH_RESTRICT_APPS', undefined);
     await expect(answer('approve', other)).resolves.toHaveProperty('redirect');
@@ -90,12 +126,14 @@ describe('describing an authorization request', () => {
       allowed: true,
       own: true,
       email: 'a@b.c',
+      organizationId: 'org-1',
       organization: 'Org',
     });
     await expect(controller.access('pca_1', user, other)).resolves.toEqual({
       allowed: false,
       own: false,
       email: 'a@b.c',
+      organizationId: 'org-2',
       organization: 'Other',
     });
   });
@@ -123,5 +161,48 @@ describe('describing an authorization request', () => {
     await expect(controller.access('nope', user, own)).rejects.toMatchObject({
       status: 400,
     });
+  });
+});
+
+describe('how often a client can register', () => {
+  const handler = OAuthController.prototype.register;
+  const setting = (name: string) =>
+    Reflect.getMetadata(`THROTTLER:${name}default`, handler);
+  const storage = new ThrottlerStorageService();
+
+  afterEach(() => storage.onApplicationShutdown());
+
+  it('limits every address on its own', async () => {
+    expect(Reflect.getMetadata('__guards__', handler)).toEqual([
+      ThrottlerRealIpGuard,
+    ]);
+    const guard = new ThrottlerRealIpGuard(
+      [{ ttl: 3600000, limit: 90 }],
+      storage,
+      new Reflector()
+    );
+    await guard.onModuleInit();
+    const from = (address: string) =>
+      guard.canActivate({
+        getHandler: () => handler,
+        getClass: () => OAuthController,
+        switchToHttp: () => ({
+          getRequest: () => ({
+            headers: { 'x-forwarded-for': `${address}, 172.18.0.2` },
+          }),
+          getResponse: () => ({ header: vi.fn() }),
+        }),
+      } as any);
+
+    for (let i = 0; i < 100; i++) {
+      await expect(from('192.0.2.1')).resolves.toBe(true);
+    }
+    await expect(from('192.0.2.1')).rejects.toMatchObject({ status: 429 });
+    await expect(from('192.0.2.2')).resolves.toBe(true);
+  });
+
+  it('sets the window and the block explicitly', () => {
+    expect(setting('TTL')).toBe(600000);
+    expect(setting('BLOCK_DURATION')).toBe(60000);
   });
 });

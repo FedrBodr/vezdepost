@@ -79,6 +79,52 @@ describe('changing an app', () => {
   });
 });
 
+describe('creating an app', () => {
+  const create = async (ok: boolean) => {
+    fetchMock.mockImplementation(async (_url: string, options?: any) =>
+      options?.method === 'POST'
+        ? { ok, json: async () => (ok ? { clientSecret: 'pcs_1' } : {}) }
+        : { ok: true, text: async () => 'false' }
+    );
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <DeveloperComponent />
+      </SWRConfig>
+    );
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Create OAuth App' })
+    );
+    expect(screen.getByText(/^The full address with https:/)).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText('My Application'), {
+      target: { value: 'My tool' },
+    });
+    fireEvent.change(
+      screen.getByPlaceholderText('https://yourapp.com/callback'),
+      { target: { value: ' https://tool.example.com/callback ' } }
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+  };
+
+  it('closes the form after the app was created', async () => {
+    await create(true);
+    expect(toast.mock.calls[0][1]).toBe('success');
+    const [, options] = fetchMock.mock.calls.find(
+      ([, options]) => options?.method === 'POST'
+    )!;
+    expect(JSON.parse(options.body).redirectUrl).toBe(
+      'https://tool.example.com/callback'
+    );
+    expect(screen.queryByRole('button', { name: 'Create' })).toBeNull();
+  });
+
+  it('keeps the form open when the server refused', async () => {
+    await create(false);
+    expect(toast.mock.calls).toEqual([['Failed to create app', 'warning']]);
+    expect(screen.getByRole('button', { name: 'Create' })).toBeTruthy();
+  });
+});
+
 describe('what an app can connect', () => {
   const read = (path: string) =>
     readFileSync(join(__dirname, '../../../../..', path), 'utf8');
@@ -100,6 +146,7 @@ describe('what an app can connect', () => {
     'api_auth_note_line2',
     'api_auth_note_line3',
     'api_auth_note_line4',
+    'oauth_app_redirect_hint',
   ];
 
   it('does not offer to connect other users', () => {
