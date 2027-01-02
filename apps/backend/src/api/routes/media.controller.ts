@@ -115,7 +115,8 @@ export class MediaController {
     @Body('name') name: string,
     @Body('originalName') originalName: string
   ) {
-    if (!name) {
+    // without a bucket there is no address to save
+    if (!name || !process.env.CLOUDFLARE_BUCKET_URL) {
       return false;
     }
     return this._mediaService.saveFile(

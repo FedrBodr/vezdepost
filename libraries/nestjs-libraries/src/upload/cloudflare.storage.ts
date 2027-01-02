@@ -236,10 +236,10 @@ class CloudflareStorage implements IUploadProvider {
   }
 
   // Accepts either the public URL or the bare key
-  async removeFile(filePath: string): Promise<void> {
+  async removeFile(filePath: string): Promise<boolean> {
     const fileName = filePath.split('/').pop();
     if (!fileName) {
-      return;
+      return false;
     }
 
     await this._client.send(
@@ -248,6 +248,7 @@ class CloudflareStorage implements IUploadProvider {
         Key: fileName,
       })
     );
+    return true;
   }
 }
 

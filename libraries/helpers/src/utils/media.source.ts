@@ -1,6 +1,14 @@
 import { createReadStream } from 'node:fs';
-import { readFile, realpath, stat } from 'node:fs/promises';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { lstat, readFile, realpath, stat, unlink } from 'node:fs/promises';
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from 'node:path';
 import { Readable } from 'node:stream';
 import {
   SAFE_REMOTE_DNS_TIMEOUT_MS,
@@ -84,6 +92,44 @@ async function confinedLocalFile(path: string) {
   const details = await stat(localPath);
   if (!details.isFile()) throw new InvalidMediaSourceError();
   return { localPath, details };
+}
+
+// The only way to delete a file of the local storage: takes its public URL or
+// its path and touches nothing but a regular file inside of UPLOAD_DIRECTORY.
+// Resolves to false when the path is refused, and to true when the file is gone,
+// also when it was not there to begin with.
+export async function removeLocalUploadFile(path: string): Promise<boolean> {
+  const file = /^[a-z][a-z\d+.-]*:/i.test(path)
+    ? resolveAppOwnedLocalUploadFilePath(path)
+    : resolveLocalUploadFilePath(path);
+  try {
+    if (!file) throw new InvalidMediaSourceError();
+    // without the directory (a disk that is not mounted) nothing is known
+    const root = await realpath(resolve(process.env.UPLOAD_DIRECTORY!)).catch(
+      (error) => {
+        if (isMissingLocalPathError(error)) throw new InvalidMediaSourceError();
+        throw error;
+      }
+    );
+    // the links are followed up to the file, but not the file itself
+    const directory = await realpath(dirname(file));
+    const target = join(directory, basename(file));
+    if (
+      (directory !== root && !directory.startsWith(root + sep)) ||
+      !(await lstat(target)).isFile()
+    ) {
+      throw new InvalidMediaSourceError();
+    }
+    await unlink(target);
+  } catch (error) {
+    if (error instanceof InvalidMediaSourceError) {
+      // the path can tell whose file it is, so it stays out of the log
+      console.warn('A file was not removed: it is not a file of the uploads');
+      return false;
+    }
+    if (!isMissingLocalPathError(error)) throw error;
+  }
+  return true;
 }
 
 export async function authorizeMediaSource(
