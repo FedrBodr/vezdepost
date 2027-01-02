@@ -277,7 +277,7 @@ class BucketWalk {
     }
   }
 
-  private count(objects: ListedObject[]) {
+  private count(objects: Array<Pick<ListedObject, 'key' | 'size'>>) {
     const { seen } = this._full;
     for (const { key, size } of objects) {
       if (size) seen.files++;
@@ -286,15 +286,15 @@ class BucketWalk {
     }
   }
 
-  /** The objects of the day; they count once the day is done. */
+  /** The objects of the day; they and what was sent count once it is done. */
   async of(day: string) {
     // above every name of the day and below the next day
     const last = `${day}/~`;
     const objects = await this.until(last);
     return {
       objects: objects.filter(({ key }) => key.startsWith(`${day}/`)),
-      done: () => {
-        this.count(objects);
+      done: (sent: DiskFile[]) => {
+        this.count([...objects, ...sent]);
         this._full.after = last;
       },
     };
@@ -1115,6 +1115,7 @@ export class ObjectStorageTransfer {
       }
     }
 
+    const sent: DiskFile[] = [];
     let settled = true;
     let complete = true;
     let failures = 0;
@@ -1200,10 +1201,13 @@ export class ObjectStorageTransfer {
       await pass.proceed();
       pass.worked++;
       try {
-        const sent = await this.copyFile(file, signal);
+        const outcome = await this.copyFile(file, signal);
         taken();
-        if (sent === 'changed') changed.add(file.name);
-        if (sent !== 'taken') return;
+        if (outcome === 'changed') changed.add(file.name);
+        if (outcome !== 'taken') {
+          sent.push(file);
+          return;
+        }
       } catch (error) {
         if (isMissing(error)) return;
         failed(error);
@@ -1213,7 +1217,7 @@ export class ObjectStorageTransfer {
     report.changed = [...changed];
 
     if (complete) {
-      listed?.done();
+      listed?.done(sent);
       if (settled) this._settled.set(day, signature);
     }
     return {

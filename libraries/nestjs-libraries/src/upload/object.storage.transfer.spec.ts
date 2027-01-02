@@ -253,8 +253,6 @@ describe('ObjectStorageTransfer', () => {
         alerts: {},
       });
       expect(status().full.finishedAt).toBeTruthy();
-      mode('copy\n');
-      await transfer().run();
       expect(status().bucket).toMatchObject({ files: 1, bytes: 7 });
     });
 
@@ -313,7 +311,6 @@ describe('ObjectStorageTransfer', () => {
       storage.state.pageSize = 2;
       for (let i = 0; i < 7; i++) onDisk(`${OLD}/${newName()}`);
       await transfer().run();
-      mode('copy\n');
       await transfer().run();
       expect(puts()).toHaveLength(7);
       expect(status().bucket.files).toBe(7);
@@ -337,10 +334,11 @@ describe('ObjectStorageTransfer', () => {
       await transfer().run();
       expect(keys.every((key) => storage.objects.has(key))).toBe(true);
       expect(lists().length).toBeLessThanOrEqual(4);
-      // counted on the way, as it was before this pass has sent anything
+      // with what was sent on the way
+      const sent = keys.reduce((all, key) => all + stored(key)!.length, 0);
       expect(status().bucket).toMatchObject({
-        files: 3,
-        bytes: 15,
+        files: 15,
+        bytes: 15 + sent,
         largeBytes: 5,
       });
 
