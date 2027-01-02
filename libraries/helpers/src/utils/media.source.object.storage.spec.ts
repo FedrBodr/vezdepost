@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import * as fsPromises from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import FormData from 'form-data';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   InvalidMediaSourceError,
@@ -209,9 +210,50 @@ describe('media source in two places', () => {
     await expect(
       readMediaSourceBuffer(URL_OF_KEY, { idleTimeoutMs: 50 })
     ).rejects.toBeInstanceOf(ObjectStorageUnavailableError);
-    await expect(readStream(URL_OF_KEY, { idleTimeoutMs: 50 })).rejects.toThrow(
-      /idle timeout/
-    );
+    await expect(
+      readStream(URL_OF_KEY, { idleTimeoutMs: 50 })
+    ).rejects.toBeInstanceOf(ObjectStorageUnavailableError);
+  });
+
+  it('gives up on a body that comes too slowly', async () => {
+    storage.state.intercept = (_req, res) => {
+      res.writeHead(200, { 'Content-Length': 1_000 });
+      const drops = setInterval(() => res.write('.'), 10);
+      res.on('close', () => clearInterval(drops));
+      return true;
+    };
+    for (const read of [readMediaSourceBuffer, readStream]) {
+      await expect(
+        read(URL_OF_KEY, { bodyTimeoutMs: 100 })
+      ).rejects.toBeInstanceOf(ObjectStorageUnavailableError);
+    }
+  });
+
+  it('gives a form the name and the length of a file of the disk', async () => {
+    onDisk('from disk');
+    const consume = async ({ stream }: MediaSourceStream) => {
+      const form = new FormData();
+      form.append('file', stream);
+      const length = await new Promise<number>((done, fail) =>
+        form.getLength((error, size) => (error ? fail(error) : done(size)))
+      );
+      const [header] = (form as any)._streams;
+      return [
+        /filename="([^"]+)"/.exec(header)?.[1],
+        length - header.length - (form as any)._lastBoundary().length - 2,
+      ];
+    };
+    const name = KEY.split('/').pop();
+    await expect(
+      withMediaSourceStream(URL_OF_KEY, {}, consume)
+    ).resolves.toEqual([name, 9]);
+    await expect(
+      withMediaSourceRange(
+        URL_OF_KEY,
+        { start: 1, end: 3, totalSize: 9 },
+        consume
+      )
+    ).resolves.toEqual([name, 3]);
   });
 
   it('does not take an error of the reader for an error of the storage', async () => {

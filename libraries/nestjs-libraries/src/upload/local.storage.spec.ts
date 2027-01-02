@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -10,12 +11,41 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { isObjectKey } from '@gitroom/helpers/utils/object.storage';
 import { startObjectStorage } from '@gitroom/helpers/utils/object.storage.test.server';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
-import { LocalStorage, removedObjectKey } from './local.storage';
+import {
+  LOCAL_STORAGE_ALLOWED_MIME,
+  LocalStorage,
+  removedObjectKey,
+} from './local.storage';
 
 const KEY = `2027/01/02/${'0f'.repeat(16)}.jpg`;
 const URL_OF_KEY = `https://app.example.test/uploads/${KEY}`;
+
+describe('types of the uploads', () => {
+  it('has a key for every type that the uploads accept', () => {
+    // file-type names the files and exports no list of its pairs
+    const directory = join(process.cwd(), 'node_modules/file-type/source');
+    const pairs = (readdirSync(directory, { recursive: true }) as string[])
+      .filter((name) => name.endsWith('.js'))
+      .flatMap((name) => [
+        ...readFileSync(join(directory, name), 'utf8').matchAll(
+          /ext: '(\w+)',\s*mime: '([^']+)'/g
+        ),
+      ]);
+    const accepted = new Set(
+      pairs
+        .filter(([, , mime]) => LOCAL_STORAGE_ALLOWED_MIME.has(mime))
+        .map(([, extension]) => extension)
+    );
+    expect(accepted.size).toBeGreaterThan(15);
+    const name = `2027/01/02/${'0f'.repeat(16)}`;
+    expect(
+      [...accepted].filter((extension) => !isObjectKey(`${name}.${extension}`))
+    ).toEqual([]);
+  });
+});
 
 describe('LocalStorage.removeFile in two places', () => {
   let uploads: string;
@@ -116,6 +146,25 @@ describe('LocalStorage.removeFile in two places', () => {
     await expect(remover.removeFile(URL_OF_KEY)).resolves.toBe(true);
     expect(storage.objects.get(KEY)!.body).toHaveLength(0);
   });
+
+  it.each([
+    ['fails', () => Promise.reject(new Error('READONLY redis-host:6379'))],
+    ['stays silent', () => new Promise(() => undefined)],
+  ])(
+    'fails in time when Redis %s',
+    async (_name, answer) => {
+      const set = vi.spyOn(ioRedis, 'set').mockImplementation(answer as any);
+      storage.put(KEY, 'picture');
+      const started = Date.now();
+      const removed = remover.removeFile(URL_OF_KEY).catch((err) => err);
+      await vi.waitFor(() => expect(set).toHaveBeenCalled());
+      const error = await removed;
+      expect(Date.now() - started).toBeLessThan(7_000);
+      expect(error).toMatchObject({ code: 'OBJECT_STORAGE_UNAVAILABLE' });
+      expect(error.message).not.toContain('redis-host');
+    },
+    8_000
+  );
 
   it('leaves a MOV to the disk', async () => {
     const mov = KEY.replace('.jpg', '.mov');
