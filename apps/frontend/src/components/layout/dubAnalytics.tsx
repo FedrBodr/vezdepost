@@ -3,14 +3,14 @@
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { Analytics as DubAnalyticsIn } from '@dub/analytics/react';
 import { getCookie } from 'react-use-cookie';
+import { FC } from 'react';
 
-export const DubAnalytics = () => {
-  const { dub } = useVariables();
-  if (!dub) return null;
+export const DubAnalytics: FC<{ referDomain?: string }> = ({ referDomain }) => {
+  if (!referDomain) return null;
   return (
     <DubAnalyticsIn
       domainsConfig={{
-        refer: 'postiz.pro',
+        refer: referDomain,
       }}
     />
   );

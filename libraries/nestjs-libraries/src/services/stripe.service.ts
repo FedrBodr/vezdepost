@@ -34,6 +34,15 @@ export class StripeService extends PaymentProviderAbstract {
   ) {
     super();
   }
+
+  override missingSettings() {
+    return [
+      'STRIPE_PUBLISHABLE_KEY',
+      'STRIPE_SECRET_KEY',
+      'STRIPE_SIGNING_KEY',
+    ].filter((name) => !process.env[name]);
+  }
+
   validateRequest(rawBody: Buffer, signature: string, endpointSecret: string) {
     return stripe.webhooks.constructEvent(rawBody, signature, endpointSecret);
   }

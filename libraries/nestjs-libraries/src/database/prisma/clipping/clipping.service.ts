@@ -23,6 +23,7 @@ import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { randomBytes } from 'crypto';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { timer } from '@gitroom/helpers/utils/timer';
+import { isBillingEnabled } from '@gitroom/helpers/utils/is.billing.enabled';
 import dayjs from 'dayjs';
 import {
   AuthorizationActions,
@@ -156,7 +157,7 @@ export class ClippingService {
   // Minutes the organization can still spend. An install without billing has no
   // plans to meter against, the same way image generation treats it
   private async balance(organizationId: string) {
-    if (!process.env.STRIPE_PUBLISHABLE_KEY) {
+    if (!isBillingEnabled()) {
       return MAX_SOURCE_MINUTES;
     }
 
