@@ -507,10 +507,29 @@ export class PostActivity {
             fields.description?.value ??
             '',
           settings,
-          media,
+          media: this.withMediaOrigin(media, provider.mediaOrigin?.()),
         };
       })
     );
+  }
+
+  // Runs last: everything before it, the database included, knows our files by
+  // FRONTEND_URL (local.storage.ts builds their address the same way)
+  private withMediaOrigin(
+    media: MediaContent[],
+    origin?: string
+  ): MediaContent[] {
+    if (!origin) return media;
+    const uploads = `${process.env.FRONTEND_URL}/uploads/`;
+    const replace = (path: string) =>
+      path.startsWith(uploads)
+        ? `${origin}/uploads/${path.slice(uploads.length)}`
+        : path;
+    return media.map((item) => ({
+      ...item,
+      path: replace(item.path),
+      ...(item.thumbnail ? { thumbnail: replace(item.thumbnail) } : {}),
+    }));
   }
 
   private async resolveAndAuthorizePublicationThreadMedia<

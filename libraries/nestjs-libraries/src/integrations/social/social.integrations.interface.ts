@@ -223,6 +223,7 @@ export interface SocialProvider
   isAvailableForOrg?(orgId: string): boolean;
   refreshWait?: boolean;
   convertToJPEG?: boolean;
+  mediaOrigin?: () => string | undefined; // Origin the platform downloads our uploads from; undefined keeps FRONTEND_URL
   stripLinks?: () => boolean;
   refreshCron?: boolean;
   refreshErrorMessage?(err: any): string | undefined;

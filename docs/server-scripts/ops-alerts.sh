@@ -5,7 +5,7 @@
 # Each run reports what happened since the previous run: channels that need a
 # refresh, failed and stuck posts, refresh failures from the logs, watchdog
 # restarts, the postiz container being down outside a deploy, Meta not answering
-# through the EU tunnel and new signups.
+# through the EU tunnel, its media host failing and new signups.
 # Nothing is sent when nothing happened. The window end is stored only after
 # a successful send, so a failed delivery is retried on the next run.
 set -uo pipefail
@@ -89,7 +89,7 @@ add_section() {
 
 # --- the app itself -------------------------------------------------------
 deploying=false
-pgrep -f '^/bin/bash .*/deploy/autodeploy.sh' > /dev/null 2>&1 && deploying=true
+pgrep -f '^(/bin/)?bash (.*/)?(deploy/autodeploy|docs/server-scripts/55-meta-media-host)\.sh' > /dev/null 2>&1 && deploying=true
 
 # Down/up transitions are reported once; the flag changes only after delivery.
 down_flag=keep
@@ -126,6 +126,32 @@ elif [[ "$deploying" == false ]] && docker exec postiz true 2>/dev/null; then
   elif [[ ! -f "$STATE_DIR/meta-down" ]]; then
     add_line "🚨 Сбой настройки «Meta через туннель ЕС»: Facebook, Instagram и Threads могут не публиковаться. Причина: $meta_reason. Подробности: vezdepost-meta-egress status. Вернуть прямой путь: systemctl stop vezdepost-meta-egress"
     meta_flag=set
+  fi
+fi
+
+# Facebook, Instagram and Threads download files from this name
+# (55-meta-media-host.sh): it must answer, and its certificate must not be
+# about to expire. Reported like the tunnel above.
+media_flag=keep
+media_host=$(env_value META_MEDIA_ORIGIN | tr -d " \t\r\"'")
+media_host=${media_host#https://}
+if [[ -z "$media_host" ]]; then
+  rm -f "$STATE_DIR/media-bad" "$STATE_DIR/media-down"
+else
+  if certificate=$(timeout -k 5 20 openssl s_client -connect "$media_host:443" \
+    -servername "$media_host" -verify_return_error -verify_hostname "$media_host" \
+    < /dev/null 2> /dev/null) &&
+    openssl x509 -noout -checkend 604800 <<< "$certificate" > /dev/null 2>&1; then
+    rm -f "$STATE_DIR/media-bad"
+    if [[ -f "$STATE_DIR/media-down" ]]; then
+      add_line "✅ Адрес файлов для Meta $media_host: снова отвечает"
+      media_flag=clear
+    fi
+  elif [[ ! -f "$STATE_DIR/media-bad" ]]; then
+    touch "$STATE_DIR/media-bad"
+  elif [[ ! -f "$STATE_DIR/media-down" ]]; then
+    add_line "🚨 Адрес файлов для Meta $media_host не отвечает или его сертификат истекает через неделю: посты с файлами в Facebook, Instagram и Threads могут не выходить. Вернуть прямые ссылки: 55-meta-media-host.sh links off"
+    media_flag=set
   fi
 fi
 
@@ -275,6 +301,10 @@ if [[ $delivered -gt 0 ]]; then
   case $meta_flag in
     set) touch "$STATE_DIR/meta-down" ;;
     clear) rm -f "$STATE_DIR/meta-down" ;;
+  esac
+  case $media_flag in
+    set) touch "$STATE_DIR/media-down" ;;
+    clear) rm -f "$STATE_DIR/media-down" ;;
   esac
   log "sent alert for $since .. $until to $delivered/${#chat_ids[@]} chats"
 else
