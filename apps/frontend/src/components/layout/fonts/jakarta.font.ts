@@ -96,7 +96,8 @@ export const jakartaSans = localFont({
     },
   ],
   adjustFontFallback: false,
-  fallback: ['Plus Jakarta Sans Fallback'],
+  // Turbopack puts the name of the variable into the class, not the declared family
+  fallback: ['Plus Jakarta Sans', 'Plus Jakarta Sans Fallback'],
   declarations: [
     { prop: 'font-family', value: "'Plus Jakarta Sans'" },
     {

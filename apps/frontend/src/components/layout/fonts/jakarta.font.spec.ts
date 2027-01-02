@@ -64,6 +64,14 @@ const expectFaces = (weight: string) => {
   }
 };
 
+// Turbopack names the variable in the class, not the declared family: without
+// the family in the list the page would be drawn with Arial
+const expectFamilies = () =>
+  expect(localFont.mock.calls.at(-1)![0].fallback).toEqual([
+    'Plus Jakarta Sans',
+    'Plus Jakarta Sans Fallback',
+  ]);
+
 describe('Plus Jakarta Sans', () => {
   beforeAll(() => {
     localFont.mockClear();
@@ -73,9 +81,7 @@ describe('Plus Jakarta Sans', () => {
     const { jakartaSans } = await import('./jakarta.font');
     expectFaces('500 600');
     expect(jakartaSans.className).toBe('./plus-jakarta-sans-latin.woff2');
-    expect(localFont.mock.calls.at(-1)![0].fallback).toEqual([
-      'Plus Jakarta Sans Fallback',
-    ]);
+    expectFamilies();
   });
 
   it('adds the weight 700 in the workspace', async () => {
@@ -83,9 +89,7 @@ describe('Plus Jakarta Sans', () => {
     const { jakartaSansBold } = await import('./jakarta.bold.font');
     expectFaces('700');
     expect(jakartaSansBold.className).toBe('./plus-jakarta-sans-latin.woff2');
-    expect(localFont.mock.calls.at(-1)![0].fallback).toEqual([
-      'Plus Jakarta Sans Fallback',
-    ]);
+    expectFamilies();
   });
 
   it('draws Russian text with Arial of the same size as before', () => {
