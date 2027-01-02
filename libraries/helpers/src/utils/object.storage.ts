@@ -1,7 +1,9 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { Readable } from 'node:stream';
 import {
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -133,9 +135,101 @@ export async function replaceObjectWithEmpty(key: string): Promise<void> {
       { abortSignal: AbortSignal.timeout(WRITE_TIMEOUT_MS) }
     );
   } catch (error: any) {
-    // the original error carries the signed request
-    throw new ObjectStorageUnavailableError(
-      error?.$metadata?.httpStatusCode || error?.name
+    throw toStorageError(error);
+  }
+}
+
+// The original error carries the signed request
+const toStorageError = (error: any) =>
+  new ObjectStorageUnavailableError(
+    error?.$metadata?.httpStatusCode || error?.name
+  );
+
+const withinTime = (ms: number, signal?: AbortSignal) =>
+  AbortSignal.any([AbortSignal.timeout(ms), ...(signal ? [signal] : [])]);
+
+export type ListedObject = { key: string; size: number; storedAt: number };
+
+// The objects whose keys begin with the prefix, up to a thousand at a time
+export async function* listObjects(
+  prefix: string,
+  signal?: AbortSignal
+): AsyncGenerator<ListedObject[]> {
+  const { client, bucket } = objectStorage();
+  let ContinuationToken: string | undefined;
+  do {
+    const page = await client
+      .send(
+        new ListObjectsV2Command({
+          Bucket: bucket,
+          Prefix: prefix,
+          ContinuationToken,
+        }),
+        { abortSignal: withinTime(WRITE_TIMEOUT_MS, signal) }
+      )
+      .catch((error) => {
+        throw toStorageError(error);
+      });
+    yield (page.Contents || []).map(({ Key, Size, LastModified }) => ({
+      key: Key!,
+      size: Size ?? 0,
+      storedAt: LastModified?.getTime() ?? Infinity,
+    }));
+    ContinuationToken = page.IsTruncated
+      ? page.NextContinuationToken
+      : undefined;
+  } while (ContinuationToken);
+}
+
+export async function describeObject(
+  key: string
+): Promise<(ListedObject & { metadata: Record<string, string> }) | undefined> {
+  const { client, bucket } = objectStorage();
+  try {
+    const found = await client.send(
+      new HeadObjectCommand({ Bucket: bucket, Key: key }),
+      { abortSignal: withinTime(WRITE_TIMEOUT_MS) }
     );
+    return {
+      key,
+      size: found.ContentLength ?? 0,
+      storedAt: found.LastModified?.getTime() ?? 0,
+      metadata: found.Metadata ?? {},
+    };
+  } catch (error: any) {
+    if (error?.$metadata?.httpStatusCode === 404) return undefined;
+    throw toStorageError(error);
+  }
+}
+
+// Never replaces anything: resolves to false when the key is taken, also by an
+// empty object, or is being written right now.
+export async function storeNewObject(
+  key: string,
+  body: Readable,
+  file: { size: number; md5: string; sha256: string; mtime: number },
+  timeoutMs: number,
+  signal?: AbortSignal
+): Promise<boolean> {
+  const { client, bucket } = objectStorage();
+  try {
+    await client.send(
+      new PutObjectCommand({
+        Bucket: bucket,
+        Key: key,
+        Body: body,
+        ContentLength: file.size,
+        ContentMD5: file.md5,
+        IfNoneMatch: '*',
+        Metadata: { sha256: file.sha256, mtime: String(file.mtime) },
+      }),
+      { abortSignal: withinTime(timeoutMs, signal) }
+    );
+    return true;
+  } catch (error: any) {
+    if ([409, 412].includes(error?.$metadata?.httpStatusCode)) return false;
+    throw toStorageError(error);
+  } finally {
+    body.destroy();
   }
 }

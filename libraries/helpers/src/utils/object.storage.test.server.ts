@@ -1,11 +1,16 @@
+import { createHash } from 'node:crypto';
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
 import { AddressInfo } from 'node:net';
 import { vi } from 'vitest';
 
-export type StoredObject = { body: Buffer; headers?: Record<string, string> };
+export type StoredObject = {
+  body: Buffer;
+  headers?: Record<string, string>;
+  storedAt?: Date;
+};
 
-// A tiny S3 for the specs: keeps the objects in memory, answers GET, HEAD and
-// PUT by path and remembers what it was asked for.
+// A tiny S3 for the specs: keeps the objects in memory, answers GET, HEAD, PUT
+// and a list by prefix, and remembers what it was asked for.
 export async function startObjectStorage() {
   const objects = new Map<string, StoredObject>();
   const requests: Array<{
@@ -17,6 +22,13 @@ export async function startObjectStorage() {
   const state: {
     // answers instead of the storage when it returns true
     intercept?: (req: IncomingMessage, res: ServerResponse) => boolean;
+    // the body has arrived, the object is not there yet
+    beforeStore?: (key: string, body: Buffer) => unknown;
+    // the object is there, the answer has not been sent
+    afterStore?: (key: string, body: Buffer) => unknown;
+    // a storage that takes If-None-Match and does not obey it
+    ignoresIfNoneMatch?: boolean;
+    pageSize?: number;
   } = {};
 
   const server = createServer(async (req, res) => {
@@ -30,9 +42,66 @@ export async function startObjectStorage() {
 
     if (req.method === 'PUT') {
       const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(chunk as Buffer);
-      objects.set(key, { body: Buffer.concat(chunks) });
+      try {
+        for await (const chunk of req) chunks.push(chunk as Buffer);
+      } catch {
+        // the sender has hung up: nothing is stored
+        return;
+      }
+      const body = Buffer.concat(chunks);
+      const refuse = (status: number, code: string) =>
+        res
+          .writeHead(status, { 'Content-Type': 'application/xml' })
+          .end(`<Error><Code>${code}</Code></Error>`);
+      await state.beforeStore?.(key, body);
+      const md5 = req.headers['content-md5'];
+      if (md5 && md5 !== createHash('md5').update(body).digest('base64')) {
+        return refuse(400, 'BadDigest');
+      }
+      if (
+        req.headers['if-none-match'] === '*' &&
+        objects.has(key) &&
+        !state.ignoresIfNoneMatch
+      ) {
+        return refuse(412, 'PreconditionFailed');
+      }
+      objects.set(key, {
+        body,
+        headers: Object.fromEntries(
+          Object.entries(req.headers).filter(([name]) =>
+            name.startsWith('x-amz-meta-')
+          ) as Array<[string, string]>
+        ),
+        storedAt: new Date(),
+      });
+      await state.afterStore?.(key, body);
       return res.writeHead(200, { ETag: '"stored"' }).end();
+    }
+
+    if (url.searchParams.get('list-type') === '2') {
+      const prefix = url.searchParams.get('prefix') || '';
+      const after = url.searchParams.get('continuation-token') || '';
+      const found = [...objects.keys()]
+        .filter((name) => name.startsWith(prefix) && name > after)
+        .sort();
+      const page = found.slice(0, state.pageSize ?? 1000);
+      const more = found.length > page.length;
+      return res.writeHead(200, { 'Content-Type': 'application/xml' }).end(
+        `<?xml version="1.0"?><ListBucketResult><IsTruncated>${more}</IsTruncated>${
+          more
+            ? `<NextContinuationToken>${page.at(-1)}</NextContinuationToken>`
+            : ''
+        }${page
+          .map((name) => {
+            const { body, storedAt } = objects.get(name)!;
+            return `<Contents><Key>${name}</Key><Size>${
+              body.length
+            }</Size><LastModified>${(
+              storedAt ?? new Date('2027-01-01T10:00:00Z')
+            ).toISOString()}</LastModified></Contents>`;
+          })
+          .join('')}</ListBucketResult>`
+      );
     }
 
     const object = objects.get(key);
@@ -45,7 +114,9 @@ export async function startObjectStorage() {
     const headers = {
       'Content-Type': 'binary/octet-stream',
       ETag: '"object"',
-      'Last-Modified': 'Fri, 01 Jan 2027 10:00:00 GMT',
+      'Last-Modified': (
+        object.storedAt ?? new Date('2027-01-01T10:00:00Z')
+      ).toUTCString(),
       'Accept-Ranges': 'bytes',
       'x-amz-request-id': 'request-1',
       'x-amz-version-id': 'version-1',

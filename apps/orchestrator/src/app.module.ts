@@ -9,8 +9,10 @@ import { IntegrationsActivity } from '@gitroom/orchestrator/activities/integrati
 import { VideoActivity } from '@gitroom/orchestrator/activities/video.activity';
 import { MediaActivity } from '@gitroom/orchestrator/activities/media.activity';
 import { ClippingActivity } from '@gitroom/orchestrator/activities/clipping.activity';
+import { ObjectStorageActivity } from '@gitroom/orchestrator/activities/object.storage.activity';
 import { VideoModule } from '@gitroom/nestjs-libraries/videos/video.module';
 import { HealthController } from '@gitroom/orchestrator/health.controller';
+import { ObjectStorageStarter } from '@gitroom/nestjs-libraries/temporal/object.storage.starter';
 import { PersonalStreakReminderModule } from '@gitroom/nestjs-libraries/temporal/personal-streak-reminder.module';
 
 const activities = [
@@ -22,6 +24,7 @@ const activities = [
   VideoActivity,
   MediaActivity,
   ClippingActivity,
+  ObjectStorageActivity,
 ];
 @Module({
   imports: [
@@ -31,7 +34,7 @@ const activities = [
     PersonalStreakReminderModule,
   ],
   controllers: [HealthController],
-  providers: [...activities],
+  providers: [...activities, ObjectStorageStarter],
   get exports() {
     return [...this.providers, ...this.imports];
   },

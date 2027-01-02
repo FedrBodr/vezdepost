@@ -96,9 +96,9 @@ export const isEncoding = async (owner: string) =>
 
 // Comparing and acting is one step inside Redis: a holder that slept through
 // its lease must not touch the lock of whoever has it now
-const RENEW_OWN =
+export const RENEW_OWN =
   "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) end return 0";
-const DELETE_OWN =
+export const DELETE_OWN =
   "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0";
 
 /** False when the lock is lost: the holder has to stop. */
