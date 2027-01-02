@@ -122,17 +122,19 @@ export const DeveloperComponent: FC = () => {
       return;
     }
     try {
-      const result = await (
-        await fetch('/user/oauth-app', {
-          method: 'POST',
-          body: JSON.stringify({
-            name,
-            description,
-            redirectUrl,
-            pictureId,
-          }),
-        })
-      ).json();
+      const response = await fetch('/user/oauth-app', {
+        method: 'POST',
+        body: JSON.stringify({
+          name,
+          description,
+          redirectUrl: redirectUrl.trim(),
+          pictureId,
+        }),
+      });
+      if (!response.ok) {
+        throw new Error('Failed to create app');
+      }
+      const result = await response.json();
 
       if (result.clientSecret) {
         setPlaintextSecret(result.clientSecret);
@@ -155,7 +157,7 @@ export const DeveloperComponent: FC = () => {
         body: JSON.stringify({
           name,
           description,
-          redirectUrl,
+          redirectUrl: redirectUrl.trim(),
           pictureId,
         }),
       });
@@ -359,6 +361,12 @@ export const DeveloperComponent: FC = () => {
                 onChange={(e) => setRedirectUrl(e.target.value)}
                 placeholder="https://yourapp.com/callback"
               />
+              <div className="text-[12px] text-textColor opacity-70">
+                {t(
+                  'oauth_app_redirect_hint',
+                  'The full address with https://. For localhost http:// works too.'
+                )}
+              </div>
             </div>
             <div className="flex flex-wrap gap-[8px]">
               <button
@@ -483,6 +491,12 @@ export const DeveloperComponent: FC = () => {
                 onChange={(e) => setRedirectUrl(e.target.value)}
                 placeholder="https://yourapp.com/callback"
               />
+              <div className="text-[12px] text-textColor opacity-70">
+                {t(
+                  'oauth_app_redirect_hint',
+                  'The full address with https://. For localhost http:// works too.'
+                )}
+              </div>
             </div>
             <div className="flex flex-wrap gap-[8px]">
               <button

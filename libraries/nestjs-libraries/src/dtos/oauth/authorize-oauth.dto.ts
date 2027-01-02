@@ -60,6 +60,11 @@ export class ApproveOAuthDto {
   @IsIn(['approve', 'deny'])
   action: 'approve' | 'deny';
 
+  // The organization shown on the consent screen, needed to approve
+  @IsString()
+  @IsOptional()
+  organization_id?: string;
+
   @IsString()
   @IsOptional()
   redirect_uri?: string;
