@@ -1344,7 +1344,7 @@
   "mobile_draft_unfinished": "The file did not finish uploading — add it again",
   "mobile_draft_media_gone": "The file was deleted from the media library",
   "mobile_editor_link_address": "Link address",
-  "mobile_editor_link_invalid": "Enter a website address, for example vezdepost.ru",
+  "mobile_editor_link_invalid": "Enter a website address, for example {{site}}",
   "mobile_editor_link_done": "Done",
   "mobile_editor_link_remove": "Remove link",
   "mobile_editor_link_cancel": "Cancel",

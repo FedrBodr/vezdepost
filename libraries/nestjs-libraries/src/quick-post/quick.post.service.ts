@@ -12,6 +12,7 @@ import {
   postContentPlainText,
   sanitizeQuickPostContent,
 } from '@gitroom/helpers/utils/sanitize.post.content';
+import { appUrl, urlLabel } from '@gitroom/helpers/utils/site.url';
 
 /** A problem the user can fix; its message is shown as is. */
 export class QuickPostError extends Error {
@@ -141,7 +142,7 @@ export const validationMessage = (
     case 'invalid-settings':
       return (
         item.settingsError ||
-        'нужны настройки канала — опубликуйте его через app.vezdepost.ru'
+        `нужны настройки канала — опубликуйте его через ${urlLabel(appUrl())}`
       );
     case 'provider-validity':
       return String(item.errors);

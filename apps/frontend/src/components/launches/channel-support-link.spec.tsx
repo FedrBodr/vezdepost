@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { VariableContextComponent } from '@gitroom/react/helpers/variable.context';
 import { ChannelSupportLink } from './channel-support-link';
+
+// vitest compiles JSX of the context to React.createElement
+vi.stubGlobal('React', React);
 
 const requestClicked = vi.fn();
 
@@ -66,6 +70,36 @@ describe('ChannelSupportLink', () => {
       'unspecified',
       'channel_picker'
     );
+  });
+
+  it.each([
+    ['', 'mailto:fedrbodr@gmail.com?subject=Request%20a', null],
+    [
+      'mailto:help@example.test',
+      'mailto:help@example.test?subject=Request%20a',
+      null,
+    ],
+    [
+      'mailto:help@example.test?cc=b@example.test',
+      'mailto:help@example.test?cc=b@example.test&subject=Request%20a',
+      null,
+    ],
+    ['https://example.test/help', 'https://example.test/help', '_blank'],
+  ])('with SUPPORT_URL "%s" opens %s', (supportUrl, href, target) => {
+    cleanup();
+    render(
+      <VariableContextComponent {...({ supportUrl } as any)}>
+        <ChannelSupportLink source="channel_picker">Write</ChannelSupportLink>
+      </VariableContextComponent>
+    );
+    const link = screen.getByRole('link', { name: 'Write' });
+    expect(link.getAttribute('href')).toBe(
+      href.replace(
+        'Request%20a',
+        encodeURIComponent('Request a new platform in Vezdepost')
+      )
+    );
+    expect(link.getAttribute('target')).toBe(target);
   });
 
   it('does not let analytics failures escape the mail link click', () => {

@@ -13,10 +13,14 @@ vi.mock('@gitroom/frontend/components/layout/max.assistant.button', () => ({
   MaxAssistantButton: (): null => null,
 }));
 
+import { VariableContextComponent } from '@gitroom/react/helpers/variable.context';
 import {
   OnboardingChannelHint,
   OnboardingDoneStep,
 } from './onboarding.guides';
+
+// vitest compiles JSX of the context to React.createElement
+vi.stubGlobal('React', React);
 
 describe('onboarding guides', () => {
   afterEach(cleanup);
@@ -33,6 +37,53 @@ describe('onboarding guides', () => {
     expect(screen.getByRole('link', { name: 'VK' }).getAttribute('href')).toBe(
       'https://vezdepost.ru/blog/otlozhennye-posty-vk/'
     );
+  });
+
+  const open = (
+    step: React.ReactNode,
+    settings: { siteUrl?: string; supportUrl?: string }
+  ) => {
+    const { container } = render(
+      <VariableContextComponent {...(settings as any)}>
+        {step}
+      </VariableContextComponent>
+    );
+    expect(container.innerHTML).not.toMatch(
+      settings.siteUrl ? /vezdepost\.ru/ : /example\.test/
+    );
+    return screen
+      .getAllByRole('link')
+      .map((link) => [link.textContent, link.getAttribute('href')]);
+  };
+
+  it('links the guides of the configured site', () => {
+    expect(
+      open(<OnboardingChannelHint />, { siteUrl: 'https://example.test/' })
+    ).toEqual([
+      ['Telegram', 'https://example.test/blog/otlozhennyj-post-v-telegram/'],
+      ['MAX', 'https://example.test/blog/otlozhennyj-post-v-max/'],
+      ['VK', 'https://example.test/blog/otlozhennye-posty-vk/'],
+    ]);
+  });
+
+  it.each([undefined, ''])(
+    'writes to the Telegram of the author while SUPPORT_URL is %j',
+    (supportUrl) => {
+      expect(
+        open(<OnboardingDoneStep onBack={vi.fn()} onFinish={vi.fn()} />, {
+          supportUrl,
+        })
+      ).toEqual([['Telegram', 'https://t.me/FedrBodr']]);
+    }
+  );
+
+  it('writes to the configured contact', () => {
+    expect(
+      open(<OnboardingDoneStep onBack={vi.fn()} onFinish={vi.fn()} />, {
+        siteUrl: 'https://example.test',
+        supportUrl: 'mailto:help@example.test',
+      })
+    ).toEqual([['help@example.test', 'mailto:help@example.test']]);
   });
 
   it('offers the messenger bot and finishes onboarding', () => {

@@ -576,6 +576,23 @@ describe('QuickPostService', () => {
 });
 
 describe('validationMessage', () => {
+  it.each([
+    [undefined, 'app.vezdepost.ru'],
+    ['', 'app.vezdepost.ru'],
+    ['https://app.example.test', 'app.example.test'],
+  ])('with FRONTEND_URL %j sends to %s for settings', (value, address) => {
+    vi.stubEnv('FRONTEND_URL', value);
+    const message = validationMessage({
+      ...validResult('MAX'),
+      valid: false,
+      settingsError: '',
+    });
+    vi.unstubAllEnvs();
+    expect(message).toBe(
+      `нужны настройки канала — опубликуйте его через ${address}`
+    );
+  });
+
   const failing = (code: string, limit?: number) => ({
     ...validResult('MAX'),
     contentError: 'Body exceeds the 4000-grapheme limit.',

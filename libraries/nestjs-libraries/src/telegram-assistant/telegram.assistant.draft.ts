@@ -4,6 +4,7 @@ import {
   TELEGRAM_DOWNLOAD_MAX_BYTES,
   TelegramAssistantUpdate,
 } from '@gitroom/nestjs-libraries/telegram-assistant/telegram.assistant.api';
+import { appUrl, urlLabel } from '@gitroom/helpers/utils/site.url';
 
 const DRAFT_TTL_MS = 60 * 60 * 1_000;
 
@@ -141,7 +142,7 @@ export const renderPanel = (
     '',
     channels.length
       ? 'Выберите каналы и нажмите «Опубликовать». Можно дослать ещё текст или файлы.'
-      : 'Нет подключённых каналов — подключите их на app.vezdepost.ru.',
+      : `Нет подключённых каналов — подключите их на ${urlLabel(appUrl())}.`,
   ].join('\n'),
   keyboard: {
     inline_keyboard: [

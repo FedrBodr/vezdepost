@@ -20,6 +20,7 @@ import {
   PlainTextPasteExtension,
   plainTextToParagraphs,
 } from '@gitroom/frontend/components/new-launch/plain-text-paste.extension';
+import { VariableContextComponent } from '@gitroom/react/helpers/variable.context';
 import { createCanonicalEditorExtensions } from '@gitroom/frontend/components/new-launch/platform.editor.extensions';
 
 vi.stubGlobal('React', React);
@@ -29,8 +30,15 @@ vi.mock(
     const { default: ru } = await import(
       '@gitroom/react/translation/locales/ru/translation.json'
     );
-    const t = (key: string, fallback: string) =>
-      (ru as Record<string, string>)[key] || fallback;
+    const t = (
+      key: string,
+      fallback: string,
+      values: Record<string, string> = {}
+    ) =>
+      ((ru as Record<string, string>)[key] || fallback).replace(
+        /\{\{(\w+)\}\}/g,
+        (_match, name) => values[name]
+      );
     return { useT: () => t };
   }
 );
@@ -282,6 +290,22 @@ describe('MobileEditor panel', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
     }
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('names the configured site as the example of an address', async () => {
+    render(
+      <VariableContextComponent {...({ siteUrl: 'https://example.test' } as any)}>
+        <MobileEditor html="<p>Привет</p>" onChange={vi.fn()} />
+      </VariableContextComponent>
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Ссылка' }));
+    fireEvent.change(screen.getByLabelText('Адрес ссылки'), {
+      target: { value: 'tel:123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Готово' }));
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Нужен адрес сайта, например example.test'
+    );
   });
 
   it('accepts a bare domain and links it over https', async () => {

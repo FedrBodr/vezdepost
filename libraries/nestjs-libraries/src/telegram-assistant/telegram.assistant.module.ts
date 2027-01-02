@@ -25,6 +25,7 @@ import { storeTelegramFile } from '@gitroom/nestjs-libraries/telegram-assistant/
 import { AssistantRouter } from '@gitroom/nestjs-libraries/assistant/assistant.router';
 import { MaxAssistantTransport } from '@gitroom/nestjs-libraries/assistant/max.assistant.transport';
 import { MaxAssistantPoller } from '@gitroom/nestjs-libraries/assistant/max.assistant.poller';
+import { appUrl } from '@gitroom/helpers/utils/site.url';
 
 /**
  * Runs the messenger assistants inside the backend: @vezde_post_bot on
@@ -48,7 +49,6 @@ export class TelegramAssistantWorker
 
   onApplicationBootstrap() {
     const storage = UploadFactory.createStorage();
-    const appUrl = process.env.FRONTEND_URL || 'https://app.vezdepost.ru';
     const quickPost = new QuickPostService({
       integrationService: this._integrationService,
       postsService: this._postsService,
@@ -61,7 +61,7 @@ export class TelegramAssistantWorker
         api,
         linkService: this._linkService,
         drafts: new DraftStore(redisKeyValueStore),
-        appUrl,
+        appUrl: appUrl(),
         publisher: new TelegramAssistantPublisher({
           api,
           storeFile: (buffer) => storeTelegramFile(buffer, storage),
@@ -105,7 +105,7 @@ export class TelegramAssistantWorker
         },
         drafts: new DraftStore(redisKeyValueStore),
         draftKeyOf: (id) => `max:${id}`,
-        appUrl,
+        appUrl: appUrl(),
         linkButtonLabel: 'Постить из MAX',
       });
       this.maxPoller = new MaxAssistantPoller(

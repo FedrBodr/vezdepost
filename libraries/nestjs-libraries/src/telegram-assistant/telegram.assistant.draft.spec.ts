@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   addMessageToDraft,
   emptyDraft,
@@ -100,6 +100,21 @@ describe('publishable formats', () => {
 });
 
 describe('renderPanel', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    [undefined, 'app.vezdepost.ru'],
+    ['', 'app.vezdepost.ru'],
+    ['https://app.example.test', 'app.example.test'],
+  ])('with FRONTEND_URL %j sends to %s for channels', (value, address) => {
+    vi.stubEnv('FRONTEND_URL', value);
+    expect(renderPanel(emptyDraft(), []).text.split('\n').pop()).toBe(
+      `Нет подключённых каналов — подключите их на ${address}.`
+    );
+  });
+
   it('shows a toggle per channel and the actions', () => {
     const draft = toggleChannel(
       {
