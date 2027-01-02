@@ -24,6 +24,7 @@ const show = (content: any) =>
   render(
     <Message
       message={{ id: '1', role: 'user', content }}
+      rawData={undefined}
       ImageRenderer={(): null => null}
     />
   ).container.firstElementChild!;
