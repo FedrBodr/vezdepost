@@ -96,10 +96,9 @@ shift 3
 [[ -z "${HANG:-}" || ! "$*" =~ $HANG ]] || exit 124
 exec "$@"
 STUB
-  cat >"$CASE/bin/flock" <<'STUB'
-#!/usr/bin/env bash
-[[ ! -e $CASE/locked-$2 ]]
-STUB
+  # macOS has no flock; on Linux the real one is used
+  # shellcheck disable=SC2016 # expanded by the stub
+  command -v flock >/dev/null || printf '#!/usr/bin/env bash\n[[ ! -e $CASE/locked-$2 ]]\n' >"$CASE/bin/flock"
   # shellcheck disable=SC2016 # expanded by the stub
   printf '#!/usr/bin/env bash\necho "sleep $*" >>"$CASE/calls"\n' >"$CASE/bin/sleep"
   printf '#!/usr/bin/env bash\necho 0\n' >"$CASE/bin/id"
@@ -112,6 +111,10 @@ check() { run check || fail "${1:-check failed}"; }
 all_dead() { echo 'container|tg' >"$CASE/dead"; }
 ago() { echo $(($(date +%s) - $1)); }
 installed() { find "$CASE/enabled" "$CASE/active" "$ROOT/etc" "$ROOT/usr" -name "$UNIT*"; }
+hold() { # lock file, descriptor the script uses for it
+  if command -v flock >/dev/null; then exec 7>>"$1"; flock -n 7; else touch "$CASE/locked-$2"; fi
+}
+release() { exec 7>&-; rm -f "$CASE"/locked-*; }
 no_surprises() { hasnt UNEXPECTED "$CASE/calls" 'a command the stubs do not know'; hasnt PEERKEY "$LOG" 'keys in the log'; }
 
 test_healthy_link_is_silent() {
@@ -152,6 +155,15 @@ test_failures_must_be_in_a_row() {
   [[ $(restarts) == 0 && $(alerts) == 0 ]] || fail 'bad, good, bad is not a failure'
 }
 
+test_old_failure_does_not_count() {
+  setup_case old-failure
+  all_dead; check
+  ago 3600 >"$STATE/failed-at"; check
+  [[ $(restarts) == 0 && $(alerts) == 0 ]] || fail 'the watchdog was stopped in between, these are not two in a row'
+  check
+  [[ $(restarts) == 1 ]] || fail 'the next one is the second'
+}
+
 test_attempts_are_limited() {
   setup_case limited
   all_dead
@@ -184,7 +196,11 @@ test_attempts_start_anew_only_after_a_stable_hour() {
   [[ $(alerts) == 2 ]] || fail 'but it is reported'
   has 'Следующая попытка' "$LOG" 'and says when the next attempt is'
   rm "$CASE/dead"; check
-  ago 3700 >"$STATE/last-attempt"; check
+  ago 9999 >"$STATE/last-attempt"; check
+  [[ -e $STATE/attempts ]] || fail 'one answer long after the attempt is not a stable hour'
+  ago 3700 >"$STATE/good-since"; all_dead; check; rm "$CASE/dead"; check
+  [[ -e $STATE/attempts ]] || fail 'a failure starts the hour anew'
+  ago 3700 >"$STATE/good-since"; check
   [[ ! -e $STATE/attempts ]] || fail 'a stable hour clears the counter'
   all_dead; check; check
   [[ $(restarts) == 2 ]] || fail 'a new failure gets an attempt at once'
@@ -218,6 +234,8 @@ test_verdict_may_change() {
   all_dead; check
   [[ $(restarts) == 1 ]] || fail 'the tunnel died later'
   [[ $(alerts) == 2 ]] || fail 'the new culprit is reported'
+  for _ in 1 2; do echo telegram >"$CASE/dead"; check; all_dead; check; done
+  [[ $(alerts) == 2 ]] || fail 'going back and forth repeats nothing'
 }
 
 test_stopped_container_is_not_a_failure() {
@@ -254,10 +272,10 @@ test_wrapper_not_in_use() {
 
 test_meta_script_at_work() {
   setup_case meta-lock
-  all_dead; touch "$CASE/locked-9"
+  all_dead; hold "$ROOT/run/vezdepost-meta-egress.lock" 9
   check; check
   [[ $(restarts) == 0 && ! -e $STATE/attempts ]] || fail 'apply or undo of the Meta setup is running'
-  rm "$CASE/locked-9"; check
+  release; check
   [[ $(restarts) == 1 ]] || fail 'the next check repairs'
 }
 
@@ -297,6 +315,9 @@ test_unwritable_log_does_not_stop_the_repair() {
   all_dead; touch "$CASE/restart-helps"; check; check
   [[ $(restarts) == 1 ]] || fail 'repair works without the log'
   has 'ALERT' "$CASE/out" 'the event is in the journal anyway'
+  rm "$CASE/restart-helps"; all_dead; check; check
+  rmdir "$LOG"; check
+  has 'ALERT' "$LOG" 'a message that was not written is repeated'
 }
 
 test_alert_path_over_ipv6() {
@@ -314,8 +335,9 @@ test_alert_path_over_ipv6() {
 
 test_parallel_check_steps_aside() {
   setup_case parallel
-  all_dead; check; touch "$CASE/locked-8"; check
+  all_dead; check; rm "$STATE/pulse"; hold "$ROOT/run/$UNIT.lock" 8; check; release
   [[ $(restarts) == 0 ]] || fail 'only one check at a time'
+  [[ ! -e $STATE/pulse ]] || fail 'a check that stepped aside has checked nothing'
 }
 
 test_install_and_uninstall() {

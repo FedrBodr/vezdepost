@@ -104,16 +104,21 @@ fi
 
 # The watchdog must not go silent either; the flag changes only after delivery.
 link_flag=keep
+link_mark=$LINK_PULSE
+if [[ -e "$LINK_PULSE" ]]; then
+  rm -f "$STATE_DIR/link-no-pulse"
+else # after a reboot: count from the first run that found none
+  link_mark=$STATE_DIR/link-no-pulse
+  [[ -e "$link_mark" ]] || touch "$link_mark"
+fi
 if ! systemctl is-enabled --quiet vezdepost-telegram-link.timer 2>/dev/null; then
-  rm -f "$STATE_DIR/link-silent"
-elif [[ ! -e "$LINK_PULSE" ]]; then # after a reboot: count from now
-  mkdir -p "${LINK_PULSE%/*}" && touch "$LINK_PULSE"
-elif [[ -n "$(find "$LINK_PULSE" -mmin "+$LINK_SILENT_MINUTES")" ]]; then
+  rm -f "$STATE_DIR/link-silent" "$STATE_DIR/link-no-pulse"
+elif [[ -n "$(find "$link_mark" -mmin "+$LINK_SILENT_MINUTES")" ]]; then
   if [[ ! -f "$STATE_DIR/link-silent" ]]; then
     add_line "🚨 Сторож связи с Telegram не проверяет её больше $LINK_SILENT_MINUTES минут. Подробности: systemctl status vezdepost-telegram-link.timer vezdepost-telegram-link.service"
     link_flag=set
   fi
-elif [[ -f "$STATE_DIR/link-silent" ]]; then
+elif [[ -e "$LINK_PULSE" && -f "$STATE_DIR/link-silent" ]]; then
   add_line '✅ Сторож связи с Telegram снова работает'
   link_flag=clear
 fi

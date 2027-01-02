@@ -300,10 +300,17 @@ Cron раз в 5 минут запускает `docs/server-scripts/ops-alerts.s
 список через запятую; окно сдвигается, если доставлено хотя бы в один чат). В сообщении: отвалившиеся
 каналы (`refreshNeeded`), ошибки публикации, посты, зависшие в `QUEUE` дольше
 15 минут, `Refresh failed for` из логов, рестарты от watchdog, падение
-контейнера вне деплоя, Meta не отвечает через туннель ЕС (скрипт 53), новые регистрации. Если событий нет, скрипт молчит.
+контейнера вне деплоя, сбой связи с Telegram (скрипт 56), Meta не отвечает через туннель ЕС (скрипт 53), новые регистрации. Если событий нет, скрипт молчит.
 Установка: `ssh vezdepost 'bash /root/postiz-app/docs/server-scripts/33-install-ops-alerts.sh'`,
 лог: `/var/log/vezdepost-ops-alerts.log`, состояние:
 `/var/lib/vezdepost-ops-alerts/`. Тест: `bash docs/server-scripts/ops-alerts.spec.sh`.
+
+Связь с Telegram проверяет сторож `docs/server-scripts/56-telegram-link-watchdog.sh`
+(таймер `vezdepost-telegram-link.timer`, раз в 5 минут, из контейнера). После двух
+неудач подряд он перезапускает `udp2raw-tg-client`, если через туннель не отвечает
+никто, и не больше четырёх раз за один сбой. Состояние: `vezdepost-telegram-link status`.
+Ставится отдельно, после «да» FedrBodr. Устройство, учение и откат:
+`docs/superpowers/specs/2027-01-02-telegram-link-watchdog-design.md`.
 
 Серверные алерты `deploy/check-alerts.sh` (бот `TELEGRAM_TOKEN`) и off-box
 watchdog `.github/workflows/vezdepost-uptime-watchdog.yml` (secret

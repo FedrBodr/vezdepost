@@ -285,8 +285,16 @@ test_silent_link_watchdog_is_reported_once() {
   echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
 
   LINK_TIMER=1 run_alerts || fail 'run after a reboot failed'
-  [[ -e "$CASE/link/pulse" && ! -e "$CASE/message" ]] || fail 'no pulse yet: the count starts now'
+  [[ ! -e "$CASE/link/pulse" && ! -e "$CASE/message" ]] || fail 'no pulse yet: the count starts now, the pulse is not ours'
+  touch -t 202001010000 "$CASE/state/link-no-pulse"
+  LINK_TIMER=1 run_alerts || fail 'run without a pulse failed'
+  assert_contains 'Сторож связи с Telegram' "$(message)" 'a pulse that never came is reported'
+  rm -f "$CASE/message"
+  LINK_TIMER=1 run_alerts || fail 'next run failed'
+  [[ ! -e "$CASE/message" ]] || fail 'reported only once, and it is no recovery'
+  run_alerts || fail 'run without the watchdog failed'
 
+  mkdir -p "$CASE/link"
   touch -t 202001010000 "$CASE/link/pulse"
   if LINK_TIMER=1 CURL_REPLY='{"ok":false}' run_alerts; then fail 'failed delivery must exit non-zero'; fi
   rm -f "$CASE/message"

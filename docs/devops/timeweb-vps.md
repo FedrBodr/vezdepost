@@ -80,6 +80,14 @@ the box stays reachable and the other providers are untouched.
 Verify after any change: host IPv4 → `302`, and the container check above
 prints a status code instead of `TIMEOUT`.
 
+The tunnel can go silent while systemd calls it `active` (2026-12-16, 16 hours).
+`docs/server-scripts/56-telegram-link-watchdog.sh` checks Telegram from the
+container every 5 minutes and restarts only the transport, `udp2raw-tg-client`.
+Look first: `vezdepost-telegram-link status`. If that does not help:
+`systemctl restart awg-quick@tg` (drops LinkedIn and Meta connections for some
+seconds). Before any work on the tunnel stop the watchdog:
+`systemctl stop vezdepost-telegram-link.timer vezdepost-telegram-link.service`.
+
 Meta (Instagram, partly Facebook) has the same problem since 2027-01: TCP
 connects, TLS goes silent. `docs/server-scripts/53-meta-egress-tunnel.sh` sends
 only the postiz network's Meta traffic into the same tunnel. Look first:

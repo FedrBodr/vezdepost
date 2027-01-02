@@ -30,6 +30,8 @@ TRIES=3
 PAUSES=(0 3600 10800 21600)
 STABLE_AFTER=3600
 RECOVERY_SECONDS=90
+# an older failure is not the previous check: the watchdog was stopped in between
+IN_A_ROW=900
 
 ROOT=${LINK_WATCHDOG_ROOT:-} # tests only
 UNIT=vezdepost-telegram-link
@@ -49,7 +51,8 @@ note() {
   local line
   line="$(date -u +%Y-%m-%dT%H:%M:%SZ) $*"
   echo "$line"
-  { echo "$line" >>"$LOG"; } 2>/dev/null || true
+  LOGGED=yes
+  { echo "$line" >>"$LOG"; } 2>/dev/null || LOGGED=
 }
 event() { note "ALERT: $*"; }
 
@@ -60,10 +63,18 @@ drop() {
   local name
   for name in "$@"; do rm -f "${STATE:?}/${name:?}"; done
 }
-report() { # kind, text: once per kind
-  [ "$(get reported)" != "$1" ] || return 0
+since() { # file with a time: seconds passed
+  local at
+  at=$(get "$1")
+  echo $(($(date +%s) - ${at:-0}))
+}
+report() { # kind, text: once per kind until the link is back
+  local kinds
+  kinds=$(get reported)
+  ! grep -qxF "$1" <<<"$kinds" || return 0
   event "$2"
-  put reported "$1"
+  # not in the log: ops-alerts.sh will not see it, so say it again next time
+  [ -z "$LOGGED" ] || put reported "$kinds"$'\n'"$1"
 }
 
 # --- probes: any HTTP status is an answer ----------------------------------
@@ -71,7 +82,7 @@ is_code() { [[ "$1" =~ ^[1-5][0-9][0-9]$ ]]; }
 container_alive() { timeout -k 5 10 docker exec "$CONTAINER" true >/dev/null 2>&1; }
 via_container() {
   timeout -k 5 15 docker exec "$CONTAINER" node -e '
-    fetch(process.argv[1], { redirect: "manual", signal: AbortSignal.timeout(5000) })
+    fetch(process.argv[1], { redirect: "manual", signal: AbortSignal.timeout(8000) })
       .then((r) => r.status, () => "000")
       .then((code) => { console.log(code); process.exit(); });
   ' "$1" 2>/dev/null || true
@@ -124,7 +135,7 @@ restart_wrapper() { # attempt number; returns 2 when script 53 is at work
   exec 9>&-
 }
 repair() { # since when
-  local attempts last pause waited until rc=0
+  local attempts pause waited until rc=0
   if ! wrapped; then
     report unwrapped "Telegram не отвечает с $1 UTC: через туннель не отвечает никто. Интерфейса $IFACE нет или он работает без $WRAPPER, поэтому сам не чиню. Посмотреть: awg show $IFACE. Поднять: systemctl start awg-quick@$IFACE"
     return
@@ -135,11 +146,10 @@ repair() { # since when
     report gave-up "Telegram не отвечает с $1 UTC: перезапуски туннеля ($attempts) не помогли, больше не перезапускаю. Нужен человек: проверить узел в ЕС, затем systemctl restart awg-quick@$IFACE"
     return
   fi
-  last=$(get last-attempt)
   pause=${PAUSES[$attempts]}
-  waited=$(($(date +%s) - ${last:-0}))
+  waited=$(since last-attempt)
   if [ "$waited" -lt "$pause" ]; then
-    report tunnel "Telegram не отвечает с $1 UTC: туннель опять не пропускает трафик вскоре после перезапуска. Следующая попытка через $(((pause - waited + 59) / 60)) мин. Не ждать: systemctl restart $WRAPPER"
+    report tunnel "Telegram не отвечает с $1 UTC: туннель снова не пропускает трафик. Следующая попытка через $(((pause - waited + 59) / 60)) мин. Не ждать: systemctl restart $WRAPPER"
     return
   fi
   restart_wrapper $((attempts + 1)) || rc=$?
@@ -153,7 +163,7 @@ repair() { # since when
     fi
     sleep 5
   done
-  report tunnel "Telegram не отвечает с $1 UTC: туннель не пропускает трафик, перезапуск $WRAPPER не помог. Повторю с паузами 1, 3 и 6 часов. Можно вручную (на несколько секунд прервёт LinkedIn и Meta): systemctl restart awg-quick@$IFACE"
+  report tunnel "Telegram не отвечает с $1 UTC: туннель не пропускает трафик, перезапуск $WRAPPER не помог. Повторю с паузами 1, 3 и 6 часов. Если за 10 минут связь не вернётся, можно вручную (на несколько секунд прервёт LinkedIn и Meta): systemctl restart awg-quick@$IFACE"
 }
 
 # --- one check -------------------------------------------------------------
@@ -170,22 +180,25 @@ check_alert_path() {
   fi
 }
 link_is_up() {
-  local last
   [ ! -f "$STATE/reported" ] || event "Telegram снова отвечает. Не отвечал с $(get bad) UTC"
   drop bad reported
-  last=$(get last-attempt)
-  if [ -n "$last" ] && [ $(($(date +%s) - last)) -ge "$STABLE_AFTER" ]; then
+  if [ ! -f "$STATE/good-since" ]; then
+    put good-since "$(date +%s)"
+  elif [ "$(since good-since)" -ge "$STABLE_AFTER" ]; then
     drop attempts last-attempt
   fi
   check_alert_path
 }
 link_is_down() {
-  local since
+  local since first=
+  drop good-since
   since=$(get bad)
-  if [ -z "$since" ]; then
+  if [ -z "$since" ] || { [ ! -f "$STATE/reported" ] && [ "$(since failed-at)" -gt "$IN_A_ROW" ]; }; then
+    first=yes
     put bad "$(date -u +'%d.%m %H:%M')"
-    return
   fi
+  put failed-at "$(date +%s)"
+  [ -z "$first" ] || return 0
   case $(culprit) in
     container) report container "Telegram не отвечает с $since UTC: туннель работает, не работает сеть контейнера $CONTAINER. Туннель не трогаю" ;;
     dns) report dns "Telegram не отвечает с $since UTC: сервер не находит его адрес, сбой DNS. Туннель не трогаю" ;;
@@ -233,7 +246,7 @@ uninstall() {
   systemctl disable --now "$UNIT.timer" 2>/dev/null || true
   systemctl stop "$UNIT.service" 2>/dev/null || true
   rm -f "${SELF:?}" "${UNIT_DIR:?}/${UNIT:?}.service" "${UNIT_DIR:?}/${UNIT:?}.timer"
-  drop pulse bad reported attempts last-attempt ipv6-bad ipv6-down
+  drop pulse bad failed-at good-since reported attempts last-attempt ipv6-bad ipv6-down
   rmdir "$STATE" 2>/dev/null || true
   systemctl daemon-reload
   echo "TELEGRAM_LINK_REMOVED the tunnel was not touched, the log stays in $LOG"
@@ -267,6 +280,7 @@ AccuracySec=1s
 [Install]
 WantedBy=timers.target
 UNIT_EOF
+  drop pulse # an old one proves nothing
   if systemctl daemon-reload && systemctl start "$UNIT.service" && [ -f "$STATE/pulse" ] &&
     systemctl enable "$UNIT.timer" && systemctl restart "$UNIT.timer"; then
     echo 'TELEGRAM_LINK_OK checked every 5 minutes'
