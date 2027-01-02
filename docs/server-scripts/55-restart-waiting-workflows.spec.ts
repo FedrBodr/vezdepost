@@ -1,10 +1,12 @@
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { isBillingEnabled } from '@gitroom/helpers/utils/is.billing.enabled';
 
-const { restartPosts, restartRefreshes, readArgs } = createRequire(
-  join(process.cwd(), 'package.json')
-)('./docs/server-scripts/55-restart-waiting-workflows.cjs');
+const { restartPosts, restartRefreshes, readArgs, billingEnabled } =
+  createRequire(join(process.cwd(), 'package.json'))(
+    './docs/server-scripts/55-restart-waiting-workflows.cjs'
+  );
 
 const HOUR = 60 * 60 * 1000;
 const now = Date.parse('2027-01-10T12:00:00Z');
@@ -344,6 +346,30 @@ describe('token refreshes', () => {
     await expect(restartRefreshes(deps())).resolves.toMatchObject({
       restarted: 1,
     });
+  });
+});
+
+describe('an installation with subscriptions', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    [{}, false],
+    [{ BILLING_PROVIDER: ' ' }, false],
+    [{ BILLING_PROVIDER: 'other' }, true],
+    [{ STRIPE_PUBLISHABLE_KEY: 'pk' }, true],
+    [{ STRIPE_SECRET_KEY: 'sk' }, true],
+  ])('%j is told the way the application does', (env, expected) => {
+    for (const name of [
+      'BILLING_PROVIDER',
+      'STRIPE_PUBLISHABLE_KEY',
+      'STRIPE_SECRET_KEY',
+    ]) {
+      vi.stubEnv(name, (env as Record<string, string>)[name]);
+    }
+    expect(billingEnabled()).toBe(expected);
+    expect(billingEnabled()).toBe(isBillingEnabled());
   });
 });
 

@@ -338,6 +338,13 @@ function readArgs(argv) {
   return { mode: positionals[0], before, batch, pause, apply: values.apply };
 }
 
+// The same as isBillingEnabled of the application, which the image of an older
+// version does not have
+const billingEnabled = () =>
+  !!process.env.BILLING_PROVIDER?.trim() ||
+  !!process.env.STRIPE_PUBLISHABLE_KEY ||
+  !!process.env.STRIPE_SECRET_KEY;
+
 async function main() {
   let args;
   try {
@@ -349,7 +356,7 @@ async function main() {
     return 2;
   }
   // A new start checks the subscription at once, not on the date of the post
-  if (process.env.STRIPE_SECRET_KEY) {
+  if (billingEnabled()) {
     console.error('Not made for an installation with subscriptions');
     return 2;
   }
@@ -418,7 +425,7 @@ async function main() {
   }
 }
 
-module.exports = { restartPosts, restartRefreshes, readArgs };
+module.exports = { restartPosts, restartRefreshes, readArgs, billingEnabled };
 
 // "node -" has no file name; the tests load it as a module
 if (module.id === '[stdin]' || require.main === module) {
