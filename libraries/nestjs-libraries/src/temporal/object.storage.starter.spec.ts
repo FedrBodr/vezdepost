@@ -27,6 +27,7 @@ describe('ObjectStorageStarter', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it('starts one process for the installation, without RUN_CRON', async () => {
@@ -55,11 +56,35 @@ describe('ObjectStorageStarter', () => {
     expect(start).not.toHaveBeenCalled();
   });
 
-  it('does not stop the orchestrator when Temporal does not answer', async () => {
-    const { starter } = createStarter(
-      vi.fn().mockRejectedValue(new Error('unavailable'))
-    );
-    vi.spyOn((starter as any)._logger, 'error').mockReturnValue(undefined);
-    await expect(starter.onApplicationBootstrap()).resolves.toBeUndefined();
+  it('tries again when Temporal is not up yet, and does not hold the start', async () => {
+    vi.useFakeTimers();
+    const start = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValue(undefined);
+    const { starter } = createStarter(start);
+    const error = vi
+      .spyOn((starter as any)._logger, 'error')
+      .mockReturnValue(undefined);
+    await starter.onApplicationBootstrap();
+    expect(start).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(start).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(start).toHaveBeenCalledTimes(3);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('gives up after a while and says so, also without a client', async () => {
+    vi.useFakeTimers();
+    const starter = new ObjectStorageStarter({ client: undefined } as any);
+    const error = vi
+      .spyOn((starter as any)._logger, 'error')
+      .mockReturnValue(undefined);
+    await starter.onApplicationBootstrap();
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

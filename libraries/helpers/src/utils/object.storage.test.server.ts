@@ -22,6 +22,8 @@ export async function startObjectStorage() {
   const state: {
     // answers instead of the storage when it returns true
     intercept?: (req: IncomingMessage, res: ServerResponse) => boolean;
+    // runs before the storage looks at the request; "drop" hangs up instead
+    beforeAnswer?: (method: string, key: string) => unknown;
     // the body has arrived, the object is not there yet
     beforeStore?: (key: string, body: Buffer) => unknown;
     // the object is there, the answer has not been sent
@@ -39,6 +41,10 @@ export async function startObjectStorage() {
     );
     requests.push({ method: req.method!, key, url, headers: req.headers });
     if (state.intercept?.(req, res)) return;
+    if ((await state.beforeAnswer?.(req.method!, key)) === 'drop') {
+      req.socket.destroy();
+      return;
+    }
 
     if (req.method === 'PUT') {
       const chunks: Buffer[] = [];
@@ -80,7 +86,10 @@ export async function startObjectStorage() {
 
     if (url.searchParams.get('list-type') === '2') {
       const prefix = url.searchParams.get('prefix') || '';
-      const after = url.searchParams.get('continuation-token') || '';
+      const after =
+        url.searchParams.get('continuation-token') ||
+        url.searchParams.get('start-after') ||
+        '';
       const found = [...objects.keys()]
         .filter((name) => name.startsWith(prefix) && name > after)
         .sort();

@@ -302,6 +302,24 @@ test_transfer_that_has_stopped() {
   [[ ! -e "$CASE/message" ]] || fail 'the mode has just been set'
 }
 
+test_transfer_that_cannot_be_checked() {
+  setup_case transfer-broken
+  echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
+  transfer_state copy 1 '{}'
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$CASE/bin/node"
+  chmod +x "$CASE/bin/node"
+  run_alerts || fail 'run failed'
+  [[ ! -e "$CASE/message" ]] || fail 'one failed check is not an alert'
+  run_alerts || fail 'run failed'
+  assert_contains 'не удалось проверить два раза подряд' "$(message)" 'two in a row are'
+  rm -f "$CASE/message"
+  run_alerts || fail 'run failed'
+  [[ ! -e "$CASE/message" ]] || fail 'reported only once'
+  rm "$CASE/bin/node"
+  run_alerts || fail 'run failed'
+  assert_contains 'снова в порядке' "$(message)" 'recovery reported'
+}
+
 test_transfer_is_silent_when_off() {
   setup_case transfer-off
   echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
@@ -315,6 +333,11 @@ test_transfer_is_silent_when_off() {
   transfer_state cpoy 500 '{"mode":"Непонятное значение"}'
   run_alerts || fail 'run with a wrong mode failed'
   assert_contains 'Непонятное значение' "$(message)" 'a wrong mode is reported'
+
+  rm -f "$CASE/message" "$CASE/state/transfer-alerts"
+  : > "$CASE/transfer/mode"
+  run_alerts || fail 'run with an empty mode failed'
+  assert_contains 'Непонятное значение' "$(message)" 'an empty mode is a wrong one'
 }
 
 test_missing_chat_fails_without_sending() {
@@ -398,6 +421,7 @@ test_meta_egress_check_is_limited_in_time
 test_meta_egress_is_silent_when_not_in_use
 test_transfer_troubles_are_reported_once_and_recovery
 test_transfer_that_has_stopped
+test_transfer_that_cannot_be_checked
 test_transfer_is_silent_when_off
 test_missing_chat_fails_without_sending
 echo 'ops-alerts.spec.sh: all tests passed'

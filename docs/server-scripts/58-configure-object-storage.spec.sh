@@ -97,6 +97,30 @@ refuse 'a key with a quote' quote "${ANSWERS/YCsecret/YC\'secret}"
 refuse 'a key with a dollar' dollar "${ANSWERS/YCsecret/YC\$secret}"
 TRIAL_STATUS=1 refuse 'keys that failed the trial' trial "$ANSWERS"
 COMPOSE_CONFIG='' refuse 'an old compose file' compose "$ANSWERS"
+refuse 'a name that only begins as this machine' local "${ANSWERS/https:\/\/storage.example.test/http://127.0.0.1.example.test}"
+
+# Every run keeps its own copy of the previous .env.
+new_case copies
+run_case "$ANSWERS" || fail 'first run'
+sleep 1
+run_case $'\n\n\n\n\n' || fail 'second run'
+copies=("$CASE/repo"/.env.bak-object-storage-*)
+[[ ${#copies[@]} == 2 && "$(cat "${copies[0]}")" == "$START_ENV" && "$(cat "${copies[1]}")" == "$WRITTEN" ]] ||
+  fail "the copies of .env: ${copies[*]}"
+[[ $(file_mode "${copies[0]}") == 600 ]] || fail 'the copy of .env is not 600'
+
+# No space for the copy: nothing is changed and no half of it is left.
+new_case full
+cat > "$TMP_DIR/bin/cp" <<'STUB'
+#!/usr/bin/env bash
+printf 'half' > "${@: -1}"
+exit 1
+STUB
+chmod +x "$TMP_DIR/bin/cp"
+if run_case "$ANSWERS"; then fail 'a failed copy of .env looks like a success'; fi
+rm "$TMP_DIR/bin/cp"
+[[ "$(cat "$CASE/repo/.env")" == "$START_ENV" ]] || fail 'a failed copy changed .env'
+[[ -z "$(find "$CASE/repo" -name '.env.*')" ]] || fail 'a half of the copy is left'
 
 if [[ -n "${OBJECT_STORAGE_TEST_ENDPOINT:-}" ]]; then
   bucket="trial-$(date +%s)"
@@ -105,11 +129,27 @@ if [[ -n "${OBJECT_STORAGE_TEST_ENDPOINT:-}" ]]; then
     "$OBJECT_STORAGE_TEST_ENDPOINT" "$bucket")
   real() { printf '%s\n' "$OBJECT_STORAGE_TEST_ENDPOINT" us-east-1 "$bucket" minio-user "$1"; }
   new_case real
-  REAL_TRIAL=1 ALLOW_HTTP=1 run_case "$(real minio-password)"$'\n' || fail "real trial: $(cat "$CASE/output")"
+  REAL_TRIAL=1 run_case "$(real minio-password)"$'\n' || fail "real trial: $(cat "$CASE/output")"
   new_case real-wrong
-  if REAL_TRIAL=1 ALLOW_HTTP=1 run_case "$(real minio-password-wrong)"$'\n'; then fail 'a wrong key passed'; fi
+  if REAL_TRIAL=1 run_case "$(real minio-password-wrong)"$'\n'; then fail 'a wrong key passed'; fi
   grep -q 'write' "$CASE/output" || fail 'does not say which step has failed'
   if grep -q 'minio-password' "$CASE/output"; then fail 'the key was printed'; fi
+  # a bucket that is open to everybody: refused, and the trial file is emptied
+  s3() {
+    (cd "$SCRIPT_DIR/../.." && AWS_ACCESS_KEY_ID=minio-user AWS_SECRET_ACCESS_KEY=minio-password node -e '
+      const s = require("@aws-sdk/client-s3");
+      const c = new s.S3Client({ endpoint: process.argv[1], region: "us-east-1", forcePathStyle: true });
+      const Bucket = process.argv[2];
+      (async () => {
+        if (process.argv[3] === "open") await c.send(new s.PutBucketPolicyCommand({ Bucket, Policy: JSON.stringify({ Version: "2012-10-17", Statement: [{ Effect: "Allow", Principal: "*", Action: "s3:GetObject", Resource: `arn:aws:s3:::${Bucket}/*` }] }) }));
+        else console.log((await c.send(new s.ListObjectsV2Command({ Bucket }))).Contents.filter((o) => o.Size).length);
+      })();' "$OBJECT_STORAGE_TEST_ENDPOINT" "$bucket" "$1")
+  }
+  s3 open
+  new_case real-open
+  if REAL_TRIAL=1 run_case "$(real minio-password)"$'\n'; then fail 'an open bucket passed'; fi
+  grep -q 'open to everybody' "$CASE/output" || fail "no reason: $(cat "$CASE/output")"
+  [[ "$(s3 count)" == 0 ]] || fail 'a trial file with a content is left'
   echo 'the trial of the keys ran against a real storage'
 fi
 
