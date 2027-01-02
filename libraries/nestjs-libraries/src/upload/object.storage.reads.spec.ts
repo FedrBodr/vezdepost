@@ -6,12 +6,15 @@ import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import {
   reportObjectFailure,
   reportObjectRead,
+  reportObjectRequest,
 } from '@gitroom/helpers/utils/object.storage';
 import {
-  countServedBytes,
+  countServed,
   flushObjectReads,
   objectReadsKey,
+  redisDeadline,
   secondsUntilServed,
+  servedKey,
   syncObjectReads,
 } from './object.storage.reads';
 
@@ -28,7 +31,13 @@ describe('bytes read from the object storage', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2027-01-31T10:00:00Z'));
     for (const period of ['2027-01', '2027-01-31', '2027-02', '2027-02-01']) {
-      for (const name of ['', 'failures:', 'refused:', 'stopped:']) {
+      for (const name of [
+        '',
+        'requests:',
+        'failures:',
+        'refused:',
+        'stopped:',
+      ]) {
         await ioRedis.del(objectReadsKey(name + period));
       }
     }
@@ -43,10 +52,10 @@ describe('bytes read from the object storage', () => {
   it('adds up what was read, for the day and for the month', async () => {
     reportObjectRead(100);
     reportObjectRead(20);
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(1_000);
     await syncObjectReads(file);
     expect(saved()).toMatchObject({
-      updatedAt: '2027-01-31T10:00:10.000Z',
+      updatedAt: '2027-01-31T10:00:01.000Z',
       day: '2027-01-31',
       dayBytes: 120,
       month: '2027-01',
@@ -66,6 +75,88 @@ describe('bytes read from the object storage', () => {
       month: '2027-02',
       monthBytes: 7,
     });
+  });
+
+  it('counts the requests too', async () => {
+    reportObjectRequest();
+    reportObjectRequest();
+    await flushObjectReads();
+    await syncObjectReads(file);
+    expect(saved()).toMatchObject({ dayRequests: 2, dayBytes: 0 });
+  });
+
+  it('starts the day and the month anew, and only when they change', async () => {
+    reportObjectRead(100);
+    await flushObjectReads();
+    await syncObjectReads(file);
+    vi.setSystemTime(new Date('2027-01-31T23:59:59Z'));
+    await syncObjectReads(file);
+    expect(saved()).toMatchObject({ dayBytes: 100, monthBytes: 100 });
+    vi.setSystemTime(new Date('2027-02-01T00:00:00Z'));
+    await syncObjectReads(file);
+    expect(saved()).toMatchObject({
+      day: '2027-02-01',
+      dayBytes: 0,
+      month: '2027-02',
+      monthBytes: 0,
+    });
+    vi.setSystemTime(new Date('2027-02-02T00:00:00Z'));
+    reportObjectRead(5);
+    await flushObjectReads();
+    await syncObjectReads(file);
+    vi.setSystemTime(new Date('2027-02-03T00:00:00Z'));
+    await syncObjectReads(file);
+    expect(saved()).toMatchObject({ dayBytes: 0, monthBytes: 5 });
+  });
+
+  it('keeps the bytes of the day they were read in', async () => {
+    vi.setSystemTime(new Date('2027-01-31T23:59:59.900Z'));
+    reportObjectRead(100);
+    vi.setSystemTime(new Date('2027-02-01T00:00:00.100Z'));
+    await flushObjectReads();
+    await syncObjectReads(file);
+    expect(saved()).toMatchObject({ dayBytes: 0, monthBytes: 0 });
+    await expect(ioRedis.get(objectReadsKey('2027-01-31'))).resolves.toBe(
+      '100'
+    );
+  });
+
+  it.each([
+    ['fails', () => Promise.reject(new Error('READONLY'))],
+    ['stays silent', () => new Promise(() => undefined)],
+  ])('keeps the bytes for later when Redis %s', async (_name, answer) => {
+    const error = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const incrby = vi
+      .spyOn(ioRedis, 'incrby')
+      .mockImplementation(answer as any);
+    reportObjectRead(100);
+    await vi.advanceTimersByTimeAsync(1_000 + redisDeadline.ms);
+    expect(error).toHaveBeenCalled();
+    incrby.mockRestore();
+    // and comes back to them by itself
+    await vi.advanceTimersByTimeAsync(1_000);
+    await syncObjectReads(file);
+    expect(saved()).toMatchObject({ dayBytes: 100, monthBytes: 100 });
+  });
+
+  it('does not hold the start of the app when Redis is silent', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(ioRedis, 'get').mockImplementation(
+      () => new Promise(() => undefined) as any
+    );
+    const synced = syncObjectReads(file);
+    await vi.waitFor(() => expect(ioRedis.get).toHaveBeenCalled());
+    await vi.advanceTimersByTimeAsync(redisDeadline.ms);
+    await expect(synced).resolves.toBeUndefined();
+  });
+
+  it('never leaves a counter without an end', async () => {
+    const name = `endless-${Math.random()}`;
+    await ioRedis.set(servedKey('address', name), 5);
+    await countServed('address', name, 1);
+    await expect(ioRedis.ttl(servedKey('address', name))).resolves.toBe(86_400);
   });
 
   it('goes on counting after Redis was emptied', async () => {
@@ -114,14 +205,14 @@ describe('bytes read from the object storage', () => {
   it('counts the refusals of the storage', async () => {
     reportObjectFailure(503);
     reportObjectFailure();
-    await vi.advanceTimersByTimeAsync(0);
+    await flushObjectReads();
     await syncObjectReads(file);
     expect(saved()).toMatchObject({ failures: 2, refused: 0 });
 
     // the key was revoked, or the account is not paid
     reportObjectFailure(403);
     reportObjectFailure(401);
-    await vi.advanceTimersByTimeAsync(0);
+    await flushObjectReads();
     await syncObjectReads(file);
     expect(saved()).toMatchObject({ failures: 4, refused: 2 });
   });
@@ -133,13 +224,11 @@ describe('bytes read from the object storage', () => {
     'stops one %s for a day after %i GB and nobody else',
     async (kind, limit) => {
       const name = `${kind}-${Math.random()}`;
-      await expect(countServedBytes(kind, name, limit * GB)).resolves.toBe(
-        false
-      );
+      await expect(countServed(kind, name, limit * GB)).resolves.toBe(false);
       await expect(secondsUntilServed(kind, name)).resolves.toBe(0);
 
       vi.setSystemTime(new Date('2027-01-31T20:00:00Z'));
-      await expect(countServedBytes(kind, name, 1)).resolves.toBe(true);
+      await expect(countServed(kind, name, 1)).resolves.toBe(true);
       await expect(secondsUntilServed(kind, name)).resolves.toBe(86_400);
       await expect(secondsUntilServed(kind, 'other')).resolves.toBe(0);
       await syncObjectReads(file);
@@ -147,7 +236,7 @@ describe('bytes read from the object storage', () => {
 
       // what was still on its way does not make it longer
       vi.setSystemTime(new Date('2027-01-31T21:00:00Z'));
-      await expect(countServedBytes(kind, name, 1)).resolves.toBe(true);
+      await expect(countServed(kind, name, 1)).resolves.toBe(true);
       await expect(secondsUntilServed(kind, name)).resolves.toBe(82_800);
 
       vi.setSystemTime(new Date('2027-02-01T20:00:01Z'));
@@ -158,7 +247,7 @@ describe('bytes read from the object storage', () => {
   it('takes the limits of an address and a file from the settings', async () => {
     vi.stubEnv('OBJECT_STORAGE_ADDRESS_DAILY_GB', '1');
     vi.stubEnv('OBJECT_STORAGE_FILE_DAILY_GB', '2');
-    await expect(countServedBytes('address', 'a', GB + 1)).resolves.toBe(true);
-    await expect(countServedBytes('file', 'f', GB + 1)).resolves.toBe(false);
+    await expect(countServed('address', 'a', GB + 1)).resolves.toBe(true);
+    await expect(countServed('file', 'f', GB + 1)).resolves.toBe(false);
   });
 });

@@ -88,6 +88,12 @@ export const onObjectRead = (listener: (bytes: number) => void) => {
   onRead = listener;
 };
 export const reportObjectRead = (bytes: number) => onRead?.(bytes);
+// So is every request, also for a file that is not there
+let onRequest: (() => void) | undefined;
+export const onObjectRequest = (listener: () => void) => {
+  onRequest = listener;
+};
+export const reportObjectRequest = () => onRequest?.();
 
 // And so is whoever warns that the storage fails. 401 and 403: not our key
 let onFailure: ((status?: number) => void) | undefined;

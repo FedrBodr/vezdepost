@@ -39,6 +39,7 @@ import {
   objectStorageKey,
   reportObjectFailure,
   reportObjectRead,
+  reportObjectRequest,
   signObjectUrl,
 } from './object.storage';
 
@@ -178,7 +179,9 @@ async function readObject<T>(
   options: MediaSourceOptions,
   read: (url: string, options: MediaSourceOptions) => Promise<T>
 ): Promise<T> {
-  return read(await signObjectUrl(method, key), {
+  const url = await signObjectUrl(method, key);
+  reportObjectRequest();
+  return read(url, {
     bodyTimeoutMs: OBJECT_BODY_TIMEOUT_MS,
     headerTimeoutMs: OBJECT_HEADER_TIMEOUT_MS,
     ...options,
@@ -264,19 +267,22 @@ async function withObjectStream<T>(
   consume: (source: MediaSourceStream) => Promise<T>
 ): Promise<T> {
   let consuming = false;
+  let left = false;
   let broken: Error | undefined;
   // whatever the reader makes of a broken download, it is known here
   const watched = async function* (stream: Readable) {
     try {
       yield* stream;
     } catch (error) {
+      // closed by us, because the reader needs no more of it
+      if (left) return;
       broken = toObjectError(error);
       throw broken;
     }
   };
   try {
     return await readObject('GET', key, options, (url, limits) =>
-      read(url, limits, ({ stream, size, status, headers }) => {
+      read(url, limits, async ({ stream, size, status, headers }) => {
         if (size === 0) throw new InvalidMediaSourceError();
         consuming = true;
         // the same as from the disk, nothing else of the storage is passed on
@@ -285,14 +291,23 @@ async function withObjectStream<T>(
           const value = headers.get(name);
           if (value) described.set(name, value);
         }
-        return consume({
-          stream: Readable.from(watched(stream)),
-          size,
-          finalUrl: key,
-          status,
-          headers: described,
-          local: false,
-        });
+        const body = Readable.from(watched(stream));
+        // A reader can be gone by the time the download breaks, when the
+        // platform answers early. Without a listener that ends the process.
+        body.on('error', () => undefined);
+        try {
+          return await consume({
+            stream: body,
+            size,
+            finalUrl: key,
+            status,
+            headers: described,
+            local: false,
+          });
+        } finally {
+          left = true;
+          body.destroy();
+        }
       })
     );
   } catch (error) {

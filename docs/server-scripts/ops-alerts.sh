@@ -18,6 +18,7 @@ LOG=${LOG:-/var/log/vezdepost-ops-alerts.log}
 # written by the backend once a minute (object.storage.reads.ts)
 OBJECT_READS_FILE=${OBJECT_READS_FILE:-/var/lib/docker/volumes/postiz-app_postiz-config/_data/object-storage/reads.json}
 OBJECT_READS_DAY_GB=20
+OBJECT_REQUESTS_DAY=30000
 OBJECT_FAILURES=5
 STUCK_MINUTES=15
 MAX_TEXT=3900
@@ -162,6 +163,7 @@ elif [[ ${#storage_missing[@]} -eq 0 ]]; then
   reads_day=$(storage_read day)
   reads_month=$(storage_read month)
   day_bytes=$(storage_read dayBytes)
+  day_requests=$(storage_read dayRequests)
   month_bytes=$(storage_read monthBytes)
   month_limit=$(storage_read monthLimitBytes)
   storage_failures=$(storage_read failures)
@@ -170,6 +172,9 @@ elif [[ ${#storage_missing[@]} -eq 0 ]]; then
   if [[ -n "$month_limit" ]]; then
     if [[ $day_bytes -gt $((OBJECT_READS_DAY_GB * gb)) ]]; then
       storage_alert "day $reads_day" "⚠️ $reads_day: за сутки из хранилища файлов прочитано $((day_bytes / gb)) ГБ, обычно меньше $OBJECT_READS_DAY_GB"
+    fi
+    if [[ $day_requests -gt $OBJECT_REQUESTS_DAY ]]; then
+      storage_alert "requests $reads_day" "⚠️ $reads_day: запросов к хранилищу файлов за сутки: $day_requests, обычно меньше $OBJECT_REQUESTS_DAY. Запросы платные"
     fi
     for percent in 100 80 50; do
       [[ $((month_bytes * 100)) -ge $((month_limit * percent)) ]] || continue

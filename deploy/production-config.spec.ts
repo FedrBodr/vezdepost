@@ -167,6 +167,7 @@ describe('production configuration', () => {
     for (const [name, value] of [
       ['MONTHLY_READ_GB', 170],
       ['ADDRESS_DAILY_GB', 10],
+      ['ADDRESS_DAILY_REQUESTS', 10000],
       ['FILE_DAILY_GB', 20],
     ]) {
       const variable = `OBJECT_STORAGE_${name}`;
