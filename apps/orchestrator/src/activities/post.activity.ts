@@ -20,6 +20,7 @@ import {
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { authorizeMediaSource } from '@gitroom/helpers/utils/media.source';
+import { ObjectStorageUnavailableError } from '@gitroom/helpers/utils/object.storage';
 import {
   collectPublicationMediaSourcePaths,
   collectPublicationThreadMediaSourcePaths,
@@ -51,6 +52,11 @@ import {
   BadBody,
   Disconnect,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
+
+// How long a post waits for the storage of its files before the platform is
+// called; a file can also come back to the disk in the meantime.
+const STORAGE_WAIT_MS = 5 * 60 * 1000;
+const STORAGE_RETRY_MS = 10_000;
 
 // Drops fields the workflow and downstream activities never read — biggest wins are `error` (grows per retry) and `childrenPost` (Prisma side-loads it on every recursive row).
 function slimPost(post: any) {
@@ -229,9 +235,16 @@ export class PostActivity {
       if (typeof providerIdentifier !== 'string' || !providerIdentifier) {
         throw new Error('Invalid publication integration');
       }
+      // A storage that does not answer says nothing about the file, and an
+      // error here would end the workflow. The files are checked once more right
+      // before they are sent.
       return await this.resolveAndAuthorizePublicationThreadMedia(
         providerIdentifier,
-        posts
+        posts,
+        (path) =>
+          authorizeMediaSource(path).catch((error) => {
+            if (!(error instanceof ObjectStorageUnavailableError)) throw error;
+          })
       );
     } catch (error) {
       if (!isDeterministicPublicationMediaError(error)) throw error;
@@ -399,16 +412,46 @@ export class PostActivity {
     return postNow;
   }
 
+  // Repeats what only reads the files while their storage does not answer. Runs
+  // before the platform is called, so a repeat never publishes anything twice.
+  private async waitForStorage<T>(
+    providerIdentifier: string,
+    deadline: number,
+    read: () => Promise<T>
+  ): Promise<T> {
+    for (;;) {
+      try {
+        return await read();
+      } catch (error) {
+        if (!(error instanceof ObjectStorageUnavailableError)) throw error;
+        if (Date.now() + STORAGE_RETRY_MS > deadline) {
+          throw new BadBody(
+            providerIdentifier,
+            JSON.stringify({ error: error.message }),
+            Buffer.from('{}'),
+            'We could not read the media for this post, so it was not published'
+          );
+        }
+      }
+      await timer(STORAGE_RETRY_MS);
+    }
+  }
+
   private async preparePostDetails(
     integration: Integration,
     posts: Post[],
     provider: SocialProvider
   ): Promise<PostDetails[]> {
-    const preflightedPosts =
-      await this.resolveAndAuthorizePublicationThreadMedia(
+    const deadline = Date.now() + STORAGE_WAIT_MS;
+    const withStorage = <T>(read: () => Promise<T>) =>
+      this.waitForStorage(integration.providerIdentifier, deadline, read);
+
+    const preflightedPosts = await withStorage(() =>
+      this.resolveAndAuthorizePublicationThreadMedia(
         integration.providerIdentifier,
         posts
-      );
+      )
+    );
 
     const newPosts = await this._postService.updateTags(
       integration.organizationId,
@@ -459,16 +502,14 @@ export class PostActivity {
           settings,
           media: normalizedMedia,
         });
-        await Promise.all(
-          sourcePaths.map((path) => authorizeMediaSource(path))
+        await withStorage(() =>
+          Promise.all(sourcePaths.map((path) => authorizeMediaSource(path)))
         );
 
         const analysis = await analyze(normalizedMedia);
         const media = provider.convertToJPEG
-          ? ((await this._postService.updateMedia(
-              post.id,
-              normalizedMedia,
-              true
+          ? ((await withStorage(() =>
+              this._postService.updateMedia(post.id, normalizedMedia, true)
             )) as MediaContent[])
           : normalizedMedia;
 
@@ -490,7 +531,12 @@ export class PostActivity {
 
   private async resolveAndAuthorizePublicationThreadMedia<
     T extends { settings?: string | null; image?: string | null }
-  >(providerIdentifier: string, posts: readonly T[]): Promise<T[]> {
+  >(
+    providerIdentifier: string,
+    posts: readonly T[],
+    authorize: (path: string) => Promise<void> = (path) =>
+      authorizeMediaSource(path)
+  ): Promise<T[]> {
     const resolvedPosts = await Promise.all(
       posts.map(async (post) => {
         const media = parsePublicationMediaSources(post.image);
@@ -506,7 +552,7 @@ export class PostActivity {
       providerIdentifier,
       posts: resolvedPosts,
     });
-    await Promise.all(sourcePaths.map((path) => authorizeMediaSource(path)));
+    await Promise.all(sourcePaths.map((path) => authorize(path)));
     return resolvedPosts;
   }
 

@@ -14,6 +14,7 @@ import {
   withMediaSourceRange,
   withMediaSourceStream,
 } from '@gitroom/helpers/utils/media.source';
+import { ObjectStorageUnavailableError } from '@gitroom/helpers/utils/object.storage';
 import {
   SAFE_REMOTE_IMAGE_FETCH_BODY_TIMEOUT_MS,
   SAFE_REMOTE_IMAGE_FETCH_MAX_BYTES,
@@ -28,8 +29,10 @@ import { pipeline } from 'stream/promises';
 
 // media.source bounds every remote read with idle and body deadlines and
 // reports a stalled transfer with one of these messages; undici's own
-// TimeoutError covers the header phase.
+// TimeoutError covers the header phase. A storage of ours that did not answer is
+// the same case: nothing is wrong with the file.
 const isReadTimeout = (err: any) =>
+  err instanceof ObjectStorageUnavailableError ||
   err?.name === 'TimeoutError' ||
   err?.cause?.name === 'TimeoutError' ||
   /aborted by (idle )?timeout|body download timeout|timed out/i.test(
