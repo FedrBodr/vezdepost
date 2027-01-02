@@ -29,7 +29,8 @@ const technical = [
   /^postiz$/,
   /^postiz-(store|media-|encode)$/,
   /^postiz\.heartbeatDetails$/,
-  /^postiz:$/,
+  // names the purpose of a derived key
+  /^postiz:[a-z-]*$/,
   // the service name in the metadata of payments
   /^gitroom$/,
   // the name of an installation that is not general, we do not run one
@@ -79,16 +80,6 @@ const texts: [file: string, text: string, reason: string][] = [
     text,
     'never shown: officialConnectorsAvailable is false, checked below',
   ]),
-  [
-    'apps/frontend/src/components/layout/chrome.extension.component.tsx',
-    'chromewebstore.google.com/detail/postiz/cidhffagahknaeodkplfbcpfeielnkjl',
-    'the Postiz extension, waits for a decision (WOK-1192)',
-  ],
-  [
-    'apps/frontend/src/components/launches/add.provider.component.tsx',
-    'chromewebstore.google.com/detail/postiz/cidhffagahknaeodkplfbcpfeielnkjl',
-    'the Postiz extension, waits for a decision (WOK-1192)',
-  ],
   [
     'apps/frontend/src/components/oauth/self.hosted.component.tsx',
     'https://postiz.example.com',

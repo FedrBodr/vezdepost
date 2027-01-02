@@ -1208,7 +1208,6 @@
   "developer": "Developer",
   "invite_link": "Send Invite Link to a customer to add channel",
   "extension_not_available": "The browser extension is not installed. You need to install it before connecting this channel.",
-  "install_extension": "Install Extension",
   "chrome_extension_warning_intro": "This channel connects via the browser extension. Please be aware of the following:",
   "chrome_extension_warning_tos": "Using a browser extension to interact with a platform may violate its terms of service and could result in your account being suspended or banned.",
   "chrome_extension_warning_unstable": "This method is not as reliable as native integrations and may experience random disconnections.",
