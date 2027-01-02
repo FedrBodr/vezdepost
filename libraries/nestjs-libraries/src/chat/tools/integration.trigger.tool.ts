@@ -10,6 +10,7 @@ import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/in
 import { RefreshToken } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { checkAuth } from '@gitroom/nestjs-libraries/chat/auth.context';
+import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 
 @Injectable()
@@ -102,9 +103,10 @@ export class IntegrationTriggerTool implements AgentToolInterface {
         let refreshed = false;
         while (true) {
           try {
+            const opened = AuthService.openIntegration(getIntegration);
             // @ts-ignore
             const load = await integrationProvider[inputData.methodName](
-              getIntegration.token,
+              opened.token,
               inputData.dataSchema.reduce(
                 (all: Record<string, string>, current: { key: string; value: string }) => ({
                   ...all,
@@ -113,7 +115,7 @@ export class IntegrationTriggerTool implements AgentToolInterface {
                 {} as Record<string, string>
               ),
               getIntegration.internalId,
-              getIntegration
+              opened
             );
 
             return { output: load };

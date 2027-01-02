@@ -24,7 +24,7 @@ const dbUser = {
 };
 
 const setup = () => {
-  const users = { getUserById: vi.fn(async () => ({ ...dbUser })) };
+  const users = { getUserById: vi.fn(async (id: string) => ({ ...dbUser, id })) };
   const orgs = {
     getOrgsByUserId: vi.fn(async () => [
       { id: 'org-1', apiKey: 'key', users: [{ disabled: false }] },
@@ -61,7 +61,8 @@ const run = async (req: any) => {
   return { req, next };
 };
 
-const sessionToken = () => AuthChecker.signSessionJWT({ ...dbUser });
+const sessionToken = (id = dbUser.id) =>
+  AuthChecker.signSessionJWT({ ...dbUser, id });
 
 describe('AuthMiddleware session tokens', () => {
   beforeEach(() => {
@@ -81,6 +82,28 @@ describe('AuthMiddleware session tokens', () => {
       expect(req.user.password).toBeUndefined();
       expect(req.org.id).toBe('org-1');
     }
+  });
+
+  it('reads the cookie before the header', async () => {
+    const { req, next } = await run(
+      request(sessionToken('user-1'), {
+        via: 'cookie',
+        headers: { auth: sessionToken('user-2') },
+      })
+    );
+    expect(next).toHaveBeenCalled();
+    expect(req.user.id).toBe('user-1');
+  });
+
+  it('does not look at the header when there is a cookie', async () => {
+    const { req, next } = await run(
+      request(sessionToken(), {
+        via: 'cookie',
+        headers: { auth: 'not-a-jwt' },
+      })
+    );
+    expect(next).toHaveBeenCalled();
+    expect(req.user.id).toBe('user-1');
   });
 
   const rejected: Array<[string, () => string]> = [
@@ -192,6 +215,16 @@ describe('AuthMiddleware cross-site requests', () => {
         via: 'cookie',
         method: 'POST',
         headers: { 'sec-fetch-site': 'cross-site' },
+      })
+    );
+  });
+
+  it('checks a cookie POST that also has the header', async () => {
+    await forbidden(
+      request(sessionToken(), {
+        via: 'cookie',
+        method: 'POST',
+        headers: { auth: sessionToken(), origin: 'https://evil.example' },
       })
     );
   });

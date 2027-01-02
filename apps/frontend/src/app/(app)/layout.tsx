@@ -6,12 +6,13 @@ import 'react-tooltip/dist/react-tooltip.css';
 import '@copilotkit/react-ui/styles.css';
 import LayoutContext from '@gitroom/frontend/components/layout/layout.context';
 import { ReactNode } from 'react';
-import { Plus_Jakarta_Sans } from 'next/font/google';
+import { jakartaSans } from '@gitroom/frontend/components/layout/fonts/jakarta.font';
 import PlausibleProvider from 'next-plausible';
 import clsx from 'clsx';
 import { VariableContextComponent } from '@gitroom/react/helpers/variable.context';
 import { Fragment } from 'react';
 import UtmSaver from '@gitroom/helpers/utils/utm.saver';
+import { isBillingEnabled } from '@gitroom/helpers/utils/is.billing.enabled';
 import { DubAnalytics } from '@gitroom/frontend/components/layout/dubAnalytics';
 import { FacebookComponent } from '@gitroom/frontend/components/layout/facebook.component';
 import { MetrikaComponent } from '@gitroom/frontend/components/layout/metrika.component';
@@ -21,16 +22,10 @@ import { HtmlComponent } from '@gitroom/frontend/components/layout/html.componen
 import Script from 'next/script';
 import { ChangeDirClient } from '@gitroom/frontend/components/new-layout/change.dir.client';
 
-const jakartaSans = Plus_Jakarta_Sans({
-  weight: ['600', '500'],
-  style: ['normal', 'italic'],
-  subsets: ['latin'],
-});
-
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const language = await getRequestLanguage();
   const direction = getLanguageDirection(language);
-  const Plausible = !!process.env.STRIPE_PUBLISHABLE_KEY
+  const Plausible = !!process.env.PLAUSIBLE_DOMAIN
     ? PlausibleProvider
     : Fragment;
   return (
@@ -41,10 +36,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         <link rel="icon" type="image/png" sizes="120x120" href="/favicon-120.png" />
         <link rel="icon" type="image/png" href="/favicon.png" />
         <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-        {!!process.env.DATAFAST_WEBSITE_ID && (
+        {!!process.env.DATAFAST_WEBSITE_ID && !!process.env.DATAFAST_DOMAIN && (
           <Script
             data-website-id={process.env.DATAFAST_WEBSITE_ID}
-            data-domain="postiz.com"
+            data-domain={process.env.DATAFAST_DOMAIN}
             src="https://datafa.st/js/script.js"
             strategy="afterInteractive"
           />
@@ -63,7 +58,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           plontoKey={process.env.NEXT_PUBLIC_POLOTNO!}
           stripeClient={process.env.STRIPE_PUBLISHABLE_KEY!}
           isChatBase={!!process.env.CHATBASE_TOKEN}
-          billingEnabled={!!process.env.STRIPE_PUBLISHABLE_KEY}
+          billingEnabled={isBillingEnabled()}
           discordUrl={process.env.NEXT_PUBLIC_DISCORD_SUPPORT!}
           frontEndUrl={process.env.FRONTEND_URL!}
           isGeneral={!!process.env.IS_GENERAL}
@@ -74,7 +69,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           cloudflareUrl={process.env.CLOUDFLARE_BUCKET_URL || ''}
           mainUrl={process.env.MAIN_URL || ''}
           mcpUrl={process.env.MCP_URL}
-          dub={!!process.env.STRIPE_PUBLISHABLE_KEY}
+          dub={!!process.env.DUB_REFER_DOMAIN}
           facebookPixel={process.env.NEXT_PUBLIC_FACEBOOK_PIXEL!}
           telegramBotName={process.env.TELEGRAM_BOT_NAME!}
           maxBotName={process.env.MAX_BOT_NAME!}
@@ -113,12 +108,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           <SentryComponent>
             {/*<SetTimezone />*/}
             <HtmlComponent />
-            <DubAnalytics />
+            <DubAnalytics referDomain={process.env.DUB_REFER_DOMAIN} />
             <FacebookComponent />
             <MetrikaComponent counterId={process.env.YANDEX_METRIKA_ID} />
-            <Plausible
-              domain={!!process.env.IS_GENERAL ? 'postiz.com' : 'gitroom.com'}
-            >
+            <Plausible domain={process.env.PLAUSIBLE_DOMAIN!}>
               <LayoutContext>
                 <UtmSaver />
                 {children}

@@ -56,13 +56,17 @@ const request = (role: Role, ...sections: Sections[]) => {
   } as any);
 };
 
+beforeEach(() => {
+  vi.stubEnv('BILLING_PROVIDER', '');
+  vi.stubEnv('STRIPE_PUBLISHABLE_KEY', '');
+  vi.stubEnv('STRIPE_SECRET_KEY', '');
+});
 afterEach(() => vi.unstubAllEnvs());
 
 describe.each(['', 'false', 'true'])(
   'without billing, DISABLE_REGISTRATION="%s"',
   (closed) => {
     beforeEach(() => {
-      vi.stubEnv('STRIPE_PUBLISHABLE_KEY', '');
       vi.stubEnv('DISABLE_REGISTRATION', closed);
     });
 

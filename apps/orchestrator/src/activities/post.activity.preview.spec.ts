@@ -120,6 +120,8 @@ const preview = (identifier: string, html: string, paths: string[] = []) =>
   );
 
 beforeEach(() => {
+  vi.stubEnv('BILLING_PROVIDER', '');
+  vi.stubEnv('STRIPE_PUBLISHABLE_KEY', '');
   vi.stubEnv('STRIPE_SECRET_KEY', '');
   vi.stubEnv('TELEGRAM_TOKEN', 'test-token');
   callTelegramApi.mockReset();

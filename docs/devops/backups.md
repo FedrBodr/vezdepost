@@ -41,6 +41,13 @@ Pipeline: `docker exec postiz-postgres pg_dump -U postiz-user postiz-db-local | 
   socket path exceeds the ~104-char limit) — generate into the default keyring
   or a short path.
 
+- **Channel credentials have a key of their own**, `INTEGRATION_SECRETS_KEYS`. A
+  restored database needs the key that was in use on the day of the backup, and
+  the `JWT_SECRET` of the same server; the application names the missing
+  fingerprint and does not start. Keep both in the password manager and out of
+  the backups: a file backup has to skip `.env` and `.env.*`, the configuration
+  scripts leave `.env.bak-*` copies there.
+
 ---
 
 ## Restore (needs the private key)

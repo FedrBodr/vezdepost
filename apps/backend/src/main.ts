@@ -18,10 +18,18 @@ import { SubscriptionExceptionFilter } from '@gitroom/backend/services/auth/perm
 import { PostValidationExceptionFilter } from '@gitroom/backend/api/routes/posts.validation.exception';
 import { HttpExceptionFilter } from '@gitroom/nestjs-libraries/services/exception.filter';
 import { ConfigurationChecker } from '@gitroom/helpers/configuration/configuration.checker';
+import { PaymentProviderManager } from '@gitroom/nestjs-libraries/services/payment/payment.provider.manager';
 import { startMcp } from '@gitroom/nestjs-libraries/chat/start.mcp';
+import { checkIntegrationSecrets } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.secrets.service';
 import { oauthAppsConfigIssues } from '@gitroom/nestjs-libraries/database/prisma/oauth/oauth.service';
 
 async function start() {
+  // With a wrong key every publication and token refresh would fail
+  await checkIntegrationSecrets().catch((err) => {
+    console.error(`Not starting: ${err?.message || err}`);
+    process.exit(1);
+  });
+
   const app = await NestFactory.create(AppModule, {
     rawBody: true,
     cors: {
@@ -59,6 +67,8 @@ async function start() {
       ],
     },
   });
+
+  app.get(PaymentProviderManager, { strict: false }).checkSettings();
 
   await startMcp(app);
 

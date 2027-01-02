@@ -236,4 +236,15 @@ describe('proxy entry for a signed-out phone', () => {
     expect(await setCookie('/auth', '')).toBeUndefined();
     expect(await setCookie('/auth?loggedAuth=x', '')).toBeUndefined();
   });
+
+  it('reads the session only from the cookie and the header', async () => {
+    expect(await open('/launches?loggedAuth=x')).toBe(
+      '/auth/login?loggedAuth=x'
+    );
+    expect(await open('/auth/login?loggedAuth=x')).toBeNull();
+    expect(await open('/modal/dark/all?loggedAuth=x')).toBe(
+      '/auth/login-required'
+    );
+    expect(await open('/provider/x?loggedAuth=x')).toBeNull();
+  });
 });

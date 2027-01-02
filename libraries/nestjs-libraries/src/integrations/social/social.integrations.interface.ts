@@ -1,8 +1,13 @@
 import { Integration } from '@prisma/client';
+import type { Opened } from '@gitroom/helpers/auth/auth.service';
 import type {
   CapabilityRuntimeOverlay,
   ContentLimit,
 } from '@gitroom/helpers/utils/platform.capability.types';
+
+// What a provider gets: AuthService.openIntegration(integration), made right at
+// the call. The stored row is passed around and logged as it is.
+export type OpenedIntegration = Opened<Integration>;
 
 export interface ClientInformation {
   client_id: string;
@@ -41,7 +46,7 @@ export interface IAuthenticator {
   resolveReleaseId?(
     accessToken: string,
     releaseId: string,
-    integration: Integration,
+    integration: OpenedIntegration,
     settings: any,
     releaseURL: string
   ): Promise<
@@ -53,7 +58,7 @@ export interface IAuthenticator {
   releaseUrl?(
     accessToken: string,
     releaseId: string,
-    integration: Integration
+    integration: OpenedIntegration
   ): Promise<string | undefined>; // URL of a post the user connected by hand
   changeNickname?(
     id: string,
@@ -106,14 +111,14 @@ export interface ISocialMediaIntegration {
     id: string,
     accessToken: string,
     postDetails: PostDetails[],
-    integration: Integration
+    integration: OpenedIntegration
   ): Promise<PostResponse[]>; // Schedules a new post
 
   postPending?(
     id: string,
     accessToken: string,
     postDetails: PostDetails[],
-    integration: Integration
+    integration: OpenedIntegration
   ): Promise<PostResponse[]>; // Like `post`, but may return a `pending` response the workflow resolves via checkPostStatus / finalizePost
 
   comment?(
@@ -122,7 +127,7 @@ export interface ISocialMediaIntegration {
     lastCommentId: string | undefined,
     accessToken: string,
     postDetails: PostDetails[],
-    integration: Integration
+    integration: OpenedIntegration
   ): Promise<PostResponse[]>; // Schedules a new post
 }
 
@@ -226,7 +231,7 @@ export interface SocialProvider
   maxLength: (additionalSettings?: any, settings?: any) => number;
   capabilityMeasurement?: Pick<ContentLimit, 'unit' | 'counter'>;
   fetchCapabilityRuntime?(
-    integration: Integration,
+    integration: OpenedIntegration,
     settings?: unknown
   ): Promise<CapabilityRuntimeOverlay | undefined>;
   checkValidity(
@@ -237,7 +242,7 @@ export interface SocialProvider
   checkPostStatus(
     accessToken: string,
     pendingData: any,
-    integration: Integration
+    integration: OpenedIntegration
   ): Promise<PendingCheckResponse>;
   migrationMatch(
     auth: Pick<AuthTokenDetails, 'id' | 'username'>,
@@ -246,7 +251,7 @@ export interface SocialProvider
   finalizePost(
     accessToken: string,
     pendingData: any,
-    integration: Integration
+    integration: OpenedIntegration
   ): Promise<PendingCheckResponse>;
   isWeb3?: boolean;
   explicitEnableOnly?: boolean; // Hidden and unavailable until ENABLED_SOCIAL_INTEGRATIONS names it
@@ -269,7 +274,7 @@ export interface SocialProvider
     token: string,
     data: { query: string },
     id: string,
-    integration: Integration
+    integration: OpenedIntegration
   ) => Promise<
     | { id: string; label: string; image: string; doNotCache?: boolean }[]
     | { none: true }

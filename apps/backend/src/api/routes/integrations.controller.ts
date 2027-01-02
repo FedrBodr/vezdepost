@@ -29,11 +29,13 @@ import { CustomerNameDto } from '@gitroom/nestjs-libraries/dtos/integrations/cus
 import { IntegrationGroupDto } from '@gitroom/nestjs-libraries/dtos/integrations/integration.group.dto';
 import { PlugDto } from '@gitroom/nestjs-libraries/dtos/plugs/plug.dto';
 import {
+  describeError,
   Disconnect,
   RefreshToken,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 
 import { timer } from '@gitroom/helpers/utils/timer';
+import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { TelegramProvider } from '@gitroom/nestjs-libraries/integrations/social/telegram.provider';
 import { MaxProvider } from '@gitroom/nestjs-libraries/integrations/social/max.provider';
 import { TelegramStoriesProvider } from '@gitroom/nestjs-libraries/integrations/social/telegram.stories.provider';
@@ -238,10 +240,11 @@ export class IntegrationsController {
       throw new Error('Invalid integration');
     }
 
+    const { token } = AuthService.openIntegration(integration);
     const { url } = manager.changeProfilePicture
       ? await manager.changeProfilePicture(
           integration.internalId,
-          integration.token,
+          token,
           body.picture
         )
       : { url: '' };
@@ -249,7 +252,7 @@ export class IntegrationsController {
     const { name } = manager.changeNickname
       ? await manager.changeNickname(
           integration.internalId,
-          integration.token,
+          token,
           body.name
         )
       : { name: '' };
@@ -387,7 +390,7 @@ export class IntegrationsController {
     try {
       newList = (await this.functionIntegration(org, body)) || [];
     } catch (err) {
-      console.log(err);
+      console.log(describeError(err));
     }
 
     if (!Array.isArray(newList) && newList?.none) {
@@ -449,12 +452,13 @@ export class IntegrationsController {
     // @ts-ignore
     if (integrationProvider[body.name]) {
       try {
+        const opened = AuthService.openIntegration(getIntegration);
         // @ts-ignore
         const load = await integrationProvider[body.name](
-          getIntegration.token,
+          opened.token,
           body.data,
           getIntegration.internalId,
-          getIntegration
+          opened
         );
 
         return load;

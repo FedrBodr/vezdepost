@@ -34,13 +34,15 @@ import {
   rememberChatConnection,
   takeVerifiedChat,
 } from '@gitroom/nestjs-libraries/integrations/social/chat.connection.store';
+import { MaxUpdatesHub } from '@gitroom/nestjs-libraries/integrations/social/max.updates.hub';
 
 // Bot token is permanent (like Telegram's). Constructing with an unset token
 // must not throw at import time so other providers keep loading.
 const bot = new Bot(process.env.MAX_TOKEN || '');
 const frontendURL = process.env.FRONTEND_URL || 'http://localhost:5000';
-// The SDK fetch has no timeout; analytics must not hang the caller.
-const ANALYTICS_TIMEOUT_MS = 10000;
+// The SDK fetch has no timeout; analytics and the connection window must not
+// hang the caller.
+const REQUEST_TIMEOUT_MS = 10000;
 // dev.max.ru/docs-api/methods/POST/uploads: a video is up to 250 MB
 const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
 const VIDEO_TOO_LARGE =
@@ -67,7 +69,8 @@ export type MaxConnectionStatus =
   | 'max_error';
 
 export type MaxConnectionResult =
-  | { status: 'waiting'; lastChatId?: number }
+  // sentToDialog: the command came to the bot instead of the group or channel
+  | { status: 'waiting'; sentToDialog?: true }
   | { status: 'ready'; chatId: number }
   | {
       status: 'bot_not_admin' | 'missing_permissions';
@@ -80,10 +83,7 @@ type MaxMembership = {
   permissions?: string[] | null;
 };
 
-export const parseMaxConnectionMessage = (text?: string | null) => {
-  const match = text?.match(/^\/connect ([^\s]+)$/);
-  return match ? { nonce: match[1] } : null;
-};
+export { parseMaxConnectionMessage } from '@gitroom/nestjs-libraries/integrations/social/max.updates.hub';
 
 export const evaluateMaxPermissions = (
   member: MaxMembership
@@ -107,7 +107,8 @@ export const evaluateMaxPermissions = (
 export class MaxProvider extends SocialAbstract implements SocialProvider {
   constructor(
     private readonly botClient: Bot['api'] = bot.api,
-    private readonly connectionStore: KeyValueStore = redisKeyValueStore
+    private readonly connectionStore: KeyValueStore = redisKeyValueStore,
+    private readonly updatesHub = new MaxUpdatesHub(botClient, connectionStore)
   ) {
     super();
   }
@@ -164,10 +165,12 @@ export class MaxProvider extends SocialAbstract implements SocialProvider {
     nonce: string,
     chatId: number
   ): Promise<MaxConnectionResult> {
-    const [, membership] = await Promise.all([
-      this.botClient.getChat(chatId),
-      this.botClient.getChatMembership(chatId),
-    ]);
+    const [, membership] = await this.withTimeout(
+      Promise.all([
+        this.botClient.getChat(chatId),
+        this.botClient.getChatMembership(chatId),
+      ])
+    );
     const status = evaluateMaxPermissions(membership);
     const result: MaxConnectionResult =
       status === 'ready'
@@ -178,6 +181,7 @@ export class MaxProvider extends SocialAbstract implements SocialProvider {
   }
 
   async getBotId(query: {
+    /** Legacy client marker; ignored since updates are read through the hub. */
     id?: number;
     word: string;
     chatId?: number;
@@ -198,30 +202,21 @@ export class MaxProvider extends SocialAbstract implements SocialProvider {
         return await this.verifyConnection(query.word, query.chatId);
       }
 
-      const updates: any = await this.botClient.getUpdates(
-        ['message_created'],
-        query.id !== undefined ? { marker: query.id } : {}
+      // A command found earlier does not depend on this read of the queue.
+      const pollError = await this.updatesHub.poll().then(
+        () => undefined,
+        (error) => error || new Error('MAX updates are not available')
       );
-      const list: any[] = Array.isArray(updates)
-        ? updates
-        : updates?.updates || [];
-      const match = list.find((update) => {
-        const command = parseMaxConnectionMessage(update?.message?.body?.text);
-        return command?.nonce === query.word;
-      });
-      const chatId = match?.message?.recipient?.chat_id;
-
-      if (typeof chatId === 'number') {
+      const { chatId, sentToDialog } =
+        await this.updatesHub.findConnectionCommand(query.word);
+      if (chatId !== undefined) {
         return await this.verifyConnection(query.word, chatId);
       }
+      if (pollError) {
+        throw pollError;
+      }
 
-      const marker =
-        (!Array.isArray(updates) && updates?.marker) ||
-        list[list.length - 1]?.marker;
-      return {
-        status: 'waiting',
-        ...(typeof marker === 'number' ? { lastChatId: marker } : {}),
-      };
+      return { status: 'waiting', ...(sentToDialog ? { sentToDialog } : {}) };
     } catch (error) {
       console.error('Failed to verify MAX connection:', error);
       return { status: 'max_error' };
@@ -417,7 +412,7 @@ export class MaxProvider extends SocialAbstract implements SocialProvider {
         new Promise<never>((_, reject) => {
           timer = setTimeout(
             () => reject(new Error('MAX request timed out')),
-            ANALYTICS_TIMEOUT_MS
+            REQUEST_TIMEOUT_MS
           );
         }),
       ]);

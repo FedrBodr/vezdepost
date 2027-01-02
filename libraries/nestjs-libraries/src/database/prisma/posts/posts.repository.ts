@@ -15,6 +15,7 @@ import weekOfYear from 'dayjs/plugin/weekOfYear';
 import isSameOrAfter from 'dayjs/plugin/isSameOrAfter';
 import utc from 'dayjs/plugin/utc';
 import { v4 as uuidv4 } from 'uuid';
+import { redactForStorage } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { CreateTagDto } from '@gitroom/nestjs-libraries/dtos/posts/create.tag.dto';
 
 dayjs.extend(isoWeek);
@@ -530,15 +531,18 @@ export class PostsRepository {
   }
 
   async changeState(id: string, state: State, err?: any, body?: any) {
+    const error = !err
+      ? undefined
+      : typeof err === 'string'
+      ? redactForStorage(err)
+      : JSON.stringify(redactForStorage(err));
     const update = await this._post.model.post.update({
       where: {
         id,
       },
       data: {
         state,
-        ...(err
-          ? { error: typeof err === 'string' ? err : JSON.stringify(err) }
-          : {}),
+        ...(error ? { error } : {}),
       },
       include: {
         integration: {
@@ -553,11 +557,14 @@ export class PostsRepository {
       try {
         await this._errors.model.errors.create({
           data: {
-            message: typeof err === 'string' ? err : JSON.stringify(err),
+            message: error,
             organizationId: update.organizationId,
             platform: update.integration.providerIdentifier,
             postId: update.id,
-            body: typeof body === 'string' ? body : JSON.stringify(body),
+            body:
+              typeof body === 'string'
+                ? redactForStorage(body)
+                : JSON.stringify(redactForStorage(body)),
           },
         });
       } catch (err) {}

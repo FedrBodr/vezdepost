@@ -1032,12 +1032,59 @@ describe('tariffs on the landing and in the offer', () => {
     expect(card(language, 'free')).toMatch(channels(language, TARIFFS.free.channels));
     expect(card(language, 'free')).toMatch(postsPerMonth(language));
     for (const plan of ['plus', 'team'] as const) {
-      const { month, year } = TARIFFS[plan];
-      expect(amounts(card(language, plan)), plan).toEqual([month, year]);
       expect(card(language, plan), plan).toMatch(
         channels(language, TARIFFS[plan].channels)
       );
     }
+  });
+
+  // Decided on 2027-01-02: the year goes first. The sums come from the offer text.
+  it.each(languages)('puts the yearly price of the %s offer before the monthly one', (language) => {
+    const { document } = landing(language);
+    const [plusMonth, plusYear, teamMonth, teamYear] = amounts(offerPrice(language));
+    const plans = {
+      plus: { month: plusMonth, year: plusYear, large: [plusYear / 12, plusYear] },
+      team: { month: teamMonth, year: teamYear, large: [teamYear, Math.round(teamYear / 12)] },
+    };
+    for (const plan of ['plus', 'team'] as const) {
+      const { month, year, large } = plans[plan];
+      const tags = document.querySelectorAll(
+        `#pricing [data-plan="${plan}"] .price-tag`
+      );
+      expect(
+        amounts([...tags].map((tag) => normalize(tag.textContent)).join(' | ')),
+        plan
+      ).toEqual(large);
+      expect(amounts(card(language, plan)), plan).toEqual([
+        ...large,
+        month * 12 - year,
+        month,
+      ]);
+    }
+  });
+
+  it.each(languages)('promises on the %s cards only the refund the offer gives', (language) => {
+    const promise = {
+      ru: 'Откажетесь раньше — вернём деньги за неиспользованные дни. Условия возврата',
+      en: 'Cancel early and we will refund the unused days. Refund terms',
+    }[language];
+    const { document } = landing(language);
+    for (const plan of ['plus', 'team'] as const) {
+      const refund = document.querySelector(
+        `#pricing [data-plan="${plan}"] .price-refund`
+      );
+      expect(normalize(refund?.textContent), plan).toBe(promise);
+      expect(refund?.querySelector('a')?.getAttribute('href'), plan).toBe(
+        '/terms/#refund'
+      );
+    }
+    expect(
+      normalize(offer(language).document.querySelector('#refund')?.textContent)
+    ).toMatch(
+      language === 'ru'
+        ? /за неиспользованную часть оплаченного периода, рассчитанную пропорционально оставшимся дням/
+        : /the unused part of the paid period, calculated pro rata to the remaining days/
+    );
   });
 
   it.each(languages)('repeats the same prices and limits in the %s offer', (language) => {

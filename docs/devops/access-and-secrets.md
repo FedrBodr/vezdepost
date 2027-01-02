@@ -79,6 +79,29 @@ PR. Never force-push a shared deploy branch.
   `git filter-repo`, force-push to **every** remote, then **rotate the secret**
   at its source (the purge alone is not enough — assume it's compromised).
 
+### The key for channel credentials
+
+`INTEGRATION_SECRETS_KEYS` in the server `.env`: base64 of 32 bytes, the newest
+first when there are several. Each installation has its own, never copied.
+
+- **Create it** with `docs/server-scripts/53-configure-integration-key.sh`, run
+  by the owner in their own terminal. The key is shown once; the script goes on
+  only after it is pasted back from the password manager. An agent must not run
+  it: the key would end up in the chat.
+- **Two copies only:** the server `.env` and the password manager, with the
+  fingerprint (first 8 characters of SHA-256) and the date. Never next to the
+  database backups. Without both copies every channel has to be connected again.
+- **Without the variable** compose refuses to recreate `postiz`, the running
+  container stays. Other installations derive the key from `JWT_SECRET`.
+- **A broken or a foreign key** stops backend and orchestrator at the start:
+  `Not starting: INTEGRATION_SECRETS_KEYS: …` in `pm2 logs`. pm2 restarts them in
+  a circle, the pages open, the API answers 502, the readiness check fails and
+  autodeploy keeps retrying without rolling back. An older image checks the same
+  key, so the only cure is to put the right key back and recreate `postiz`.
+  Posts wait in the queue, channels stay connected.
+- **Count what is saved and how**, without values:
+  `ssh vezdepost 'bash -s' < docs/server-scripts/54-integration-secrets.sh`.
+
 ---
 
 ## Server-ops discipline (the meta-rule)

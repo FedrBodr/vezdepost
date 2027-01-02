@@ -58,3 +58,40 @@ export function resolveAppOwnedLocalUploadFilePath(
     return undefined;
   }
 }
+
+// Whether a public URL points at a file of our uploads: on this site, on one of
+// its previous addresses, or in the bucket. Says nothing about the file itself,
+// it may be deleted by now.
+export function isStoredUploadUrl(url: string): boolean {
+  const storages = [
+    process.env.FRONTEND_URL,
+    ...(process.env.UPLOAD_PREVIOUS_URLS || '').split(','),
+  ]
+    .map((site) => (site || '').trim().replace(/\/+$/, ''))
+    .filter((site) => URL.canParse(site))
+    .map((site) => `${site}/uploads`);
+  if (
+    process.env.STORAGE_PROVIDER === 'cloudflare' &&
+    process.env.CLOUDFLARE_BUCKET_URL
+  ) {
+    storages.push(process.env.CLOUDFLARE_BUCKET_URL.replace(/\/+$/, ''));
+  }
+
+  try {
+    const file = new URL(url);
+    if (!/^https?:$/.test(file.protocol) || file.username || file.password) {
+      return false;
+    }
+    return storages.some((storage) => {
+      const base = new URL(storage);
+      const folder = base.pathname.replace(/\/*$/, '/');
+      return (
+        file.host === base.host &&
+        file.pathname.startsWith(folder) &&
+        !!normalizedLocalMediaPath(file.pathname.slice(folder.length))
+      );
+    });
+  } catch {
+    return false;
+  }
+}

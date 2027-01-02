@@ -48,6 +48,10 @@ import type {
   ResolvedPlatformCapabilityV2,
 } from '@gitroom/helpers/utils/platform.capability.types';
 import type { Integration } from '@prisma/client';
+import {
+  AuthService,
+  SecretUnreadableError,
+} from '@gitroom/helpers/auth/auth.service';
 import { parseEnabledSocialIntegrations } from '@gitroom/nestjs-libraries/integrations/enabled.social.integrations';
 
 export const socialIntegrationList: Array<SocialAbstract & SocialProvider> = [
@@ -314,13 +318,16 @@ export class IntegrationManager {
         additionalSettings = [];
       }
     }
-    const runtimeOverlay =
+    const opened =
       integration && provider.fetchCapabilityRuntime
-        ? await provider.fetchCapabilityRuntime(
-            integration,
-            (settings ?? {}) as Readonly<Record<string, unknown>>
-          )
+        ? this.openForCapabilities(integration)
         : undefined;
+    const runtimeOverlay = opened
+      ? await provider.fetchCapabilityRuntime!(
+          opened,
+          (settings ?? {}) as Readonly<Record<string, unknown>>
+        )
+      : undefined;
 
     return resolvePlatformCapabilityV2({
       identifier: providerName,
@@ -336,6 +343,19 @@ export class IntegrationManager {
           : {}),
       },
     });
+  }
+
+  // The channel list asks for every channel at once: one that cannot be read
+  // keeps the default limits instead of failing the whole list
+  private openForCapabilities(integration: Integration) {
+    try {
+      return AuthService.openIntegration(integration);
+    } catch (err) {
+      if (err instanceof SecretUnreadableError) {
+        return undefined;
+      }
+      throw err;
+    }
   }
 
   getSocialIntegration(integration: string): SocialProvider {
