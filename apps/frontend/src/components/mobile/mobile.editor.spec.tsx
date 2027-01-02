@@ -343,6 +343,97 @@ describe('MobileEditor panel', () => {
     );
   });
 
+  const openSheet = () =>
+    fireEvent.click(screen.getByRole('button', { name: 'Ссылка' }));
+  const enter = (address: string) => {
+    fireEvent.change(screen.getByLabelText('Адрес ссылки'), {
+      target: { value: address },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Готово' }));
+  };
+
+  it.each([
+    ['https://old.ru', 'old.ru', 'https://old.ru', 'old.ru'],
+    ['https://old.ru/', 'old.ru', 'https://new.ru', 'https://new.ru'],
+  ])(
+    'the link %s shown as %s and set to %s reads %s',
+    async (href, was, next, is) => {
+      const { editor } = await setup(`<p><a href="${href}">${was}</a></p>`);
+      act(() => {
+        editor.commands.setTextSelection(3);
+      });
+      openSheet();
+      enter(next);
+      expect(editor.getText()).toBe(is);
+    }
+  );
+
+  it('links the same word when the text changes under the address field', async () => {
+    const { editor, onChange } = await setup();
+    act(() => {
+      editor.commands.setTextSelection({ from: 8, to: 11 });
+    });
+    openSheet();
+    act(() => {
+      editor.commands.deleteRange({ from: 1, to: 8 });
+    });
+    enter('vezdepost.ru');
+    expect(lastHtml(onChange)).toContain('href="https://vezdepost.ru">мир</a>');
+  });
+
+  it('closes the address field when the draft is replaced, and tells about it', async () => {
+    const onLinkSheet = vi.fn();
+    const props = { onChange: vi.fn(), onLinkSheet };
+    const { rerender } = render(
+      <MobileEditor html="<p>Привет мир</p>" {...props} />
+    );
+    await waitFor(() =>
+      expect(
+        (document.querySelector('.ProseMirror') as any)?.editor
+      ).toBeTruthy()
+    );
+    openSheet();
+    expect(onLinkSheet).toHaveBeenLastCalledWith(true);
+    rerender(<MobileEditor html="" {...props} />);
+    expect(screen.queryByLabelText('Адрес ссылки')).toBeNull();
+    expect(onLinkSheet).toHaveBeenLastCalledWith(false);
+  });
+
+  it('keeps the line being typed above everything on the keyboard', async () => {
+    const viewport = Object.assign(new EventTarget(), {
+      height: window.innerHeight - 300,
+      offsetTop: 0,
+    });
+    vi.stubGlobal('visualViewport', viewport);
+    const height = vi
+      .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+      .mockReturnValue(136);
+    try {
+      render(<MobileEditor html="" onChange={vi.fn()} dockOffset={180} />);
+      const dom = await waitFor(() => {
+        const found = document.querySelector('.ProseMirror') as any;
+        expect(found?.editor).toBeTruthy();
+        return found;
+      });
+      act(() => void dom.editor.emit('focus', { editor: dom.editor }));
+      const margin = () =>
+        dom.editor.view.someProp('scrollThreshold').bottom as number;
+      expect(margin()).toBeGreaterThanOrEqual(316);
+      // a phone on its side: no room for the panel, the line must not jump
+      act(() => {
+        viewport.height = 160;
+        viewport.dispatchEvent(new Event('resize'));
+      });
+      expect(margin()).toBeLessThanOrEqual(110);
+      expect(
+        screen.getByRole('toolbar').parentElement!.className
+      ).not.toContain('fixed');
+    } finally {
+      height.mockRestore();
+      vi.stubGlobal('visualViewport', undefined);
+    }
+  });
+
   it('sits on the publish button while the keyboard is open', async () => {
     const viewport = Object.assign(new EventTarget(), {
       height: window.innerHeight - 300,

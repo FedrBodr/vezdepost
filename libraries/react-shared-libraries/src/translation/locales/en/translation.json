@@ -1376,6 +1376,7 @@
   "mobile_schedule_queue": "Queue",
   "mobile_schedule_date": "Date",
   "mobile_date_hint": "Choose a date and time",
+  "mobile_finish_link": "Press \"Done\" at the link first",
   "mobile_result_now": "Sending: {{channels}}. The result is on the \"Posts\" tab",
   "mobile_result_queue": "Added to the queue: {{channels}}. The time is on the \"Posts\" tab",
   "mobile_result_date": "Scheduled for {{date}}: {{channels}}",

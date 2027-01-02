@@ -72,16 +72,20 @@ vi.mock('@gitroom/frontend/components/mobile/use.mobile.goal', () => ({
 // The rich editor has its own spec; here a textarea stands in for it and
 // reports what the editor would: one paragraph of HTML plus its plain text.
 vi.mock('@gitroom/frontend/components/mobile/mobile.editor', () => ({
-  MobileEditor: ({ html, onChange }: any) => (
-    <textarea
-      value={html.replace(/<[^>]+>/g, '')}
-      onChange={(event) =>
-        onChange({
-          html: event.target.value ? `<p>${event.target.value}</p>` : '',
-          text: event.target.value,
-        })
-      }
-    />
+  MobileEditor: ({ html, onChange, onLinkSheet }: any) => (
+    <>
+      <textarea
+        value={html.replace(/<[^>]+>/g, '')}
+        onChange={(event) =>
+          onChange({
+            html: event.target.value ? `<p>${event.target.value}</p>` : '',
+            text: event.target.value,
+          })
+        }
+      />
+      <button onClick={() => onLinkSheet(true)}>открыть ссылку</button>
+      <button onClick={() => onLinkSheet(false)}>закрыть ссылку</button>
+    </>
   ),
   textToEditorHtml: (text: string) => (text ? `<p>${text}</p>` : ''),
 }));
@@ -261,6 +265,24 @@ describe('MobilePostScreen', () => {
         screen.getByText('Запланировано на 05.01 18:30: Мой VK')
       ).toBeTruthy()
     );
+  });
+
+  it('does not send while an address of a link is being typed', () => {
+    renderScreen();
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'Привет' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Мой VK' }));
+    const publish = screen.getByRole('button', {
+      name: 'Опубликовать',
+    }) as HTMLButtonElement;
+    fireEvent.click(screen.getByText('открыть ссылку'));
+    expect(publish.disabled).toBe(true);
+    expect(
+      screen.getByText('Сначала нажмите «Готово» у ссылки')
+    ).toBeTruthy();
+    fireEvent.click(screen.getByText('закрыть ссылку'));
+    expect(publish.disabled).toBe(false);
   });
 
   it('keeps the publish button above the keyboard', () => {

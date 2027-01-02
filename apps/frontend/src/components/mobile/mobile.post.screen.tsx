@@ -103,6 +103,9 @@ export const MobilePostScreen: FC = () => {
   const docked = keyboard !== null;
   const [bar, setBar] = useState<HTMLDivElement | null>(null);
   const [barHeight, setBarHeight] = useState(0);
+  const [linkSheet, setLinkSheet] = useState(false);
+  // The preview hides the field and shows the post as it will go out.
+  const linkOpen = linkSheet && !preview;
   const [shareNotice, setShareNotice] = useState<string | null>(null);
   const initialised = useRef(false);
 
@@ -196,6 +199,8 @@ export const MobilePostScreen: FC = () => {
 
   const problem = uploading
     ? t('mobile_wait_for_files', 'Wait for the files to upload')
+    : linkOpen
+    ? t('mobile_finish_link', 'Press "Done" at the link first')
     : draftProblem(draft);
 
   if (isLoading) {
@@ -304,6 +309,7 @@ export const MobilePostScreen: FC = () => {
         <MobileEditor
           html={draft.html || ''}
           dockOffset={barHeight}
+          onLinkSheet={setLinkSheet}
           onChange={({ html, text }) =>
             setDraft((current) => ({ ...current, html, text }))
           }
@@ -393,7 +399,7 @@ export const MobilePostScreen: FC = () => {
         )}
         style={docked ? { bottom: keyboard } : undefined}
       >
-        {problem && (uploading || !result) && (
+        {problem && (uploading || linkOpen || !result) && (
           <div className="text-[13px] text-textItemBlur">{problem}</div>
         )}
         {serverError && (
@@ -422,7 +428,7 @@ export const MobilePostScreen: FC = () => {
           onPointerDown={(event) => event.preventDefault()}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => void send()}
-          disabled={!canSend}
+          disabled={!canSend || linkOpen}
           className="h-[52px] rounded-[12px] bg-btnPrimary text-btnText text-[16px] font-[600] disabled:opacity-50"
         >
           {sending

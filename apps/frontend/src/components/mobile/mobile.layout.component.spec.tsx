@@ -37,6 +37,7 @@ vi.mock('@gitroom/frontend/components/mobile/mobile.composer', () => ({
   MobileComposerProvider: ({ children }: any) => children,
 }));
 
+import { MobileEditor } from './mobile.editor';
 import { MobileLayoutComponent } from './mobile.layout.component';
 
 beforeEach(async () => {
@@ -49,9 +50,13 @@ it('changes the language of /m and marks it as chosen', async () => {
   render(
     <MobileLayoutComponent>
       <textarea defaultValue="черновик" />
+      <MobileEditor html="" onChange={vi.fn()} />
     </MobileLayoutComponent>
   );
-  const screenBefore = screen.getByRole('textbox');
+  const screenBefore = screen.getByDisplayValue('черновик');
+  await waitFor(() =>
+    expect(document.querySelector('[data-placeholder="Текст поста"]')).toBeTruthy()
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Сменить язык' }));
   await screen.findByRole('dialog', { name: 'Сменить язык' });
   fireEvent.click(document.querySelector('button[data-language="en"]')!);
@@ -59,7 +64,10 @@ it('changes the language of /m and marks it as chosen', async () => {
   expect(document.cookie).toContain('i18next=en');
   expect(document.cookie).toContain('i18next-source=chosen');
   // not mounted anew: what is being written stays
-  expect(screen.getByRole('textbox')).toBe(screenBefore);
+  expect(screen.getByDisplayValue('черновик')).toBe(screenBefore);
+  await waitFor(() =>
+    expect(document.querySelector('[data-placeholder="Post text"]')).toBeTruthy()
+  );
 });
 
 it('asks browsers not to translate /m', () => {

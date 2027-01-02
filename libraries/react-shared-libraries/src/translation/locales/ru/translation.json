@@ -1376,6 +1376,7 @@
   "mobile_schedule_queue": "В очередь",
   "mobile_schedule_date": "Дата",
   "mobile_date_hint": "Выберите дату и время",
+  "mobile_finish_link": "Сначала нажмите «Готово» у ссылки",
   "mobile_result_now": "Отправляем: {{channels}}. Результат на вкладке «Посты»",
   "mobile_result_queue": "Поставлено в очередь: {{channels}}. Время на вкладке «Посты»",
   "mobile_result_date": "Запланировано на {{date}}: {{channels}}",
