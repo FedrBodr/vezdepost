@@ -119,6 +119,8 @@ model User {
   sendFailureEmails     Boolean              @default(true)
   sendStreakEmails      Boolean              @default(true)
   sendOnboardingEmails  Boolean              @default(true)
+  // when the password or the sign-in details last changed
+  sessionsValidAfter    DateTime?
   oauthAuthorizations   OAuthAuthorization[]
 
   @@unique([email, providerName])

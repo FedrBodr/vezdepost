@@ -116,6 +116,7 @@ export class AuthMiddleware implements NestMiddleware {
           user = loadImpersonate.user;
           user.isSuperAdmin = true;
           delete user.password;
+          delete user.sessionsValidAfter;
 
           // eslint-disable-next-line @typescript-eslint/ban-ts-comment
           // @ts-expect-error
@@ -142,6 +143,7 @@ export class AuthMiddleware implements NestMiddleware {
       }
 
       delete user.password;
+      delete user.sessionsValidAfter;
       const organization = (
         await this._organizationService.getOrgsByUserId(user.id)
       ).filter((f) => !f.users[0].disabled);

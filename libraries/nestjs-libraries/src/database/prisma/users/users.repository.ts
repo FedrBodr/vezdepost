@@ -48,6 +48,8 @@ export class UsersRepository {
       activated: target.activated,
     };
 
+    const sessionsValidAfter = new Date();
+
     // (email, providerName) is unique and checked per-statement, so park the
     // current user on a throwaway email first, then fill each freed slot
     await this._transaction.model.$transaction([
@@ -57,11 +59,11 @@ export class UsersRepository {
       }),
       this._user.model.user.update({
         where: { id: target.id },
-        data: currentCredentials,
+        data: { ...currentCredentials, sessionsValidAfter },
       }),
       this._user.model.user.update({
         where: { id: current.id },
-        data: targetCredentials,
+        data: { ...targetCredentials, sessionsValidAfter },
       }),
     ]);
 
@@ -205,6 +207,7 @@ export class UsersRepository {
         account: null,
         pictureId: null,
         deletedAt: new Date(),
+        sessionsValidAfter: new Date(),
       },
     });
   }
@@ -217,7 +220,9 @@ export class UsersRepository {
       },
       data: {
         password: AuthService.hashPassword(password),
+        sessionsValidAfter: new Date(),
       },
+      select: { id: true },
     });
   }
 
