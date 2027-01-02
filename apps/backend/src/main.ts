@@ -18,6 +18,7 @@ import { SubscriptionExceptionFilter } from '@gitroom/backend/services/auth/perm
 import { PostValidationExceptionFilter } from '@gitroom/backend/api/routes/posts.validation.exception';
 import { HttpExceptionFilter } from '@gitroom/nestjs-libraries/services/exception.filter';
 import { ConfigurationChecker } from '@gitroom/helpers/configuration/configuration.checker';
+import { PaymentProviderManager } from '@gitroom/nestjs-libraries/services/payment/payment.provider.manager';
 import { startMcp } from '@gitroom/nestjs-libraries/chat/start.mcp';
 import { oauthAppsConfigIssues } from '@gitroom/nestjs-libraries/database/prisma/oauth/oauth.service';
 
@@ -59,6 +60,8 @@ async function start() {
       ],
     },
   });
+
+  app.get(PaymentProviderManager, { strict: false }).checkSettings();
 
   await startMcp(app);
 

@@ -10,6 +10,7 @@ import {
   NotificationType,
 } from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
 import { Integration, Post, State } from '@prisma/client';
+import { isBillingEnabled } from '@gitroom/helpers/utils/is.billing.enabled';
 import { analyzePlatformContentV2 } from '@gitroom/helpers/utils/platform.content.analysis';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import {
@@ -183,7 +184,7 @@ export class PostActivity {
 
   @ActivityMethod()
   async getPost(orgId: string, postId: string) {
-    if (process.env.STRIPE_SECRET_KEY) {
+    if (isBillingEnabled()) {
       const subscription = await this._subscriptionService.getSubscription(
         orgId
       );
@@ -201,7 +202,7 @@ export class PostActivity {
 
   @ActivityMethod()
   async getPostsList(orgId: string, postId: string) {
-    if (process.env.STRIPE_SECRET_KEY) {
+    if (isBillingEnabled()) {
       const subscription = await this._subscriptionService.getSubscription(
         orgId
       );
@@ -354,7 +355,7 @@ export class PostActivity {
     // the ones on their own HTTP client (x, youtube, bluesky) are still
     // narrowed down to the step they hung on.
     setHeartbeatDetails('subscription lookup');
-    if (process.env.STRIPE_SECRET_KEY) {
+    if (isBillingEnabled()) {
       const subscription = await this._subscriptionService.getSubscription(
         integration.organizationId
       );

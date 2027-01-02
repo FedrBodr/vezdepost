@@ -130,6 +130,23 @@ Cookie без отметки осталась с прежних времён. `e
 `delete.dialog.ts`). Причина: раньше русский запасной текст видели и нерусские,
 а английский — русские. В тестах экранов `/m` тексты берутся из словаря `ru`.
 
+### Включена ли оплата (WOK-1190)
+
+- Сервер спрашивает `isBillingEnabled()` (`libraries/helpers/src/utils/is.billing.enabled.ts`),
+  интерфейс — `billingEnabled` из `useVariables()`. Ключи Stripe и `BILLING_PROVIDER` напрямую
+  не читаем: `is.billing.enabled.spec.ts` такую строку не пропустит и скажет, чем заменить.
+- Оплата включена, если задан `BILLING_PROVIDER` или любой ключ Stripe. Сейчас не задано
+  ничего, поэтому всё открыто. Что открывает и закрывает каждое место —
+  `billing.access.spec.ts`; новое место добавляем туда же.
+- Web-провайдера выбирает `BILLING_PROVIDER`, без него это Stripe. С неизвестным именем или
+  без нужной настройки backend и orchestrator не запускаются, причина в логе. Исправил
+  настройку — нужен `docker compose up -d`, `pm2 restart` новых переменных не видит.
+- Новый провайдер: класс с `@PaymentProvider`, регистрация в модуле, `missingSettings()` со
+  всем, без чего платёж не становится подпиской, включая секрет вебхука.
+- Plausible, DataFast и Dub от оплаты не зависят: `PLAUSIBLE_DOMAIN`, `DATAFAST_DOMAIN`
+  (вместе с `DATAFAST_WEBSITE_ID`), `DUB_REFER_DOMAIN`. Пусто — скрипта нет.
+- Спека: `docs/superpowers/specs/2027-01-01-billing-switch-design.md`.
+
 ### Видео с iPhone: MOV → MP4 (WOK-903)
 
 `/media/upload-simple` (`/m`) и `/media/upload-server` (обычный редактор,

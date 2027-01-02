@@ -232,6 +232,8 @@ const createHarness = (identifier: string) => {
 };
 
 beforeEach(() => {
+  vi.stubEnv('BILLING_PROVIDER', '');
+  vi.stubEnv('STRIPE_PUBLISHABLE_KEY', '');
   vi.stubEnv('STRIPE_SECRET_KEY', '');
   vi.stubEnv('TELEGRAM_TOKEN', 'test-token');
   vi.stubEnv('FRONTEND_URL', 'https://app.example');

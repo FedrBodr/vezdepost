@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PostActivity } from './post.activity';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import { resolvePlatformCapabilityV2 } from '@gitroom/helpers/utils/platform.capability.resolver';
@@ -64,9 +64,14 @@ const resolvedCapability = (
     ...(adapter ? { adapter } : {}),
   });
 
+beforeEach(() => {
+  vi.stubEnv('BILLING_PROVIDER', '');
+  vi.stubEnv('STRIPE_PUBLISHABLE_KEY', '');
+  vi.stubEnv('STRIPE_SECRET_KEY', '');
+});
+
 describe('PostActivity platform formatting', () => {
   it('passes registry-normalized Telegram content to the provider', async () => {
-    vi.stubEnv('STRIPE_SECRET_KEY', '');
     const provider = {
       post: vi.fn().mockResolvedValue([]),
       editor: 'html',
@@ -157,7 +162,6 @@ describe('PostActivity platform formatting', () => {
   ])(
     'passes safe escaped text to %s transport without activating it',
     async (identifier, expected) => {
-      vi.stubEnv('STRIPE_SECRET_KEY', '');
       const provider = {
         post: vi.fn().mockResolvedValue([]),
         editor: 'html',
@@ -216,7 +220,6 @@ describe('PostActivity platform formatting', () => {
   it.each(['post', 'comment'] as const)(
     'rejects a missing local media source before provider.%s invocation',
     async (method) => {
-      vi.stubEnv('STRIPE_SECRET_KEY', '');
       const mediaPath = '/var/postiz/uploads/missing-local.jpg';
       const provider = {
         post: vi.fn().mockResolvedValue([]),
@@ -276,7 +279,6 @@ describe('PostActivity platform formatting', () => {
   );
 
   it('authorizes ID-resolved complete-thread media before persistence, conversion, sibling preparation, or provider effects', async () => {
-    vi.stubEnv('STRIPE_SECRET_KEY', '');
     const unsafeThumbnail =
       'http://169.254.169.254/latest/meta-data/secondary.jpg';
     const integration = {
@@ -478,7 +480,6 @@ describe('PostActivity platform formatting', () => {
   });
 
   it('publishes tagless special characters unchanged', async () => {
-    vi.stubEnv('STRIPE_SECRET_KEY', '');
     const mentionFormat = vi.fn(() => '@mention');
     const provider = {
       post: vi.fn().mockResolvedValue([]),
@@ -538,7 +539,6 @@ describe('PostActivity platform formatting', () => {
   });
 
   it('passes mention-normalized posts and comments preserving raw URLs to transport', async () => {
-    vi.stubEnv('STRIPE_SECRET_KEY', '');
     const mentionFormat = vi.fn((idOrHandle: string) => `@${idOrHandle}`);
     const provider = {
       post: vi.fn().mockResolvedValue([]),
@@ -624,7 +624,6 @@ describe('PostActivity platform formatting', () => {
   });
 
   it('passes TikTok photo description as message while retaining structured title', async () => {
-    vi.stubEnv('STRIPE_SECRET_KEY', '');
     const provider = {
       post: vi.fn().mockResolvedValue([]),
       checkValidity: vi.fn().mockResolvedValue(true),
@@ -704,7 +703,6 @@ describe('PostActivity platform formatting', () => {
   it.each(['post', 'comment'] as const)(
     'blocks a deterministic violation before provider.%s',
     async (method) => {
-      vi.stubEnv('STRIPE_SECRET_KEY', '');
       const provider = {
         post: vi.fn().mockResolvedValue([]),
         comment: vi.fn().mockResolvedValue([]),
@@ -774,7 +772,6 @@ describe('PostActivity platform formatting', () => {
   );
 
   it('blocks deterministic content before optional media conversion/download', async () => {
-    vi.stubEnv('STRIPE_SECRET_KEY', '');
     const provider = {
       post: vi.fn().mockResolvedValue([]),
       editor: 'normal' as const,
@@ -838,7 +835,6 @@ describe('PostActivity platform formatting', () => {
   });
 
   it('analyzes a JPEG-converting post once while publishing its converted media', async () => {
-    vi.stubEnv('STRIPE_SECRET_KEY', '');
     const provider = {
       post: vi.fn().mockResolvedValue([]),
       editor: 'normal' as const,
@@ -914,7 +910,6 @@ describe('PostActivity platform formatting', () => {
   ] as const)(
     'rejects a %s %s media source before provider invocation',
     async (method, _kind, mediaPath) => {
-      vi.stubEnv('STRIPE_SECRET_KEY', '');
       const provider = {
         post: vi.fn().mockResolvedValue([]),
         comment: vi.fn().mockResolvedValue([]),
@@ -994,7 +989,6 @@ describe('PostActivity platform formatting', () => {
   )(
     'rejects unsafe %s %s before provider.%s invocation',
     async (providerIdentifier, field, method) => {
-      vi.stubEnv('STRIPE_SECRET_KEY', '');
       const unsafePath =
         'http://169.254.169.254/latest/meta-data/secondary.jpg';
       const settings =
@@ -1068,7 +1062,6 @@ describe('PostActivity platform formatting', () => {
   );
 
   it('rejects with the media authorization error when a required title is also missing', async () => {
-    vi.stubEnv('STRIPE_SECRET_KEY', '');
     const unsafePath = 'http://169.254.169.254/latest/meta-data/secondary.jpg';
     const settings = { thumbnail: { path: unsafePath } };
     const media = [
@@ -1149,7 +1142,6 @@ describe('PostActivity platform formatting', () => {
   ] as const)(
     'publishes with an authorized safe %s secondary source',
     async (providerIdentifier, settings, secondaryPath) => {
-      vi.stubEnv('STRIPE_SECRET_KEY', '');
       vi.stubEnv('FRONTEND_URL', 'https://app.example.test');
       vi.stubEnv('STORAGE_PROVIDER', 'local');
       vi.mocked(authorizeMediaSource).mockClear();
@@ -1215,7 +1207,6 @@ describe('PostActivity platform formatting', () => {
   );
 
   it('uses real updateMedia output to reject a forged TikTok video type', async () => {
-    vi.stubEnv('STRIPE_SECRET_KEY', '');
     const provider = {
       post: vi.fn().mockResolvedValue([]),
       checkValidity: vi.fn().mockResolvedValue(true),
@@ -1287,7 +1278,6 @@ describe('PostActivity platform formatting', () => {
   it.each(['post', 'comment'] as const)(
     'blocks provider %s when a TikTok conversion targets metadata media',
     async (method) => {
-      vi.stubEnv('STRIPE_SECRET_KEY', '');
       const provider = {
         post: vi.fn().mockResolvedValue([]),
         comment: vi.fn().mockResolvedValue([]),
