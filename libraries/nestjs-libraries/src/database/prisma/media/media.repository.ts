@@ -1,5 +1,9 @@
-import { PrismaRepository } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
+import {
+  PrismaRepository,
+  PrismaTransaction,
+} from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { Injectable } from '@nestjs/common';
+import { parse } from 'path';
 import { SaveMediaInformationDto } from '@gitroom/nestjs-libraries/dtos/media/save.media.information.dto';
 
 // A MOV that could not be converted is no media: only the uploader polling its
@@ -8,7 +12,10 @@ const FAILED_CONVERSION = { status: 'failed', name: { endsWith: '.mov' } };
 
 @Injectable()
 export class MediaRepository {
-  constructor(private _media: PrismaRepository<'media'>) {}
+  constructor(
+    private _media: PrismaRepository<'media'>,
+    private _transaction: PrismaTransaction
+  ) {}
 
   saveFile(org: string, fileName: string, filePath: string, originalName?: string) {
     return this._media.model.media.create({
@@ -57,6 +64,61 @@ export class MediaRepository {
         processingError: data.error || null,
       },
       select: { id: true, status: true },
+    });
+  }
+
+  // Deletes a media that is still processed and that no post uses; otherwise
+  // tells what is in the way. The first query has to be a write: it locks the
+  // row, so the end of the processing waits for the answer. After a mere read
+  // the processing could end in between, and a ready media would be deleted
+  cancelProcessing(
+    org: string,
+    media: { id: string; name: string },
+    error: string
+  ) {
+    return this._transaction.model.$transaction(async (tx) => {
+      const held = await tx.media.updateMany({
+        where: {
+          id: media.id,
+          organizationId: org,
+          deletedAt: null,
+          status: 'processing',
+        },
+        data: { updatedAt: new Date() },
+      });
+
+      // Comments of a thread are posts as well. The media is in the JSON of the
+      // attachments or of the settings (a cover), or its URL is in the text. The
+      // conversion changes the extension of the file, so it is left out
+      const used = await tx.post.findFirst({
+        where: {
+          organizationId: org,
+          deletedAt: null,
+          OR: [media.id, parse(media.name).name].flatMap((contains) => [
+            { image: { contains } },
+            { settings: { contains } },
+            { content: { contains } },
+          ]),
+        },
+        select: { id: true },
+      });
+      if (used) {
+        return 'used' as const;
+      }
+      if (!held.count) {
+        return 'finished' as const;
+      }
+
+      await tx.media.update({
+        where: { id: media.id, organizationId: org },
+        data: {
+          status: 'failed',
+          processingError: error,
+          deletedAt: new Date(),
+        },
+        select: { id: true },
+      });
+      return 'cancelled' as const;
     });
   }
 

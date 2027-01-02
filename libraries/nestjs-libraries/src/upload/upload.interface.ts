@@ -18,7 +18,8 @@ export interface IUploadProvider {
     mimetype: string,
     ext: string
   ): Promise<UploadedStream>;
-  removeFile(filePath: string): Promise<void>;
+  // False when the file was refused and is still there
+  removeFile(filePath: string): Promise<boolean>;
   // Presigned URLs handed to the media processor, which has no storage
   // credentials; only cloud storage can mint them
   signDownloadUrl?(fileName: string): Promise<string>;
