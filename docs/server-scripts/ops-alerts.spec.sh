@@ -238,6 +238,41 @@ test_meta_egress_is_silent_when_not_in_use() {
   [[ ! -e "$CASE/meta.calls" ]] || fail 'a deploy or a stopped container must not count as a failure'
 }
 
+test_unsealed_credentials_reported_only_after_sealing_is_complete() {
+  setup_case secrets
+  echo '2026-10-11 10:00:00' > "$CASE/state/last-run"
+
+  echo 12 > "$CASE/fixtures/secrets"
+  run_alerts || fail 'run before sealing failed'
+  [[ ! -e "$CASE/message" ]] || fail 'sealing is not complete yet, nothing to report'
+
+  echo 0 > "$CASE/fixtures/secrets"
+  run_alerts || fail 'run after sealing failed'
+  [[ ! -e "$CASE/message" ]] || fail 'the end of sealing is not an alert'
+
+  echo 2 > "$CASE/fixtures/secrets"
+  if CURL_REPLY='{"ok":false}' run_alerts; then fail 'failed delivery must exit non-zero'; fi
+  rm -f "$CASE/message"
+  run_alerts || fail 'run with unsealed credentials failed'
+  assert_contains 'Доступы каналов' "$(message)" 'an undelivered alert is repeated'
+  assert_contains '2' "$(message)" 'names the number'
+
+  rm -f "$CASE/message"
+  run_alerts || fail 'next run failed'
+  [[ ! -e "$CASE/message" ]] || fail 'the same state must be reported only once'
+
+  echo 0 > "$CASE/fixtures/secrets"
+  run_alerts || fail 'recovery run failed'
+  echo 1 > "$CASE/fixtures/secrets"
+  run_alerts || fail 'run after recovery failed'
+  assert_contains 'Доступы каналов' "$(message)" 'a new case is reported again'
+
+  rm -f "$CASE/message"
+  : > "$CASE/fixtures/secrets"
+  run_alerts || fail 'run with an unanswered query failed'
+  [[ ! -e "$CASE/message" ]] || fail 'no answer is not a number'
+}
+
 test_missing_chat_fails_without_sending() {
   setup_case no-chat
   : > "$CASE/fixtures/chat"
@@ -317,5 +352,6 @@ test_meta_egress_reported_after_two_bad_runs_and_recovery
 test_meta_egress_needs_two_bad_runs_in_a_row
 test_meta_egress_check_is_limited_in_time
 test_meta_egress_is_silent_when_not_in_use
+test_unsealed_credentials_reported_only_after_sealing_is_complete
 test_missing_chat_fails_without_sending
 echo 'ops-alerts.spec.sh: all tests passed'

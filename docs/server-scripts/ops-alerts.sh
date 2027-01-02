@@ -5,7 +5,7 @@
 # Each run reports what happened since the previous run: channels that need a
 # refresh, failed and stuck posts, refresh failures from the logs, watchdog
 # restarts, the postiz container being down outside a deploy, Meta not answering
-# through the EU tunnel and new signups.
+# through the EU tunnel, channel credentials saved without the key and new signups.
 # Nothing is sent when nothing happened. The window end is stored only after
 # a successful send, so a failed delivery is retried on the next run.
 set -uo pipefail
@@ -214,6 +214,33 @@ SQL
   add_section '🎉 Новые регистрации:' "$signups"
 fi
 
+# Channel credentials (54-integration-secrets.sh): values that are not sealed
+# with the key most of them use. Silent until the first time there are none, so
+# the change to sealing is not an alert.
+secrets_flag=keep
+if [[ "$db_up" == true ]]; then
+  unsealed=$(psql_query <<'SQL'
+-- q:secrets
+with v as (
+  select split_part(value, ':', 3) as key, value like 'enc:v1:%' as sealed
+    from "Integration" i,
+         lateral (values (i.token), (i."refreshToken"), (i."customInstanceDetails")) t(value)
+   where value <> ''
+), main as (
+  select key from v where sealed group by key order by count(*) desc limit 1
+)
+select count(*) from v where not sealed or key <> (select key from main);
+SQL
+  )
+  if [[ "$unsealed" == 0 ]]; then
+    touch "$STATE_DIR/secrets-sealed"
+    rm -f "$STATE_DIR/secrets-reported"
+  elif [[ "$unsealed" =~ ^[0-9]+$ && -f "$STATE_DIR/secrets-sealed" && ! -f "$STATE_DIR/secrets-reported" ]]; then
+    add_line "🔑 Доступы каналов: $unsealed значений сохранены не тем ключом, что остальные. Подробности: 54-integration-secrets.sh"
+    secrets_flag=set
+  fi
+fi
+
 # --- logs -----------------------------------------------------------------
 if [[ "$first_run" == false ]]; then
   refresh_failures=$(docker logs --since "${since/ /T}Z" --until "${until/ /T}Z" postiz 2>&1 |
@@ -276,6 +303,7 @@ if [[ $delivered -gt 0 ]]; then
     set) touch "$STATE_DIR/meta-down" ;;
     clear) rm -f "$STATE_DIR/meta-down" ;;
   esac
+  [[ $secrets_flag != set ]] || touch "$STATE_DIR/secrets-reported"
   log "sent alert for $since .. $until to $delivered/${#chat_ids[@]} chats"
 else
   log 'Telegram send failed for every chat'

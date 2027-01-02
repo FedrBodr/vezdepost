@@ -77,18 +77,15 @@ describe('stored channel credentials', () => {
 
   it('are read only where the row itself is rewritten', () => {
     expect(findAll(READ)).toEqual({
-      // deleteIntegrationsForAccount
+      // sealed before the write
       'libraries/nestjs-libraries/src/database/prisma/integrations/integration.repository.ts':
         [
-          // assertOpened
           'params.token',
           'params.refreshToken',
           'params.customInstanceDetails',
-          'integration.token',
-          'integration.refreshToken',
-          'integration.refreshToken',
-          'integration.customInstanceDetails',
-          'integration.customInstanceDetails',
+          'sealed.refreshToken',
+          'sealed.token',
+          'sealed.refreshToken',
         ],
       // the condition of the write
       'libraries/nestjs-libraries/src/database/prisma/integrations/integration.secrets.repository.ts':
@@ -98,7 +95,7 @@ describe('stored channel credentials', () => {
         'auth.refreshToken',
       ],
       'libraries/nestjs-libraries/src/integrations/refresh.integration.service.ts':
-        ['refresh.refreshToken'],
+        ['details.refreshToken', 'refresh.refreshToken'],
       // the token of a password reset
       'apps/backend/src/services/auth/auth.service.ts': ['body.token'],
     });

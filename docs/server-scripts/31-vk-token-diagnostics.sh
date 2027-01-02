@@ -2,6 +2,9 @@
 # Диагностика протухания VK-токенов (read-only). Токены не выводятся:
 # только короткие хэши, чтобы увидеть общий refresh token или device_id.
 # Запуск:  ssh vezdepost 'bash -s' < docs/server-scripts/31-vk-token-diagnostics.sh
+#
+# УСТАРЕЛ (WOK-1138): хэши refresh_hash, device_hash и access_hash больше ничего
+# не говорят, одинаковые значения сохраняются по-разному. Остальные колонки верны.
 set -euo pipefail
 
 docker exec -i postiz-postgres psql -U postiz-user -d postiz-db-local \

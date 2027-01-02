@@ -368,4 +368,283 @@ describe.skipIf(!url)('on a real Postgres', () => {
       expect((await rows()).planted.token).toBe('enc:v1:zz:AAAA');
     });
   });
+
+  describe('--apply', () => {
+    it('seals every plain value and keeps updatedAt, deleted channels too', async () => {
+      await add('a', {
+        refreshToken: 'r&&&&device',
+        customInstanceDetails: 'd',
+      });
+      await add('deleted', { deletedAt: new Date() });
+      await add('empty', { token: '', refreshToken: '' });
+      await add('null-date', { updatedAt: null });
+      await add('half', { refreshToken: seal('r-fixture', 'refreshToken') });
+      const before = await rows();
+
+      await expect(service.apply()).resolves.toEqual({
+        changed: 4,
+        busy: 0,
+        unreadable: [],
+      });
+
+      const after = await rows();
+      for (const id of Object.keys(before)) {
+        const { token, refreshToken, customInstanceDetails } = before[id];
+        expect(AuthService.openIntegration(after[id])).toEqual({
+          ...before[id],
+          token,
+          refreshToken: AuthService.openSecret(refreshToken, 'refreshToken'),
+          customInstanceDetails,
+        });
+      }
+      // a sealed value is not sealed again, an empty one stays empty
+      expect(after.half.refreshToken).toBe(before.half.refreshToken);
+      expect(after.empty).toEqual(before.empty);
+      const report = await service.check();
+      expect(report.platforms.vk).toMatchObject({ plain: 0, unreadable: 0 });
+
+      await expect(service.apply()).resolves.toMatchObject({ changed: 0 });
+      expect(await rows()).toEqual(after);
+    });
+
+    it('goes platform by platform and stops at the limit', async () => {
+      await add('x', { providerIdentifier: 'x' });
+      await add('max', { providerIdentifier: 'max' });
+      for (const id of ['vk-1', 'vk-2', 'vk-3']) {
+        await add(id, {});
+      }
+      const sealed = async () =>
+        Object.values(await rows())
+          .filter((row) => AuthService.isSealed(row.token))
+          .map((row) => row.id)
+          .sort();
+
+      await service.apply({ providers: ['max', 'x'] });
+      expect(await sealed()).toEqual(['max', 'x']);
+
+      await expect(
+        service.apply({ providers: ['vk'], limit: 2 })
+      ).resolves.toMatchObject({ changed: 2 });
+      expect(await sealed()).toEqual(['max', 'vk-1', 'vk-2', 'x']);
+
+      await expect(service.apply()).resolves.toMatchObject({ changed: 1 });
+    });
+
+    it('continues after it was interrupted', async () => {
+      await add('a', {});
+      await add('b', {});
+      const replace = repository.replaceSecrets.bind(repository);
+      vi.spyOn(repository, 'replaceSecrets')
+        .mockImplementationOnce(replace)
+        .mockRejectedValueOnce(new Error('connection lost'));
+
+      await expect(service.apply()).rejects.toThrow('connection lost');
+      expect((await rows()).b.token).toBe('plain-fixture');
+
+      await expect(service.apply()).resolves.toMatchObject({ changed: 1 });
+      expect(
+        Object.values(await rows()).map((row) =>
+          AuthService.openSecret(row.token, 'token')
+        )
+      ).toEqual(['plain-fixture', 'plain-fixture']);
+    });
+
+    it.each([
+      ['plain, by the previous version', 'new-fixture'],
+      ['sealed, by this version', undefined],
+    ])(
+      'keeps a one-time pair refreshed between the read and the write: %s',
+      async (_name, plain) => {
+        await add('a', { refreshToken: 'old-refresh-fixture' });
+        const replace = repository.replaceSecrets.bind(repository);
+        vi.spyOn(repository, 'replaceSecrets').mockImplementationOnce(
+          async (...args) => {
+            await prisma.integration.update({
+              where: { id: 'a' },
+              data: {
+                token: plain ?? seal('new-fixture'),
+                refreshToken: plain
+                  ? 'new-refresh-fixture'
+                  : seal('new-refresh-fixture', 'refreshToken'),
+              },
+            });
+            return replace(...args);
+          }
+        );
+
+        await expect(service.apply()).resolves.toMatchObject({ busy: 0 });
+        expect(AuthService.openIntegration((await rows()).a)).toMatchObject({
+          token: 'new-fixture',
+          refreshToken: 'new-refresh-fixture',
+        });
+      }
+    );
+
+    it('leaves alone what it cannot read and refuses to start with a wrong key', async () => {
+      await add('planted', { refreshToken: 'enc:v1:zz:AAAA' });
+      await expect(service.apply()).resolves.toEqual({
+        changed: 0,
+        busy: 0,
+        unreadable: ['planted'],
+      });
+
+      await add('a', { token: seal('a-fixture') });
+      await add('b', { token: seal('b-fixture') });
+      vi.stubEnv('INTEGRATION_SECRETS_KEYS', key(2));
+      await expect(service.apply()).rejects.toThrow('need another key');
+      await expect(service.rekey()).rejects.toThrow('need another key');
+    });
+  });
+
+  it('--rekey moves sealed values to the first key, and only them', async () => {
+    await add('a', {
+      token: seal('a-fixture'),
+      refreshToken: seal('r-fixture', 'refreshToken'),
+      updatedAt: null,
+    });
+    await add('plain', {});
+    vi.stubEnv('INTEGRATION_SECRETS_KEYS', `${key(2)},${key(1)}`);
+    await add('new', { token: seal('new-fixture') });
+    const before = await rows();
+
+    await expect(service.rekey()).resolves.toEqual({
+      changed: 1,
+      busy: 0,
+      unreadable: [],
+    });
+
+    const after = await rows();
+    expect(after.new).toEqual(before.new);
+    expect(after.plain).toEqual(before.plain);
+    expect(after.a.updatedAt).toBeNull();
+    // the old key can go
+    vi.stubEnv('INTEGRATION_SECRETS_KEYS', key(2));
+    expect(AuthService.openIntegration(after.a)).toMatchObject({
+      token: 'a-fixture',
+      refreshToken: 'r-fixture',
+    });
+    await expect(service.rekey()).resolves.toMatchObject({ changed: 0 });
+  });
+
+  describe('--errors', () => {
+    const current = 'current-token-of-the-channel-fixture';
+    const addFailed = async (error: string, body: string) => {
+      const post = await prisma.post.create({
+        data: {
+          publishDate: new Date(),
+          organizationId: org,
+          integrationId: 'a',
+          content: '',
+          group: 'g',
+          error,
+          updatedAt,
+        },
+      });
+      const saved = await prisma.errors.create({
+        data: {
+          message: error,
+          platform: 'vk',
+          organizationId: org,
+          postId: post.id,
+          body,
+          updatedAt,
+        },
+      });
+      return { post: post.id, error: saved.id };
+    };
+    const load = async (ids: { post: string; error: string }) => ({
+      post: await prisma.post.findUniqueOrThrow({ where: { id: ids.post } }),
+      error: await prisma.errors.findUniqueOrThrow({
+        where: { id: ids.error },
+      }),
+    });
+
+    beforeEach(async () => {
+      await add('a', {
+        token: seal(current),
+        refreshToken: seal(
+          `refresh-of-the-channel-fixture&&&&d`,
+          'refreshToken'
+        ),
+      });
+    });
+
+    it('removes the channel, the named fields and the current tokens', async () => {
+      const ids = await addFailed(
+        JSON.stringify({
+          cause: {
+            type: 'bad_body',
+            failure: {
+              message: 'The platform refused the post',
+              applicationFailureInfo: { type: 'bad_body', details: { a: 1 } },
+            },
+            details: [
+              {
+                json: JSON.stringify({ access_token: 'named-fixture' }),
+                body: `text with ${current} and refresh-of-the-channel-fixture`,
+              },
+            ],
+          },
+        }),
+        JSON.stringify([
+          {
+            id: 'post',
+            content: 'The text',
+            integration: { id: 'a', name: 'A', token: 'old-fixture' },
+          },
+        ])
+      );
+      await addFailed('Plain text error', 'not json token=form-fixture');
+      const clean = await addFailed('Nothing here', '[{"id":"1"}]');
+      const before = await load(clean);
+
+      expect((await service.check()).errors).toEqual({ rows: 3, toClean: 2 });
+      await expect(service.cleanErrors()).resolves.toEqual({
+        errors: { changed: 2, busy: 0 },
+        posts: { changed: 1, busy: 0 },
+      });
+
+      const { post, error } = await load(ids);
+      expect(JSON.stringify([post, error])).not.toContain('-fixture');
+      expect(JSON.parse(error.body)).toEqual([
+        {
+          id: 'post',
+          content: 'The text',
+          integration: { id: 'a', name: 'A' },
+        },
+      ]);
+      expect(post.error).toContain('The platform refused the post');
+      // the alerts report posts by updatedAt
+      expect(post.updatedAt).toEqual(updatedAt);
+      expect(error.updatedAt).toEqual(updatedAt);
+      expect(await load(clean)).toEqual(before);
+
+      const report = await service.check();
+      expect(report.errors.toClean).toBe(0);
+      expect(report.posts.toClean).toBe(0);
+      await expect(service.cleanErrors()).resolves.toEqual({
+        errors: { changed: 0, busy: 0 },
+        posts: { changed: 0, busy: 0 },
+      });
+    });
+
+    it('never overwrites an error saved in between', async () => {
+      const ids = await addFailed('token=old-fixture', '[]');
+      const replace = repository.replacePostError.bind(repository);
+      vi.spyOn(repository, 'replacePostError').mockImplementationOnce(
+        async (...args) => {
+          await prisma.post.update({
+            where: { id: ids.post },
+            data: { error: 'A newer error' },
+          });
+          return replace(...args);
+        }
+      );
+
+      await expect(service.cleanErrors()).resolves.toMatchObject({
+        posts: { changed: 0, busy: 1 },
+      });
+      expect((await load(ids)).post.error).toBe('A newer error');
+    });
+  });
 });

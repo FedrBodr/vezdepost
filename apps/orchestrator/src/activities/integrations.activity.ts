@@ -2,7 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { Activity, ActivityMethod } from 'nestjs-temporal-core';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import { Integration } from '@prisma/client';
-import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
+import {
+  RefreshIntegrationService,
+  sealRefreshed,
+} from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 
 @Injectable()
 @Activity()
@@ -30,8 +33,11 @@ export class IntegrationsActivity {
   // disconnecting the channel (see RefreshIntegrationService.refreshProcess)
   @ActivityMethod()
   async scheduledRefreshToken(integration: Integration) {
-    return this._refreshIntegrationService.refresh(integration, '', {
-      scheduled: true,
-    });
+    const refresh = await this._refreshIntegrationService.refresh(
+      integration,
+      '',
+      { scheduled: true }
+    );
+    return refresh && sealRefreshed(refresh);
   }
 }

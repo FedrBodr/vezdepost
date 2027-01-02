@@ -50,9 +50,12 @@ export class IntegrationSecretsRepository {
   }
 
   // Deleted channels are included
-  integrationsAfter(id: string) {
+  integrationsAfter(id: string, providers?: string[]) {
     return this._integration.model.integration.findMany({
-      where: { id: { gt: id } },
+      where: {
+        id: { gt: id },
+        ...(providers ? { providerIdentifier: { in: providers } } : {}),
+      },
       orderBy: { id: 'asc' },
       take: PAGE,
       select: integrationSelect,
@@ -80,8 +83,30 @@ export class IntegrationSecretsRepository {
       where: { id: { gt: id } },
       orderBy: { id: 'asc' },
       take: PAGE,
-      select: { id: true, message: true, body: true },
+      select: {
+        id: true,
+        message: true,
+        body: true,
+        updatedAt: true,
+        post: { select: { integration: { select: integrationSelect } } },
+      },
     });
+  }
+
+  async replaceSavedError(
+    row: { id: string; message: string; body: string; updatedAt: Date },
+    data: { message: string; body: string }
+  ) {
+    const { count } = await this._errors.model.errors.updateMany({
+      where: {
+        id: row.id,
+        message: row.message,
+        body: row.body,
+        updatedAt: row.updatedAt,
+      },
+      data: { ...data, updatedAt: row.updatedAt },
+    });
+    return count > 0;
   }
 
   failedPostsAfter(id: string) {
@@ -89,7 +114,24 @@ export class IntegrationSecretsRepository {
       where: { id: { gt: id }, error: { not: null } },
       orderBy: { id: 'asc' },
       take: PAGE,
-      select: { id: true, error: true },
+      select: {
+        id: true,
+        error: true,
+        updatedAt: true,
+        integration: { select: integrationSelect },
+      },
     });
+  }
+
+  // updatedAt is kept: the alerts report the failed posts changed since the last run
+  async replacePostError(
+    row: { id: string; error: string | null; updatedAt: Date },
+    error: string
+  ) {
+    const { count } = await this._post.model.post.updateMany({
+      where: { id: row.id, error: row.error, updatedAt: row.updatedAt },
+      data: { error, updatedAt: row.updatedAt },
+    });
+    return count > 0;
   }
 }
