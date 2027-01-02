@@ -189,6 +189,15 @@ export const TeamInvite: FC<{ phone?: boolean }> = ({ phone }) => {
   const modals = useModals();
   const { invite, hide } = useTeamInvite();
   const opened = useRef(false);
+  const [gone, setGone] = useState(0);
+
+  // through the state: nothing to do when the whole page goes away
+  useEffect(() => {
+    if (gone) {
+      opened.current = false;
+      hide();
+    }
+  }, [gone]);
 
   useEffect(() => {
     if (!invite || opened.current) {
@@ -205,10 +214,7 @@ export const TeamInvite: FC<{ phone?: boolean }> = ({ phone }) => {
           initial={invite}
           phone={!!phone}
           close={close}
-          onGone={() => {
-            opened.current = false;
-            hide();
-          }}
+          onGone={() => setGone((times) => times + 1)}
         />
       ),
     });
