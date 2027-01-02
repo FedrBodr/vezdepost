@@ -89,7 +89,8 @@ const integrationService = () =>
     manager as never,
     {} as never,
     { startRefreshWorkflow: vi.fn() } as never,
-    {} as never
+    {} as never,
+    { getOrgById: async () => ({ id: 'org', deletedAt: null }) } as never
   );
 
 const post = () => ({
