@@ -1,0 +1,13 @@
+/*
+ * Arial in the size of Plus Jakarta Sans: it draws the letters the font does
+ * not have, Russian ones first of all. The numbers are those Next has for
+ * the Google version of this font; next/font/local would compute others.
+ */
+@font-face {
+  font-family: 'Plus Jakarta Sans Fallback';
+  src: local('Arial');
+  ascent-override: 98.88%;
+  descent-override: 21.15%;
+  line-gap-override: 0%;
+  size-adjust: 104.98%;
+}
